@@ -14,7 +14,7 @@ The real Osmo client, clickable, inside the hero (Cursor-style live embed). The 
 changes the page *and* the embedded app together, through the same `localStorage` storage event that
 Osmo uses to keep its orb window and workspace in sync (apps/web/src/appearance.ts). Nothing is faked:
 - The embed is `vite build` of apps/web at commit 014c157, unmodified.
-- A shim (app/demo-shim.js) answers API calls from responses recorded off a real Symphony server
+- A shim (`public/app/demo-shim.js`) answers API calls from responses recorded off a real Symphony server
   with a sample workspace (scripts/seed.py), shifted to the visitor's today. Voice is off.
 - Every screenshot below the hero is a Playwright capture of the same running app (scripts/capture.py).
 

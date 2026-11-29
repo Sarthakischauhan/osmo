@@ -1,8 +1,8 @@
-# Rebuilding the landing page
+# Rebuilding the landing demo assets
 
 1. Run Osmo (`make dev-server`, `make dev-web`) with a throwaway `OSMO_DATABASE_FILE`.
 2. `PYTHONPATH=apps/symphony-server/src apps/symphony-server/.venv/bin/python landing/scripts/seed.py`: sample threads, notes and calendar.
 3. `python3 landing/scripts/capture.py <dir>`: window captures in both themes (Playwright).
 4. `python3 landing/scripts/record.py fixtures.json`: records the API responses the live demo replays.
-5. `vite build --base ./ --outDir landing/app` in apps/web, then load `demo-fixtures.js` and `demo-shim.js` first in app/index.html.
+5. From `apps/web`, run `bunx vite build --base ./ --outDir ../../landing/public/app`, then load `demo-fixtures.js` and `demo-shim.js` first in `landing/public/app/index.html`.
 6. `python3 landing/scripts/backdrop.py <dir>`: repaints the day and night backdrops.
