@@ -29,7 +29,10 @@ jobs:
           cache-dependency-path: landing/package-lock.json
       - run: npm ci
       - run: npm run build
-      - run: test -s out/index.html && test -s out/app/index.html
+      - name: Verify the exported demo entry point and iframe URL
+        run: |
+          test -s out/app/index.html
+          grep -Fq 'src="/app/#chat"' out/index.html
   symphony-server:
     runs-on: ubuntu-latest
     defaults:
