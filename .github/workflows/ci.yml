@@ -15,6 +15,21 @@ jobs:
       - run: make typecheck
       - run: make test
       - run: make build
+  landing:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: landing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: test -s out/index.html && test -s out/app/index.html
   symphony-server:
     runs-on: ubuntu-latest
     defaults:
