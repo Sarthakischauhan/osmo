@@ -74,7 +74,7 @@ export default function HeroDemo({ basePath }) {
             <div className="url"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><rect x="2" y="5" width="8" height="6" rx="1.2" /><path d="M4 5V3.6a2 2 0 0 1 4 0V5" /></svg>localhost:5173</div>
           </div>
           <div className="screen">
-            <iframe id="app" ref={frame} src={`${basePath}/app/index.html#chat`} title="The Osmo web client, running with a sample workspace" loading="eager" onLoad={syncFrame} />
+            <iframe id="app" ref={frame} src={`${basePath}/app/#chat`} title="The Osmo web client, running with a sample workspace" loading="eager" onLoad={syncFrame} />
           </div>
         </div>
       </div>
