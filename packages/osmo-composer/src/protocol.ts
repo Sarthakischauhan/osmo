@@ -142,7 +142,7 @@ export const clientEventSchema = z.discriminatedUnion("type", [
 export type ClientEvent = z.infer<typeof clientEventSchema>;
 
 /**
- * One model response's tokens and price (server usage.py). `cachedTokens` and `costUsd` are absent
+ * One model response's tokens and price (server observability.py). `cachedTokens` and `costUsd` are absent
  * when the provider did not report them or the model has no catalog price: shown as n/a, never guessed.
  */
 export const usageRecordSchema = z.object({

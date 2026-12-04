@@ -14,20 +14,18 @@ from zoneinfo import ZoneInfo
 import pytest
 from core_harness import EventSink
 from pydantic import ValidationError
+from test_agents import ScriptedAgent, Step, agent_client
 
-from conftest import FakeGrok, make_client
-from symphony_server.canvas import OSMO_WIDGET, WidgetBoard
-from symphony_server.calendar_api import task_links
-from symphony_server.calendar_models import AutomationInput, CalendarEvent, EventInput
-from symphony_server.calendar_store import CalendarStore
-from symphony_server.calendar_tools import AutomationCreateTool, CalendarEventsTool
-from symphony_server.recurrence import expand, next_run
-from symphony_server.scheduler import MISSED_GRACE, Scheduler, event_data
+from symphony_server.calendar.api import AutomationCreateTool, CalendarEventsTool, task_links
+from symphony_server.calendar.models import AutomationInput, CalendarEvent, EventInput, expand, next_run
+from symphony_server.calendar.scheduler import MISSED_GRACE, Scheduler, event_data
+from symphony_server.calendar.store import CalendarStore
+from symphony_server.notes.index import Note, WriteMode
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
 from symphony_server.storage import AgentRunRecord, AgentRunStatus
-from symphony_server.vault_index import Note
-from symphony_server.vault_paths import WriteMode
-from test_agents import ScriptedAgent, Step, agent_client
+from symphony_server.widgets import OSMO_WIDGET, WidgetBoard
+
+from conftest import FakeGrok, make_client
 
 LA = ZoneInfo("America/Los_Angeles")
 

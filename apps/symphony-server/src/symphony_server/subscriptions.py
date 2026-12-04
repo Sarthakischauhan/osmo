@@ -1,46 +1,36 @@
 """Subscription sign-in: core_ai's OAuth logins (SuperGrok, ChatGPT, Claude) kept in Osmo's SecretStore.
 
-core_ai (`core_ai.oauth`) runs each provider's login and knows the endpoint and headers a
-subscription token is used with; its own token file (`~/.symphony/oauth/`) is not used here.
-Tokens go to the SecretStore under `<provider>-subscription`, next to (never replacing) the
-provider's API key, and never leave the server.
+core_ai (`core_ai.oauth`) runs each provider's login, refreshes its tokens and knows the endpoint and headers a
+token is used with (providers.subscription_provider); its own token file (`~/.symphony/oauth/`) is not used here.
+Tokens go to the SecretStore under `<provider>-subscription`, next to (never replacing) the provider's API key,
+and never leave the server.
 
-A subscription serves text only (background agents, desktop vision). core_ai's voice sessions
-take a plain API key, and no provider documents its realtime or image APIs for these tokens, so
-voice and images keep needing the API key.
+A subscription serves text only (background agents, desktop vision): core_ai's voice sessions take a plain API key,
+and no provider documents its realtime API for these tokens.
 
-- xAI: device-code login (`auth.x.ai`, the Grok CLI client); requests go to the Grok CLI proxy.
-- OpenAI: "Sign in with ChatGPT" (Codex client, PKCE). The redirect goes to `localhost:1455`, which the
-  server listens on while a login is pending; when it runs elsewhere the user pastes the redirect URL.
+- Grok: device-code login (`auth.x.ai`, the Grok CLI client); requests go to the Grok CLI proxy.
+- OpenAI: "Sign in with ChatGPT" (Codex client, PKCE). The redirect goes to `localhost:1455`, which the server listens
+  on while a login is pending; when it runs elsewhere the user pastes the redirect URL.
 - Anthropic: paste a `claude setup-token` token, or the `code#state` from Claude's sign-in page.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Literal
 
 import httpx
-from core_ai import AnthropicProvider, GrokProvider, OpenAIProvider
 from core_ai.oauth import LoginCancelled, LoginFlow, OAuthToken, start_login
-from core_ai.oauth.anthropic import OAUTH_BETA
-from core_ai.oauth.openai_codex import CODEX_BASE_URL, codex_request_headers
 from core_ai.oauth.store import refresh_stored_token
-from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, grok_cli_request_headers
-from core_ai.providers.base import BaseProvider
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from symphony_server.secret_store import ProviderAuth
-
-if TYPE_CHECKING:
-    from symphony_server.providers import CredentialStore
+from symphony_server.providers import CredentialStore, SubscriptionInfo
 
 log = logging.getLogger("symphony.subscriptions")
 
@@ -55,53 +45,37 @@ ERROR_MAX = 200
 LoginKind = Literal["browser", "device", "paste"]
 LoginStatus = Literal["pending", "connected", "failed", "cancelled"]
 
-
-@dataclass(frozen=True)
-class SubscriptionSpec:
-    # core_ai's OAuth provider id (`core_ai.oauth.supports_oauth`).
-    core_id: str
-    label: str
-    capabilities: tuple[str, ...] = ("Background agents",)
-
-
-SUBSCRIPTIONS: dict[str, SubscriptionSpec] = {
-    "xai": SubscriptionSpec(core_id="grok", label="Sign in with Grok"),
-    "openai": SubscriptionSpec(core_id="openai", label="Sign in with ChatGPT"),
-    "anthropic": SubscriptionSpec(core_id="anthropic", label="Sign in with Claude"),
-}
+# The sign-in each provider with a core_ai subscription login offers, by provider id. Subscriptions run background agents.
+SUBSCRIPTIONS: dict[str, str] = {"grok": "Sign in with Grok", "openai": "Sign in with ChatGPT", "anthropic": "Sign in with Claude"}
+SUBSCRIPTION_CAPABILITIES = ["Background agents"]
 
 
 def subscription_id(provider: str) -> str:
-    """The SecretStore (and connection row) id of `provider`'s subscription credential."""
+    """The SecretStore id of `provider`'s subscription credential."""
     return f"{provider}-subscription"
 
 
 class SubscriptionStore:
-    """The subscription half of a `CredentialStore`: core_ai `OAuthToken`s as JSON secrets."""
+    """The subscription half of a `CredentialStore`: core_ai `OAuthToken`s under `<provider>-subscription`."""
 
     def __init__(self, credentials: CredentialStore) -> None:
         self.credentials = credentials
 
     def token(self, provider: str) -> OAuthToken | None:
-        if provider not in SUBSCRIPTIONS:
-            return None
-        stored = self.credentials.stored(subscription_id(provider))
-        if stored is None:
-            return None
-        try:
-            payload = json.loads(stored.secret.get_secret_value())
-        except ValueError:
-            log.warning("the stored %s subscription is not valid JSON; sign in again", provider)
-            return None
-        token = OAuthToken.from_json(payload) if isinstance(payload, dict) else None
-        return token if token is not None and token.access_token else None
+        return self.credentials.token(subscription_id(provider)) if provider in SUBSCRIPTIONS else None
 
     def save(self, provider: str, token: OAuthToken) -> None:
-        secret = SecretStr(json.dumps(token.to_json()))
-        self.credentials.save(ProviderAuth(provider=subscription_id(provider), kind="oauth", secret=secret))
+        self.credentials.save_token(subscription_id(provider), token)
 
     def remove(self, provider: str) -> None:
         self.credentials.remove(subscription_id(provider))
+
+    def info(self, provider: str) -> SubscriptionInfo | None:
+        """What `GET /providers` says about `provider`'s subscription."""
+        if provider not in SUBSCRIPTIONS:
+            return None
+        connected = self.credentials.stored(subscription_id(provider)) is not None
+        return SubscriptionInfo(label=SUBSCRIPTIONS[provider], connected=connected, capabilities=SUBSCRIPTION_CAPABILITIES)
 
 
 class SubscriptionRefresher:
@@ -132,46 +106,13 @@ class SubscriptionRefresher:
             if not token.refresh_token:
                 return None if token.is_expired() or rejected is not None else token
             try:
-                refreshed = refresh_stored_token(SUBSCRIPTIONS[provider].core_id, token, client=self.client)
+                refreshed = refresh_stored_token(provider, token, client=self.client)
             except Exception as exc:  # noqa: BLE001 - any refresh failure means "sign in again"
                 log.warning("could not refresh the %s subscription (%s); sign in again", provider, type(exc).__name__)
                 return None
             self.store.save(provider, refreshed)
             log.info("%s subscription token refreshed", provider)
             return refreshed
-
-
-def request_config(provider: str, token: OAuthToken) -> dict[str, Any]:
-    """The bearer, base URL and headers core_ai's provider sends a subscription token with
-    (the shape `credential_refresher` returns)."""
-    if provider == "xai":
-        return {"api_key": token.access_token, "base_url": CLI_CHAT_PROXY_BASE_URL, "extra_headers": grok_cli_request_headers()}
-    if provider == "openai":
-        return {"api_key": token.access_token, "base_url": CODEX_BASE_URL, "extra_headers": codex_request_headers(token)}
-    if provider == "anthropic":
-        return {"api_key": token.access_token, "base_url": "", "extra_headers": {"anthropic-beta": OAUTH_BETA}}
-    raise KeyError(provider)
-
-
-def subscription_provider(
-    provider: str, token: OAuthToken, refresher: SubscriptionRefresher, transport: httpx.AsyncBaseTransport | None = None
-) -> BaseProvider:
-    """core_ai's text provider on a subscription token. When the provider rejects the token, it asks
-    `refresher` for a replacement once and retries (core_ai's `credential_refresher` hook)."""
-
-    def refresh(current: Any) -> dict[str, Any] | None:
-        replacement = refresher.current(provider, rejected=str(getattr(current, "api_key", "")))
-        return request_config(provider, replacement) if replacement is not None else None
-
-    config = request_config(provider, token)
-    if provider == "anthropic":
-        return AnthropicProvider(
-            config["api_key"], transport=transport, extra_headers=config["extra_headers"], use_bearer=True, credential_refresher=refresh
-        )
-    factory = GrokProvider if provider == "xai" else OpenAIProvider
-    return factory(
-        config["api_key"], base_url=config["base_url"], transport=transport, extra_headers=config["extra_headers"], credential_refresher=refresh
-    )
 
 
 # ------------------------------------------------------------------ sign-in
@@ -229,7 +170,7 @@ class SubscriptionLogins:
     def __init__(
         self,
         store: SubscriptionStore,
-        on_connected: Callable[[str], None],
+        on_connected: Callable[[str], object],
         *,
         client: httpx.Client | None = None,
         bind_loopback: bool = True,
@@ -246,10 +187,9 @@ class SubscriptionLogins:
         for login in [entry for entry in self.logins.values() if entry.provider == provider]:
             self.cancel(login)
             self.logins.pop(login.id, None)
-        spec = SUBSCRIPTIONS[provider]
-        # The xAI device-code request is a blocking HTTP call.
+        # The Grok device-code request is a blocking HTTP call.
         flow = await asyncio.to_thread(
-            self.starter, spec.core_id, open_browser=False, bind_loopback=self.bind_loopback, client=self.client
+            self.starter, provider, open_browser=False, bind_loopback=self.bind_loopback, client=self.client
         )
         if self.generations[provider] != generation:
             await asyncio.to_thread(flow.close)
@@ -327,16 +267,14 @@ def state(login: Login) -> LoginState:
 
 
 def create_subscription_router(
-    store: SubscriptionStore, logins: SubscriptionLogins, on_disconnected: Callable[[str], None],
+    store: SubscriptionStore, logins: SubscriptionLogins, on_disconnected: Callable[[str], object],
     refresher: SubscriptionRefresher | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/providers/{provider_id}/subscription")
 
-    def spec_or_404(provider_id: str) -> SubscriptionSpec:
-        spec = SUBSCRIPTIONS.get(provider_id)
-        if spec is None:
+    def spec_or_404(provider_id: str) -> None:
+        if provider_id not in SUBSCRIPTIONS:
             raise HTTPException(404, f"{provider_id!r} has no subscription sign-in")
-        return spec
 
     @router.post("/login")
     async def login_start(provider_id: str) -> LoginStarted:

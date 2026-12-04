@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from symphony_server.browser_rules import DomainRules
-from symphony_server.host_names import normalize_host, site_of
+from symphony_server.browser.guard import DomainRules, normalize_host, site_of
 
 
 def test_an_internationalised_name_is_encoded_the_way_chrome_connects_to_it() -> None:

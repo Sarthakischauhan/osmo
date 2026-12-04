@@ -19,7 +19,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import FakeGrok, make_client, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.providers.base import BaseProvider
 from core_ai.types import Message, StreamEvent
@@ -31,15 +30,17 @@ from test_session import answer, call, next_event, say, tool_output
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from symphony_server import browser_guard
-from symphony_server.browser_rules import DomainRules
-from symphony_server.browser_sessions import RUN_BROWSER, BrowserSessions
-from symphony_server.browser_tools import browser_tools
-from symphony_server.canvas import WidgetBoard
-from symphony_server.cdp import BrowserError
-from symphony_server.chrome import OWNER_FILE, BrowserUnavailable, kill_group, reap_stale, start_chrome
+import symphony_server.browser.guard as browser_guard
+from symphony_server.browser.cdp import BrowserError
+from symphony_server.browser.chrome import OWNER_FILE, BrowserUnavailable, kill_group, reap_stale, start_chrome
+from symphony_server.browser.guard import DomainRules
+from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
+from symphony_server.browser.tools import browser_tools
 from symphony_server.protocol import BrowserClick, ServerEvent, WidgetRender, WidgetUpdate
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
+from symphony_server.widgets import WidgetBoard
+
+from conftest import FakeGrok, make_client, xai_key_store
 
 # Chrome's screencast frames are JPEG by default; these are the start of a JPEG's base64 and nothing more.
 FRAMES = ["/9j/AAAA", "/9j/BBBB", "/9j/CCCC"]
@@ -506,7 +507,7 @@ def test_a_killed_server_leaves_a_browser_that_the_next_server_reaps(chrome: Fak
             sys.executable,
             "-c",
             "import asyncio, sys, time\n"
-            "from symphony_server.chrome import start_chrome\n"
+            "from symphony_server.browser.chrome import start_chrome\n"
             "asyncio.run(start_chrome(sys.argv[1]))\n"
             "print('started', flush=True)\n"
             "time.sleep(60)\n",
@@ -557,7 +558,7 @@ def test_starting_the_server_reaps_what_a_killed_one_left(grok: FakeGrok, chrome
     profile = chrome.pid_file.parent / "osmo-browser-left-behind"
     profile.mkdir()
     (profile / OWNER_FILE).write_text(f"{dead_pid()} {dead_pid()}")
-    settings = Settings(xai_base_url=grok.base_url, browser_path=str(chrome.executable), tool_categories=("search", "image", "osmo", "browser"))
+    settings = Settings(browser_path=str(chrome.executable), tool_categories=("search", "osmo", "browser"))
     with make_client(settings, secret_store=xai_key_store()):
         assert not profile.exists()
 
@@ -658,11 +659,10 @@ def browser_client(
 ) -> TestClient:
     registry = ModelRegistry()
     settings = Settings(
-        xai_base_url=grok.base_url,
         approval_tools=approval_tools,
         browser_path=str(chrome.executable),
         browser_rules=rules,
-        tool_categories=("search", "image", "osmo", "browser"),
+        tool_categories=("search", "osmo", "browser"),
     )
     client = make_client(settings, secret_store=xai_key_store(), registry=registry)
     registry.register("grok", agent)
@@ -979,7 +979,7 @@ def test_clicking_and_typing_wait_for_approval_but_reading_does_not(grok: FakeGr
 def test_without_a_browser_path_the_tools_say_so(grok: FakeGrok, chrome: FakeChrome) -> None:
     agent = ScriptedAgent([open_step(), Step(text="I could not browse.")])
     registry = ModelRegistry()
-    settings = Settings(xai_base_url=grok.base_url, tool_categories=("search", "browser"))
+    settings = Settings(tool_categories=("search", "browser"))
     with make_client(settings, secret_store=xai_key_store(), registry=registry) as client:
         registry.register("grok", agent)
         with client.websocket_connect("/ws") as ws:
@@ -1068,7 +1068,7 @@ async def test_idle_browsers_of_other_threads_are_closed_on_their_own_time(chrom
 
 
 async def test_the_idle_watch_closes_an_abandoned_browser_by_itself(chrome: FakeChrome, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("symphony_server.browser_sessions.IDLE_CHECK_SECONDS", 0.01)
+    monkeypatch.setattr("symphony_server.browser.sessions.IDLE_CHECK_SECONDS", 0.01)
     clock = Clock()
     sessions, _ = sessions_for(chrome, clock)
     RUN_BROWSER.set("thread-watch")

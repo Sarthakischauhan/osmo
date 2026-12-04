@@ -173,11 +173,11 @@ describe("approval turns", () => {
       type: "approval.request",
       approvalId: "p1",
       runId: "r1",
-      tool: "create_image",
+      tool: "browser_click",
       summary: "Drawing a picture",
       arguments: '{"prompt":"a cat"}',
     });
-    expect(asked.turns).toMatchObject([{ role: "approval", approvalId: "p1", tool: "create_image" }]);
+    expect(asked.turns).toMatchObject([{ role: "approval", approvalId: "p1", tool: "browser_click" }]);
     const answered = reduceFeed(asked, { type: "approval.resolved", approvalId: "p1", runId: "r1", approved: true }, 42);
     expect(answered.turns[0]).toMatchObject({ resolved: { approved: true, at: 42 } });
   });

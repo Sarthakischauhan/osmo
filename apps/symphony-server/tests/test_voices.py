@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 
 from conftest import FakeGrok
-from symphony_server.voices import (
+from symphony_server.voice.catalog import (
     PREVIEW_BYTES,
     Capabilities,
     Selection,
@@ -29,7 +29,7 @@ from test_session import answer, call, next_event, say, start, tool_output, wait
 MODELS = (
     VoiceModel(
         id="grok-voice-latest",
-        provider="xai",
+        provider="grok",
         label="Grok Voice",
         capabilities=Capabilities(tools=True, interrupt=True, customVoices=False),
         voices=[Voice(id="eve", label="Eve", traits=["bright"]), Voice(id="sal", label="Sal", traits=["deep"])],
@@ -190,11 +190,11 @@ def test_voice_models_endpoint_serves_the_catalog_before_any_socket(client: Test
 
 
 def test_model_ring_short_labels_are_distinct_and_served(client: TestClient) -> None:
-    shorts = [m.shortLabel for m in voice_models() if m.provider == "xai"]
+    shorts = [m.shortLabel for m in voice_models() if m.provider == "grok"]
     assert shorts == ["Latest", "3.0", "2.0"]
     assert len(set(shorts)) == len(shorts)
     served = client.get("/voice-models").json()["models"]
-    assert [(m["id"], m["shortLabel"]) for m in served if m["provider"] == "xai"] == [
+    assert [(m["id"], m["shortLabel"]) for m in served if m["provider"] == "grok"] == [
         ("grok-voice-latest", "Latest"),
         ("grok-voice-3.0", "3.0"),
         ("grok-voice-2.0", "2.0"),

@@ -21,7 +21,7 @@ describe("agent runs", () => {
       update("running", "Searching the web"),
       update("running", "Drawing a picture"),
       update("waiting_approval", "Drawing a picture"),
-      { type: "approval.request", approvalId: "p1", runId: "r1", tool: "create_image", summary: "Drawing a picture", arguments: "{}" },
+      { type: "approval.request", approvalId: "p1", runId: "r1", tool: "browser_click", summary: "Clicking · Buy", arguments: "{}" },
     ]);
     expect(runs.r1).toMatchObject({ steps: 3, status: "waiting_approval", approvalId: "p1", startedAt: 0 });
     const resolved = reduceRuns(runs, { type: "approval.resolved", approvalId: "p1", runId: "r1", approved: true }, 9000);
@@ -73,7 +73,7 @@ describe("the server's run list", () => {
           { runId: "r1", threadId: "t1", task: "draw a cat", status: "waiting_approval", createdAt: 10, updatedAt: 12 },
           { runId: "r2", threadId: "t2", task: "plan", status: "completed", result: "ok", createdAt: 20, updatedAt: 30 },
         ],
-        approvals: [{ type: "approval.request", approvalId: "p1", runId: "r1", tool: "create_image", summary: "Drawing", arguments: "{}" }],
+        approvals: [{ type: "approval.request", approvalId: "p1", runId: "r1", tool: "browser_click", summary: "Clicking", arguments: "{}" }],
       });
     });
     const merged = mergeListed(play([update("running", "Drawing")]), listed);

@@ -30,7 +30,7 @@ const bundled = (slug: string) => new URL(`./logos/${slug}.svg`, import.meta.url
  * have no bundled logo, and so show a monogram.
  */
 export const providerIcons: Record<string, ProviderIcon> = {
-  xai: { label: "xAI", logo: `${MODELS_DEV}/xai.svg`, fallback: bundled("xai") },
+  grok: { label: "xAI", logo: `${MODELS_DEV}/xai.svg`, fallback: bundled("xai") },
   openai: { label: "OpenAI", logo: `${MODELS_DEV}/openai.svg`, fallback: bundled("openai") },
   google: { label: "Google", logo: `${MODELS_DEV}/google.svg`, fallback: bundled("google") },
   anthropic: { label: "Anthropic", logo: `${MODELS_DEV}/anthropic.svg`, fallback: bundled("anthropic") },

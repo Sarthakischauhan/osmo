@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
@@ -16,20 +17,18 @@ from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, DEVICE_CODE_URL, TOKEN_UR
 from core_ai.types import Message
 from pydantic import SecretStr
 
-from conftest import make_client
-from symphony_server.file_store import FileSecretStore
-from symphony_server.model_access import ModelAccess
-from symphony_server.provider_router import ProviderNotConnected
-from symphony_server.providers import CredentialStore
-from symphony_server.secret_store import DEFAULT_OWNER, ProviderAuth
+from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
+from symphony_server.providers import CredentialStore, Disconnected, ModelAccess, subscription_provider
 from symphony_server.settings import Settings
-from symphony_server.subscriptions import SubscriptionRefresher, SubscriptionStore, subscription_provider
+from symphony_server.subscriptions import SubscriptionRefresher, SubscriptionStore
+
+from conftest import make_client
 
 SETUP_TOKEN = "sk-ant-oat01-" + "x" * 90
 
 
 def settings(tmp_path: Path) -> Settings:
-    return Settings(xai_base_url="http://127.0.0.1:9/v1", credentials_file=tmp_path / "creds.enc", subscription_loopback=False)
+    return Settings(credentials_file=tmp_path / "creds.enc", subscription_loopback=False)
 
 
 class FakeXai:
@@ -77,35 +76,35 @@ def providers(client) -> dict[str, dict]:  # type: ignore[no-untyped-def]
 
 def test_grok_device_sign_in_stores_the_token_beside_the_api_key(tmp_path: Path) -> None:
     store = FileSecretStore(None)
-    store.put(DEFAULT_OWNER, ProviderAuth(provider="xai", kind="api_key", secret=SecretStr("xai-key")))
+    store.put(DEFAULT_OWNER, ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("xai-key")))
     with make_client(settings(tmp_path), FakeXai(), secret_store=store) as client:
-        listed = providers(client)["xai"]
+        listed = providers(client)["grok"]
         assert listed["subscription"] == {"label": "Sign in with Grok", "connected": False, "capabilities": ["Background agents"]}
-        started = client.post("/providers/xai/subscription/login").json()
+        started = client.post("/providers/grok/subscription/login").json()
         assert started["kind"] == "device" and started["userCode"] == "ABCD-EFGH"
         assert started["url"] == "https://accounts.x.ai/device/ABCD-EFGH"
-        wait_for(client, f"/providers/xai/subscription/login/{started['loginId']}", "connected")
+        wait_for(client, f"/providers/grok/subscription/login/{started['loginId']}", "connected")
 
-        listed = providers(client)["xai"]
+        listed = providers(client)["grok"]
         assert listed["connected"] is True and listed["subscription"]["connected"] is True
         assert "xat-1" not in client.get("/providers").text
         # The API key is untouched: voice still uses it.
-        assert store.get(DEFAULT_OWNER, "xai").secret.get_secret_value() == "xai-key"  # type: ignore[union-attr]
-        saved = store.get(DEFAULT_OWNER, "xai-subscription")
+        assert store.get(DEFAULT_OWNER, "grok").secret.get_secret_value() == "xai-key"  # type: ignore[union-attr]
+        saved = store.get(DEFAULT_OWNER, "grok-subscription")
         assert saved is not None and json.loads(saved.secret.get_secret_value())["refresh_token"] == "xrt-1"
 
-        assert client.delete("/providers/xai/subscription").status_code == 204
-        assert providers(client)["xai"]["subscription"]["connected"] is False
-        assert store.get(DEFAULT_OWNER, "xai") is not None
+        assert client.delete("/providers/grok/subscription").status_code == 204
+        assert providers(client)["grok"]["subscription"]["connected"] is False
+        assert store.get(DEFAULT_OWNER, "grok") is not None
 
 
 def test_subscription_alone_unlocks_text_but_not_voice(tmp_path: Path) -> None:
     with make_client(settings(tmp_path), FakeXai(pending=0)) as client:
-        started = client.post("/providers/xai/subscription/login").json()
-        wait_for(client, f"/providers/xai/subscription/login/{started['loginId']}", "connected")
-        listed = providers(client)["xai"]
+        started = client.post("/providers/grok/subscription/login").json()
+        wait_for(client, f"/providers/grok/subscription/login/{started['loginId']}", "connected")
+        listed = providers(client)["grok"]
         assert listed["connected"] is False and listed["subscription"]["connected"] is True
-        xai_models = [m for m in client.get("/voice-models").json()["models"] if m["provider"] == "xai"]
+        xai_models = [m for m in client.get("/voice-models").json()["models"] if m["provider"] == "grok"]
         assert xai_models and all(m["locked"] for m in xai_models)
 
 
@@ -135,10 +134,10 @@ def test_a_cancelled_sign_in_reports_it_and_a_new_one_replaces_the_old(tmp_path:
 
 def test_disconnect_cancels_pending_login(tmp_path: Path) -> None:
     with make_client(settings(tmp_path), FakeXai(pending=100)) as client:
-        started = client.post("/providers/xai/subscription/login").json()
-        assert client.delete("/providers/xai/subscription").status_code == 204
-        assert client.get(f"/providers/xai/subscription/login/{started['loginId']}").json()["status"] == "cancelled"
-        assert not providers(client)["xai"]["subscription"]["connected"]
+        started = client.post("/providers/grok/subscription/login").json()
+        assert client.delete("/providers/grok/subscription").status_code == 204
+        assert client.get(f"/providers/grok/subscription/login/{started['loginId']}").json()["status"] == "cancelled"
+        assert not providers(client)["grok"]["subscription"]["connected"]
 
 
 def test_providers_without_a_subscription_refuse_sign_in(tmp_path: Path) -> None:
@@ -150,7 +149,7 @@ def test_providers_without_a_subscription_refuse_sign_in(tmp_path: Path) -> None
 # ------------------------------------------------------------------ requests and refresh
 
 
-def subscription_store(token: OAuthToken, provider: str = "xai") -> SubscriptionStore:
+def subscription_store(token: OAuthToken, provider: str = "grok") -> SubscriptionStore:
     store = SubscriptionStore(CredentialStore(FileSecretStore(None)))
     store.save(provider, token)
     return store
@@ -171,14 +170,14 @@ async def test_grok_subscription_calls_the_cli_proxy_and_renews_a_rejected_token
             return httpx.Response(401, json={"error": {"message": "no auth context"}})
         return httpx.Response(200, text=SSE, headers={"content-type": "text/event-stream"})
 
-    provider = subscription_provider("xai", store.token("xai"), refresher, transport=httpx.MockTransport(proxy))  # type: ignore[arg-type]
+    provider = subscription_provider("grok", store.token("grok"), refresher, transport=httpx.MockTransport(proxy))  # type: ignore[arg-type]
     events = [event async for event in provider.stream("grok-4.7", [Message(role="user", content="hello")])]
     assert [e.delta for e in events if e.type == "text_delta"] == ["hi"]
     assert str(seen[0].url) == f"{CLI_CHAT_PROXY_BASE_URL}/chat/completions"
     assert seen[0].headers["x-xai-token-auth"] == "xai-grok-cli"
     assert seen[-1].headers["authorization"] == "Bearer xat-2"
     assert fake.refreshes == 1
-    assert store.token("xai").refresh_token == "xrt-2"  # type: ignore[union-attr]
+    assert store.token("grok").refresh_token == "xrt-2"  # type: ignore[union-attr]
 
 
 def test_concurrent_rejections_spend_the_refresh_token_once() -> None:
@@ -187,7 +186,7 @@ def test_concurrent_rejections_spend_the_refresh_token_once() -> None:
     refresher = SubscriptionRefresher(store, httpx.Client(transport=httpx.MockTransport(fake)))
     results: list[str] = []
     threads = [
-        threading.Thread(target=lambda: results.append(refresher.current("xai", rejected="xat-1").access_token))  # type: ignore[union-attr]
+        threading.Thread(target=lambda: results.append(refresher.current("grok", rejected="xat-1").access_token))  # type: ignore[union-attr]
         for _ in range(4)
     ]
     for thread in threads:
@@ -201,45 +200,46 @@ def test_an_expiring_token_is_refreshed_and_an_expired_one_without_refresh_is_dr
     fake = FakeXai()
     store = subscription_store(OAuthToken(access_token="xat-1", refresh_token="xrt-1", expires_at=time.time() + 30))
     refresher = SubscriptionRefresher(store, httpx.Client(transport=httpx.MockTransport(fake)))
-    assert refresher.current("xai").access_token == "xat-2"  # type: ignore[union-attr]
-    store.save("xai", OAuthToken(access_token="old", expires_at=time.time() - 10))
-    assert refresher.current("xai") is None
+    assert refresher.current("grok").access_token == "xat-2"  # type: ignore[union-attr]
+    store.save("grok", OAuthToken(access_token="old", expires_at=time.time() - 10))
+    assert refresher.current("grok") is None
 
 
-def test_text_prefers_the_subscription_and_images_and_voice_keep_the_key() -> None:
+def test_text_prefers_the_subscription_and_voice_keeps_the_key() -> None:
     credentials = CredentialStore(FileSecretStore(None))
     subscriptions = SubscriptionRefresher(SubscriptionStore(credentials))
-    access = ModelAccess(ModelRegistry(), credentials, "https://api.x.ai/v1", subscriptions=subscriptions)
-    router = access.routers["grok"]
+    registry = ModelRegistry()
+    access = ModelAccess(registry, credentials, subscriptions=subscriptions)
 
-    subscriptions.store.save("xai", OAuthToken(access_token="xat-1"))
-    assert access.connect("xai") is True and access.voice_ready("xai") is False
-    assert router.text is not None and router.text.base_url == CLI_CHAT_PROXY_BASE_URL  # type: ignore[attr-defined]
-    with pytest.raises(ProviderNotConnected, match="API key"):
-        import asyncio
+    def text() -> Any:
+        return registry._providers["grok"]
 
-        asyncio.run(router.generate_image("grok-imagine-image-2.0", "a cat"))
+    assert isinstance(text(), Disconnected)
+    subscriptions.store.save("grok", OAuthToken(access_token="xat-1"))
+    assert access.connect("grok") is True and access.voice_ready("grok") is False
+    assert text().base_url == CLI_CHAT_PROXY_BASE_URL
 
-    credentials.save(ProviderAuth(provider="xai", kind="api_key", secret=SecretStr("xai-key")))
-    assert access.voice_ready("xai") is True
-    assert router.text.base_url == CLI_CHAT_PROXY_BASE_URL  # type: ignore[attr-defined, union-attr]
-    assert router.images is not None and router.images.api_key == "xai-key"  # type: ignore[attr-defined]
+    credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("xai-key")))
+    assert access.voice_ready("grok") is True
+    assert text().base_url == CLI_CHAT_PROXY_BASE_URL
 
-    subscriptions.store.remove("xai")
-    assert access.connect("xai") is True and router.text is router.images
+    subscriptions.store.remove("grok")
+    assert access.connect("grok") is True and text().api_key == "xai-key"
 
 
 async def test_agent_automatically_selects_subscription_and_respects_override() -> None:
     from typing import Any, cast
+
     from core_ai.providers.defaults import DEFAULT_MODELS
-    from symphony_server.agents import AgentRuns
-    from symphony_server.browser_sessions import BrowserSessions
-    from symphony_server.canvas import WidgetBoard
+
+    from symphony_server.agent.runs import AgentRuns
+    from symphony_server.browser.sessions import BrowserSessions
     from symphony_server.storage import SQLiteStorage
+    from symphony_server.widgets import WidgetBoard
 
     credentials = CredentialStore(FileSecretStore(None))
     subscriptions = SubscriptionRefresher(SubscriptionStore(credentials))
-    access = ModelAccess(ModelRegistry(), credentials, "https://api.x.ai/v1", subscriptions=subscriptions)
+    access = ModelAccess(ModelRegistry(), credentials, subscriptions=subscriptions)
     subscriptions.store.save("openai", OAuthToken(access_token="token", account_id="account"))
     runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), access, "grok:custom", BrowserSessions(None, WidgetBoard()), auto_model=True)
     assert await runs.select_model() == DEFAULT_MODELS["openai"]
@@ -255,12 +255,12 @@ async def test_agent_automatically_selects_subscription_and_respects_override() 
 async def test_expired_subscription_uses_key_or_reports_disconnected() -> None:
     credentials = CredentialStore(FileSecretStore(None))
     subscriptions = SubscriptionRefresher(SubscriptionStore(credentials))
-    access = ModelAccess(ModelRegistry(), credentials, "https://api.x.ai/v1", subscriptions=subscriptions)
-    subscriptions.store.save("xai", OAuthToken(access_token="expired", expires_at=time.time() - 10))
-    assert not await access.prepare("xai")
-    credentials.save(ProviderAuth(provider="xai", kind="api_key", secret=SecretStr("key")))
-    assert await access.prepare("xai")
-    assert access.routers["grok"].text is access.routers["grok"].images
+    access = ModelAccess(ModelRegistry(), credentials, subscriptions=subscriptions)
+    subscriptions.store.save("grok", OAuthToken(access_token="expired", expires_at=time.time() - 10))
+    assert not await access.prepare("grok")
+    credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("key")))
+    assert await access.prepare("grok")
+    assert access.registry._providers["grok"].api_key == "key"  # type: ignore[attr-defined]
 
 
 def test_file_store_serializes_concurrent_provider_writes(tmp_path: Path) -> None:
@@ -275,14 +275,14 @@ def test_file_store_serializes_concurrent_provider_writes(tmp_path: Path) -> Non
         except Exception as exc:
             errors.append(exc)
 
-    threads = [threading.Thread(target=write, args=(p,)) for p in ("xai-subscription", "openai-subscription")]
+    threads = [threading.Thread(target=write, args=(p,)) for p in ("grok-subscription", "openai-subscription")]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
     assert not errors
     reopened = FileSecretStore(path)
-    assert reopened.list_providers(DEFAULT_OWNER) == ["openai-subscription", "xai-subscription"]
+    assert reopened.list_providers(DEFAULT_OWNER) == ["grok-subscription", "openai-subscription"]
 
 
 def test_chatgpt_subscription_runs_on_codex_with_the_account_header() -> None:
@@ -302,11 +302,13 @@ def test_claude_subscription_sends_a_bearer_with_the_oauth_beta() -> None:
 
 async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the_configured_model() -> None:
     from typing import Any, cast
+
     from core_ai.providers.defaults import DEFAULT_MODELS
-    from symphony_server.agents import AgentRuns
-    from symphony_server.browser_sessions import BrowserSessions
-    from symphony_server.canvas import WidgetBoard
+
+    from symphony_server.agent.runs import AgentRuns
+    from symphony_server.browser.sessions import BrowserSessions
     from symphony_server.storage import SQLiteStorage
+    from symphony_server.widgets import WidgetBoard
 
     listed: list[dict[str, Any]] = []
     calls: list[str] = []
@@ -317,10 +319,10 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
         return httpx.Response(200, json={"models": listed})
 
     credentials = CredentialStore(FileSecretStore(None))
-    credentials.save(ProviderAuth(provider="xai", kind="api_key", secret=SecretStr("voice-only")))
+    credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("voice-only")))
     credentials.save(ProviderAuth(provider="gemini", kind="api_key", secret=SecretStr("gemini-key")))
     access = ModelAccess(
-        ModelRegistry(), credentials, "https://api.x.ai/v1",
+        ModelRegistry(), credentials,
         subscriptions=SubscriptionRefresher(SubscriptionStore(credentials)),
         http=httpx.AsyncClient(transport=httpx.MockTransport(xai)),
     )
@@ -331,5 +333,5 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
 
     # A key that can run the configured model keeps it rather than core_ai's default.
     listed.append({"id": "grok-4.20-0309-reasoning", "aliases": []})
-    credentials.save(ProviderAuth(provider="xai", kind="api_key", secret=SecretStr("text-key")))
+    credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("text-key")))
     assert await runs.select_model() == "grok:grok-4.20-0309-reasoning"

@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from symphony_server.storage import AgentRunStatus, ThreadRecord, UsageRecord
-from symphony_server.voices import Effort, Selection, VoiceModel
+from symphony_server.voice.catalog import Effort, Selection, VoiceModel
 
 OsmoState = Literal["idle", "listening", "thinking", "speaking", "working"]
 
@@ -258,7 +258,7 @@ class VoicePreviewResult(_Event):
 
 
 WidgetEvent = Annotated[Union[WidgetRender, WidgetUpdate], Field(discriminator="type")]
-# The payload of an `osmo.widget` run event (see canvas.py).
+# The payload of an `osmo.widget` run event (see widgets.py).
 widget_event_adapter: TypeAdapter[WidgetEvent] = TypeAdapter(WidgetEvent)
 
 class ThreadEvent(_Event):
@@ -301,7 +301,7 @@ class ApprovalResolved(_Event):
 
 
 class UsageEvent(_Event):
-    """A voice response or agent turn on this thread used tokens (usage.py); the usage dialog ticks."""
+    """A voice response or agent turn on this thread used tokens (observability.py); the usage dialog ticks."""
 
     type: Literal["usage"] = "usage"
     usage: UsageRecord

@@ -48,10 +48,6 @@ def action_text(action: WidgetAction, widget: Widget) -> str | None:
 def activity_label(name: str, args: Mapping[str, Any]) -> str:
     if name == "computer":
         return {"observe": "Looking at your screen", "click": "Clicking on your screen", "type": "Typing", "key": "Pressing keys", "scroll": "Scrolling"}.get(str(args.get("action")), "Using computer support")
-    if name == "get_weather":
-        return f"Checking weather · {args.get('location', '')}"
-    if name == "get_stock_history":
-        return f"Fetching prices · {str(args.get('symbol', '')).upper()}"
     if name == "web_search":
         return f"Searching the web · {args.get('query', '')}"
     if name == "browser_open":
@@ -81,6 +77,4 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
     if name == "vault_write":
         verb = {"create": "Creating", "replace": "Rewriting", "append": "Adding to"}.get(str(args.get("mode") or "append"), "Writing")
         return f"{verb} {args.get('path', '')}"
-    if name == "create_image":
-        return "Drawing a picture"
     return f"Running {name}"

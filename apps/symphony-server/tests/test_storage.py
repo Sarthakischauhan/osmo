@@ -17,7 +17,6 @@ def test_threads_messages_and_runs_survive_a_restart(tmp_path: Path) -> None:
     thread = storage.create_thread()
     storage.add_message(thread.id, "user", "hello")
     storage.save_run(AgentRunRecord(runId="r1", threadId=thread.id, task="t", status="running", createdAt=1, updatedAt=1))
-    storage.save_connection("xai", "api_key")
     storage.close()
 
     reopened = SQLiteStorage(path)
@@ -25,7 +24,6 @@ def test_threads_messages_and_runs_survive_a_restart(tmp_path: Path) -> None:
     assert stored is not None and (stored.id, stored.title) == (thread.id, DEFAULT_THREAD_TITLE)
     assert [(m.role, m.text) for m in reopened.messages(thread.id)] == [("user", "hello")]
     assert reopened.get_run("r1") is not None
-    assert [(c.provider, c.kind) for c in reopened.connections()] == [("xai", "api_key")]
 
 
 def test_restart_marks_unfinished_runs_interrupted(tmp_path: Path) -> None:
@@ -64,7 +62,7 @@ def test_fork_copies_messages_through_one_and_delete_cascades() -> None:
 
 
 def threads_client() -> TestClient:
-    return make_client(Settings(xai_base_url="http://127.0.0.1:9/v1"))
+    return make_client(Settings())
 
 
 def test_thread_api_lists_creates_renames_forks_and_deletes() -> None:

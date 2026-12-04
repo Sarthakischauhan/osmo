@@ -60,7 +60,7 @@ export function withToken(init, token) {
 /** The server's own default categories (notes, calendar and music among them) plus control of this computer.
  * Keep in step with DEFAULT_TOOL_CATEGORIES in symphony_server/settings.py: a category missing here is a tool the
  * desktop app's voice model and agent silently lack. */
-export const DEFAULT_TOOLS = 'search,image,osmo,vault,calendar,music,desktop';
+export const DEFAULT_TOOLS = 'search,osmo,vault,calendar,music,desktop';
 
 /** The server's environment: the token is not in it (it goes on stdin, where other processes cannot read it), and the
  * server is told to read it from there. */

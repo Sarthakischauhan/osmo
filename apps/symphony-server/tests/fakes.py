@@ -6,11 +6,10 @@ from dataclasses import dataclass, field
 
 from infisical_sdk import InfisicalError
 from infisical_sdk.infisical_requests import APIError
-
 from pydantic import SecretStr
 
-from symphony_server.infisical_client import InfisicalConfig
-from symphony_server.secret_store import ProviderAuth
+from symphony_server.credentials import ProviderAuth
+from symphony_server.infisical import InfisicalConfig
 
 FAKE_CONFIG = InfisicalConfig(
     client_id="machine-id", client_secret=SecretStr("machine-secret-value"), project_id="proj-1", environment="prod"

@@ -56,7 +56,7 @@ summary pill and tooltip. Logos are drawn pure white (`filter: brightness(0) inv
    used unless the request fails, the `<img>` errors, or the SVG is models.dev's generic placeholder
    (it answers unknown slugs with 200 and a "sparkles" icon, detected by `isPlaceholderLogo`);
 2. `fallback`, a bundled monochrome (`currentColor`) copy in `logos/` — only for the slugs models.dev
-   really has: `xai`, `openai`, `google`, `anthropic`, `mistral`;
+   really has: `grok` (the xAI logo), `openai`, `google`, `anthropic`, `mistral`;
 3. otherwise a monogram of `label` (today: ElevenLabs, Deepgram, Cartesia).
 
 ```ts

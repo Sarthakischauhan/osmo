@@ -9,12 +9,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-
-from symphony_server.calendar_models import Automation, AutomationInput
-from symphony_server.calendar_store import CalendarStore
-from symphony_server.scheduler import Scheduler
-from symphony_server.storage import AgentRunRecord
 from test_calendar import Clock, FakeAgent, FakeNotes
+
+from symphony_server.calendar.models import Automation, AutomationInput
+from symphony_server.calendar.scheduler import Scheduler
+from symphony_server.calendar.store import CalendarStore
+from symphony_server.storage import AgentRunRecord
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 

@@ -7,27 +7,27 @@ from pathlib import Path
 import httpx
 from pydantic import SecretStr
 
-from conftest import make_client
-from symphony_server.agent_model import agent_models
-from symphony_server.file_store import FileSecretStore
-from symphony_server.secret_store import DEFAULT_OWNER, ProviderAuth
+from symphony_server.agent.runs import agent_models
+from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from symphony_server.settings import Settings
+
+from conftest import make_client
 
 
 def voice_only_xai(request: httpx.Request) -> httpx.Response:
-    assert str(request.url) == "http://127.0.0.1:9/v1/language-models"
+    assert str(request.url) == "https://api.x.ai/v1/language-models"
     return httpx.Response(200, json={"models": []})
 
 
 def store() -> FileSecretStore:
     secrets = FileSecretStore(None)
-    for provider in ("xai", "gemini"):
+    for provider in ("grok", "gemini"):
         secrets.put(DEFAULT_OWNER, ProviderAuth(provider=provider, kind="api_key", secret=SecretStr(f"{provider}-key")))
     return secrets
 
 
 def settings(tmp_path: Path) -> Settings:
-    return Settings(xai_base_url="http://127.0.0.1:9/v1", database_file=tmp_path / "osmo.db", agent_model_auto=True)
+    return Settings(database_file=tmp_path / "osmo.db", agent_model_auto=True)
 
 
 def test_options_skip_a_voice_only_key_and_a_choice_persists(tmp_path: Path) -> None:

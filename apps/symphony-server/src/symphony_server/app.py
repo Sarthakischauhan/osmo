@@ -2,13 +2,13 @@
 
 Every model call goes through core_ai package calls: `core_ai.voice` for voice
 sessions and previews, the ModelRegistry for the background agent runs behind
-`/api/runs` (run_agent), and image generation. All get their keys from the
+`/api/runs` (run_agent). All get their keys from the
 SecretStore (ModelAccess). Threads, messages, agent runs and provider connections
 live in SQLite (storage.py).
 
 Agent runs are durable: their submissions, events and conversations are written to a
 second SQLite file (runs.db) as they happen, and runs a stopped server left unfinished
-start again where they left off when it comes back (upstream/durable.py).
+start again where they left off when it comes back (agent/durable.py).
 """
 
 from __future__ import annotations
@@ -33,58 +33,50 @@ from core_server import (
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.staticfiles import StaticFiles
 
-from symphony_server.browser_sessions import THREAD_ID, BrowserRunLink, BrowserSessions
-from symphony_server.browser_tools import BROWSER_TOOL_NAMES, BrowserApprovalPolicy, browser_tools
-from symphony_server.chrome import reap_stale
-from symphony_server.desktop import ComputerTool, DesktopRunLink, DesktopSession
-from symphony_server.agent_model import create_agent_model_router
-from symphony_server.usage import create_usage_router
-from symphony_server.agents import AgentRuns, create_run_router
-from symphony_server.approvals import ApprovalAddon, ApprovalBroker, create_approval_router
-from symphony_server.canvas import CreateImageTool, RenderWidgetTool, UpdateWidgetTool, WidgetBoard
-from symphony_server.model_access import ModelAccess
+import symphony_server.infisical as infisical_store
+from symphony_server import observability
+from symphony_server.agent.approvals import ApprovalAddon, ApprovalBroker, create_approval_router
+from symphony_server.agent.computer import ComputerTool, DesktopRunLink, DesktopSession
+from symphony_server.agent.durable import DurableRunBackend, SQLiteDatabase, SQLitePersistence, SQLiteRunStore
+from symphony_server.agent.runs import AgentRuns, create_agent_model_router, create_run_router
+from symphony_server.browser.chrome import reap_stale
+from symphony_server.browser.sessions import THREAD_ID, BrowserRunLink, BrowserSessions
+from symphony_server.browser.tools import BROWSER_TOOL_NAMES, BrowserApprovalPolicy, browser_tools
+from symphony_server.calendar.api import CALENDAR_TOOL_NAMES, calendar_tools, create_calendar_router
+from symphony_server.calendar.scheduler import Scheduler
+from symphony_server.calendar.store import CalendarStore
+from symphony_server.credentials import FileSecretStore, SecretStore
+from symphony_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
+from symphony_server.music.library import LocalLibrary
+from symphony_server.music.spotify import SpotifyAccount
+from symphony_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, create_music_router, music_tools
+from symphony_server.notes.api import VAULT_TOOL_NAMES, create_vault_router, vault_tools
+from symphony_server.notes.index import VaultIndex
+from symphony_server.observability import create_usage_router
 from symphony_server.protocol import ModelsEvent
-from symphony_server.providers import CredentialStore, TokenRefresher, create_provider_router
+from symphony_server.providers import CredentialStore, ModelAccess, TokenRefresher, create_provider_router
+from symphony_server.settings import TOOL_CATEGORIES, Settings
+from symphony_server.storage import SQLiteStorage, create_thread_router
 from symphony_server.subscriptions import (
     SubscriptionLogins,
     SubscriptionRefresher,
     SubscriptionStore,
     create_subscription_router,
-    subscription_id,
 )
-from symphony_server.music import MUSIC_TOOL_NAMES, MusicNow, create_music_router, music_tools
-from symphony_server.music_library import LocalLibrary
-from symphony_server.secret_backends import open_secret_store
-from symphony_server.secret_store import SecretStore
-from symphony_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
-from symphony_server.settings import TOOL_CATEGORIES, Settings
-from symphony_server.tools import StockTool, WeatherTool
-from symphony_server.upstream.durable import DurableRunBackend, SQLiteDatabase, SQLitePersistence, SQLiteRunStore
-from symphony_server import tracing
-from symphony_server.spotify import SpotifyAccount
-from symphony_server.storage import SQLiteStorage
-from symphony_server.threads import create_thread_router
-from symphony_server.voice_bridge import VoiceBridge
-from symphony_server.web_search import WebSearchTool
-from symphony_server.calendar_api import create_calendar_router
-from symphony_server.calendar_store import CalendarStore
-from symphony_server.calendar_tools import CALENDAR_TOOL_NAMES, calendar_tools
-from symphony_server.scheduler import Scheduler
-from symphony_server.vault_api import create_vault_router
-from symphony_server.vault_index import VaultIndex
-from symphony_server.vault_tools import VAULT_TOOL_NAMES, vault_tools
-from symphony_server.voices import (
+from symphony_server.voice.bridge import VoiceBridge
+from symphony_server.voice.catalog import (
     PREVIEW_CLIENTS_MAX,
     PREVIEW_RATE_LIMIT,
     PREVIEW_RATE_WINDOW_S,
     PREVIEW_SAMPLE_RATE,
     KeyedRateLimiter,
     PreviewCache,
-    CORE_NAMESPACES,
     SetVoiceTool,
     default_selection,
     preview_error,
 )
+from symphony_server.web_search import WebSearchTool
+from symphony_server.widgets import RenderWidgetTool, UpdateWidgetTool, WidgetBoard
 
 log = logging.getLogger("symphony")
 
@@ -108,12 +100,9 @@ def osmo_tools(
     tools: list[Tool] = [
         ComputerTool(access, settings.desktop_vision_model),
         WebSearchTool(client, settings.exa_api_key),
-        CreateImageTool(access.registry, board, settings.image_model),
         RenderWidgetTool(board),
         UpdateWidgetTool(board),
         SetVoiceTool(access),
-        WeatherTool(client),
-        StockTool(client),
         *browser_tools(browsers),
         *vault_tools(vaults),
         *calendar_tools(calendar, scheduler, board, settings.timezone),
@@ -199,6 +188,15 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. You get one task from t
 If a message starts with [resumed], the server restarted mid-task: check where you were (for example, read the current page) before redoing anything, then continue."""
 
 
+def open_secret_store(settings: Settings) -> SecretStore:
+    """The SecretStore named by OSMO_SECRET_STORE: the Fernet file (the default) or Infisical."""
+    if settings.secret_store == "file":
+        return FileSecretStore(settings.credentials_file, settings.credentials_key)
+    if settings.infisical is None:
+        raise ValueError("OSMO_SECRET_STORE=infisical needs the INFISICAL_* settings")
+    return infisical_store.connect(settings.infisical)
+
+
 def create_app(
     settings: Settings,
     *,
@@ -209,14 +207,13 @@ def create_app(
     context_limits: Mapping[str, int] | None = None,
 ) -> FastAPI:
     credentials = CredentialStore(secret_store or open_secret_store(settings))
+    credentials.migrate()
     refresher = TokenRefresher(credentials, http_client, settings.oauth_clients)
     # core_ai's OAuth calls are sync: subscription logins and refreshes use this client, in threads.
     oauth_client = oauth_http_client or httpx.Client(timeout=30.0)
     subscription_store = SubscriptionStore(credentials)
     subscriptions = SubscriptionRefresher(subscription_store, oauth_client)
-    access = ModelAccess(registry or ModelRegistry(), credentials, settings.xai_base_url, refresher, subscriptions, http_client)
-    for provider in CORE_NAMESPACES:
-        access.connect(provider)
+    access = ModelAccess(registry or ModelRegistry(), credentials, refresher, subscriptions, http_client)
     storage = SQLiteStorage(settings.database_file)
     board = WidgetBoard()
     broker = ApprovalBroker()
@@ -246,17 +243,7 @@ def create_app(
     scheduler.agent = agents
     agents.finished.append(scheduler.settle)
 
-    def subscription_connected(provider: str) -> None:
-        storage.save_connection(subscription_id(provider), "oauth")
-        access.connect(provider)
-
-    def subscription_removed(provider: str) -> None:
-        storage.remove_connection(subscription_id(provider))
-        access.connect(provider)
-
-    logins = SubscriptionLogins(
-        subscription_store, subscription_connected, client=oauth_client, bind_loopback=settings.subscription_loopback
-    )
+    logins = SubscriptionLogins(subscription_store, access.connect, client=oauth_client, bind_loopback=settings.subscription_loopback)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -290,7 +277,7 @@ def create_app(
         calendar.close()
         await http_client.aclose()
         oauth_client.close()
-        tracing.flush()
+        observability.flush()
 
     app = FastAPI(title="symphony-server", lifespan=lifespan)
     install_middlewares(app, core_config, prefix="/api")
@@ -298,8 +285,8 @@ def create_app(
     app.add_middleware(LocalAccess, hosts=settings.allowed_hosts, token=settings.app_token)
     app.state.app_token = settings.app_token
     app.include_router(create_router(core_config, run_backend=backend, prefix="/api"))
-    app.include_router(create_provider_router(credentials, http_client, storage, settings.oauth_clients))
-    app.include_router(create_subscription_router(subscription_store, logins, subscription_removed, subscriptions))
+    app.include_router(create_provider_router(credentials, http_client, settings.oauth_clients, subscription_store.info, access.connect))
+    app.include_router(create_subscription_router(subscription_store, logins, access.connect, subscriptions))
     app.include_router(create_thread_router(storage))
     app.include_router(create_approval_router(broker))
     app.include_router(create_run_router(agents))

@@ -33,7 +33,7 @@ For hot reload, run the backend separately with desktop tools enabled, then:
 
 ```sh
 # Terminal 1 (from repository root)
-OSMO_TOOLS=search,image,osmo,vault,calendar,music,desktop OSMO_DESKTOP_VISION_MODEL=openai:gpt-4.1 make dev-server
+OSMO_TOOLS=search,osmo,vault,calendar,music,desktop OSMO_DESKTOP_VISION_MODEL=openai:gpt-4.1 make dev-server
 # Terminal 2
 bun run dev:desktop
 ```

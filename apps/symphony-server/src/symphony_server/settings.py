@@ -8,16 +8,14 @@ from typing import Literal, get_args
 from core_ai.providers.defaults import DEFAULT_MODELS
 from pydantic import SecretStr
 
-from symphony_server.browser_rules import DomainRules
-from symphony_server.chrome import find_chrome
+from symphony_server.browser.chrome import find_chrome
+from symphony_server.browser.guard import DomainRules
+from symphony_server.calendar.models import local_zone_name
+from symphony_server.infisical import DEFAULT_CACHE_TTL_S, DEFAULT_SITE_URL, InfisicalConfig
 from symphony_server.local_access import LOCAL_HOSTS, allowed_hosts
-from symphony_server.infisical_client import DEFAULT_CACHE_TTL_S, DEFAULT_SITE_URL, InfisicalConfig
-from symphony_server.calendar_models import local_zone_name
-from symphony_server.music_library import MusicRoot, parse_music_dirs
-from symphony_server.vault_paths import Vault, parse_vaults
+from symphony_server.music.library import MusicRoot, parse_music_dirs
+from symphony_server.notes.index import Vault, parse_vaults
 
-DEFAULT_XAI_BASE_URL = "https://api.x.ai/v1"
-DEFAULT_IMAGE_MODEL = "grok:grok-imagine-image-2.0"
 DEFAULT_CREDENTIALS_FILE = "~/.config/osmo/credentials.enc"
 DEFAULT_DATABASE_FILE = "~/.config/osmo/osmo.db"
 # Turn budget of one background agent run: browsing tasks need dozens of steps.
@@ -65,18 +63,15 @@ DEFAULT_INSTRUCTIONS = """You are Osmo, a voice-only assistant. The user can onl
 
 
 # Tool groups the server can enable (OSMO_TOOLS); see app.osmo_tools.
-ToolCategory = Literal["search", "image", "osmo", "desktop", "browser", "vault", "calendar", "music"]
-DEFAULT_TOOL_CATEGORIES: tuple[ToolCategory, ...] = ("search", "image", "osmo", "vault", "calendar", "music")
+ToolCategory = Literal["search", "osmo", "desktop", "browser", "vault", "calendar", "music"]
+DEFAULT_TOOL_CATEGORIES: tuple[ToolCategory, ...] = ("search", "osmo", "vault", "calendar", "music")
 # The OSMO_TOOLS category of each of Osmo's tools, by tool name.
 TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "computer": "desktop",
     "web_search": "search",
-    "create_image": "image",
     "render_widget": "osmo",
     "update_widget": "osmo",
     "set_voice": "osmo",
-    "get_weather": "osmo",
-    "get_stock_history": "osmo",
     "browser_open": "browser",
     "browser_read": "browser",
     "browser_click": "browser",
@@ -131,20 +126,17 @@ def oauth_clients_from_env() -> dict[str, OAuthClient]:
 
 @dataclass(frozen=True)
 class Settings:
-    # xAI's REST base; core_ai derives the realtime WebSocket from it.
-    xai_base_url: str = DEFAULT_XAI_BASE_URL
     voice: str = "eve"
     instructions: str = DEFAULT_INSTRUCTIONS
     static_dir: Path | None = None
     preview_cache_dir: Path | None = None
-    # Encrypted provider credentials (providers.py); None keeps them in memory only.
+    # Encrypted provider credentials (credentials.py); None keeps them in memory only.
     credentials_file: Path | None = None
     credentials_key: str | None = None
     # Which SecretStore holds them (OSMO_SECRET_STORE); `infisical` needs `infisical` set.
     secret_store: Literal["file", "infisical"] = "file"
     infisical: InfisicalConfig | None = None
     tool_categories: tuple[ToolCategory, ...] = DEFAULT_TOOL_CATEGORIES
-    # core_ai model id that create_image draws with.
     desktop_vision_model: str | None = None
     # A Chrome or Chromium executable the agent browser launches (OSMO_BROWSER_PATH, else the first one `find_chrome`
     # finds); the browser tools fail without it.
@@ -154,10 +146,9 @@ class Settings:
     browser_profile: Path | None = None
     browser_visible: bool = False
     browser_rules: DomainRules = field(default_factory=DomainRules)
-    image_model: str = DEFAULT_IMAGE_MODEL
     # Optional Exa key for web_search; without one Exa answers at a low shared rate limit.
     exa_api_key: str | None = None
-    # SQLite file for threads, messages, agent runs and provider connections; None keeps them in memory.
+    # SQLite file for threads, messages, agent runs, usage and settings; None keeps them in memory.
     database_file: Path | None = None
     agent_max_turns: int = DEFAULT_AGENT_MAX_TURNS
     agent_model: str = DEFAULT_AGENT_MODEL
@@ -188,7 +179,6 @@ class Settings:
         static = os.getenv("OSMO_STATIC_DIR")
         previews = os.getenv("OSMO_PREVIEW_CACHE_DIR")
         return cls(
-            xai_base_url=os.getenv("XAI_BASE_URL", DEFAULT_XAI_BASE_URL),
             voice=os.getenv("OSMO_VOICE", "eve"),
             static_dir=Path(static) if static else None,
             preview_cache_dir=Path(previews) if previews else None,
@@ -202,7 +192,6 @@ class Settings:
             browser_profile=browser_profile(os.getenv("OSMO_BROWSER_PROFILE")),
             browser_visible=os.getenv("OSMO_BROWSER_VISIBLE", "0") == "1",
             browser_rules=DomainRules.parse(os.getenv("OSMO_BROWSER_RULES")),
-            image_model=os.getenv("OSMO_IMAGE_MODEL", DEFAULT_IMAGE_MODEL),
             exa_api_key=os.getenv("EXA_API_KEY") or None,
             database_file=Path(os.getenv("OSMO_DATABASE_FILE") or DEFAULT_DATABASE_FILE).expanduser(),
             agent_max_turns=int(os.getenv("OSMO_AGENT_MAX_TURNS") or DEFAULT_AGENT_MAX_TURNS),

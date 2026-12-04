@@ -9,13 +9,12 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
+from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore, secret_path
+from symphony_server.infisical import InfisicalConfig, InfisicalSecretStore
+from symphony_server.settings import Settings
+
 from conftest import make_client
 from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
-from symphony_server.file_store import FileSecretStore
-from symphony_server.infisical_client import InfisicalConfig
-from symphony_server.infisical_store import InfisicalSecretStore
-from symphony_server.secret_store import DEFAULT_OWNER, ProviderAuth, SecretStore, secret_path
-from symphony_server.settings import Settings
 
 SECRET = "sk-contract-0123456789-secret"
 Reopen = Callable[[], SecretStore]
@@ -90,11 +89,11 @@ def test_secret_never_shows_in_a_repr(reopen: Reopen) -> None:
 def test_infisical_uses_one_folder_per_owner_and_provider() -> None:
     backend = FakeInfisical()
     store = InfisicalSecretStore(backend, FAKE_CONFIG)
-    store.put(DEFAULT_OWNER, auth("xai"))
-    assert secret_path(DEFAULT_OWNER, "xai") == "/osmo/default/xai"
-    assert backend.folder_paths == {"/", "/osmo", "/osmo/default", "/osmo/default/xai"}
-    assert backend.values[("/osmo/default/xai", "KEY")].secretComment == "api_key"
-    store.delete(DEFAULT_OWNER, "xai")
+    store.put(DEFAULT_OWNER, auth("grok"))
+    assert secret_path(DEFAULT_OWNER, "grok") == "/osmo/default/grok"
+    assert backend.folder_paths == {"/", "/osmo", "/osmo/default", "/osmo/default/grok"}
+    assert backend.values[("/osmo/default/grok", "KEY")].secretComment == "api_key"
+    store.delete(DEFAULT_OWNER, "grok")
     assert backend.folder_paths == {"/", "/osmo", "/osmo/default"} and backend.values == {}
 
 
@@ -102,10 +101,10 @@ def test_infisical_outage_is_a_502_and_leaks_nothing(caplog: pytest.LogCaptureFi
     caplog.set_level(logging.DEBUG)
     backend = FakeInfisical()
     store = InfisicalSecretStore(backend, FAKE_CONFIG)
-    store.put(DEFAULT_OWNER, auth("xai"))
+    store.put(DEFAULT_OWNER, auth("grok"))
     backend.fail = True
-    with make_client(Settings(xai_base_url="http://127.0.0.1:9/v1"), secret_store=store) as client:
-        response = client.delete("/providers/xai")
+    with make_client(Settings(), secret_store=store) as client:
+        response = client.delete("/providers/grok")
         assert response.status_code == 502
         assert "connected" in client.get("/providers").text
     assert SECRET not in response.text and SECRET not in caplog.text

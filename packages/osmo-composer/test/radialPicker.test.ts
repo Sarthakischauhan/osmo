@@ -393,7 +393,7 @@ describe("provider logo fallback chain", () => {
 
   it("bundles fallbacks only for providers models.dev really has", () => {
     const bundledFor = Object.entries(providerIcons).filter(([, icon]) => icon.fallback !== undefined).map(([id]) => id);
-    expect(bundledFor).toEqual(["xai", "openai", "google", "anthropic", "mistral"]);
+    expect(bundledFor).toEqual(["grok", "openai", "google", "anthropic", "mistral"]);
     // Every runtime logo is models.dev's, except Sarvam's official logomark (models.dev has none).
     for (const [id, icon] of Object.entries(providerIcons)) {
       if (id !== "sarvam") expect(icon.logo).toMatch(/^https:\/\/models\.dev\/logos\/.+\.svg$/);

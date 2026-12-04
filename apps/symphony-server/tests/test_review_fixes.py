@@ -10,24 +10,23 @@ import queue
 import time
 
 import pytest
+from core_ai import ModelRegistry
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
+from test_session import heard, next_event, say, start
 
-from conftest import FakeGrok, xai_key_store
-from core_ai import ModelRegistry
-
-from symphony_server import session_previews
-from symphony_server.model_access import ModelAccess
-from symphony_server.providers import CredentialStore
-from symphony_server.voice_bridge import VoiceBridge
-from symphony_server.voices import (
+import symphony_server.voice.bridge as voice_bridge
+from symphony_server.providers import CredentialStore, ModelAccess
+from symphony_server.voice.bridge import VoiceBridge
+from symphony_server.voice.catalog import (
     PREVIEW_BYTES,
     PREVIEW_RATE_LIMIT,
     KeyedRateLimiter,
     PreviewCache,
     RateLimiter,
 )
-from test_session import heard, next_event, say, start
+
+from conftest import FakeGrok, xai_key_store
 
 FAKE_AUDIO = b"\x05\x00" * (PREVIEW_BYTES // 2)
 
@@ -90,7 +89,7 @@ def test_preview_is_rate_limited_per_socket(client: TestClient, canned_previews:
 
 
 def test_preview_cache_is_lru_bounded_and_drops_idle_locks(canned_previews: list[tuple[str, str]]) -> None:
-    access = ModelAccess(ModelRegistry(), CredentialStore(xai_key_store("key")), "http://unused/v1")
+    access = ModelAccess(ModelRegistry(), CredentialStore(xai_key_store("key")))
     cache = PreviewCache(access, None, max_entries=2)
 
     async def run() -> None:
@@ -202,7 +201,7 @@ def test_preview_refused_while_the_assistant_speaks(
 def test_mic_is_not_forwarded_while_a_preview_plays(
     client: TestClient, grok: FakeGrok, canned_previews: list[tuple[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(session_previews, "PREVIEW_SECONDS", 0.5)
+    monkeypatch.setattr(voice_bridge, "PREVIEW_SECONDS", 0.5)
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
         ask_preview(ws, "p1")

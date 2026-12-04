@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from symphony_server.agents import AgentRuns, Notice
+from symphony_server.agent.runs import AgentRuns, Notice
 from symphony_server.protocol import AgentUpdate
 
 

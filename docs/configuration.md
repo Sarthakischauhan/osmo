@@ -55,9 +55,9 @@ created on first use, and disconnecting a provider deletes its folder.
 
 ### Provider sign-in
 
-Grok, ChatGPT, and Claude offer core_ai subscription sign-in for background-agent text runs. Voice and images still require an API key. Subscription model availability depends on the provider and account.
+Grok, ChatGPT, and Claude offer core_ai subscription sign-in for background-agent text runs. Voice still requires an API key. Subscription model availability depends on the provider and account.
 
-When `OSMO_AGENT_MODEL` is unset, Osmo selects a connected subscription (Grok, then ChatGPT, then Claude), falling back to a connected text-provider API key and core_ai's default model for that provider. Set `OSMO_AGENT_MODEL` to choose explicitly. Connecting a provider unlocks only its supported capabilities: xAI is the default voice, agent, and image path; other providers may support text, voice, or vision only.
+When `OSMO_AGENT_MODEL` is unset, Osmo selects a connected subscription (Grok, then ChatGPT, then Claude), falling back to a connected text-provider API key and core_ai's default model for that provider. Set `OSMO_AGENT_MODEL` to choose explicitly. Connecting a provider unlocks only its supported capabilities: xAI is the default voice and agent path; other providers may support text, voice, or vision only. Providers go by core_ai's ids (`grok`, `openai`, `anthropic`, `gemini`, `vercel`, `openrouter`, plus `sarvam` for voice), and their endpoints are core_ai's; a key saved under Osmo's old `xai` id moves to `grok` on start.
 
 OpenRouter uses its documented PKCE key exchange. Vercel uses Sign in with Vercel (OAuth authorization code + PKCE) once an app is registered: set `OSMO_VERCEL_OAUTH_CLIENT_ID` and `OSMO_VERCEL_OAUTH_CLIENT_SECRET`, with callback `{origin}/providers/vercel/oauth/callback` and scopes `openid offline_access`.
 
@@ -65,12 +65,10 @@ OpenRouter uses its documented PKCE key exchange. Vercel uses Sign in with Verce
 
 | Variable | Purpose |
 | --- | --- |
-| `OSMO_TOOLS` | Comma-separated categories: `search`, `image`, `osmo`, `vault`, `calendar`, `music`, `browser`, `desktop`. All except `browser` and `desktop` are enabled by default (the desktop app adds `desktop` when it starts its own server); `code` takes effect only where the macOS sandbox is available. |
+| `OSMO_TOOLS` | Comma-separated categories: `search`, `osmo`, `vault`, `calendar`, `music`, `browser`, `desktop`. All except `browser` and `desktop` are enabled by default (the desktop app adds `desktop` when it starts its own server). |
 | `EXA_API_KEY` | Lifts Exa's shared rate limit for web search. |
-| `OSMO_IMAGE_MODEL` | core_ai image model; default `grok:grok-imagine-image-2.0`. |
 | `OSMO_AGENT_MODEL` | Explicit background-agent model; when unset, uses the connected-provider selection above. |
 | `OSMO_AGENT_MAX_TURNS` | Maximum turns per run; default `60`. |
-| `XAI_BASE_URL` | Overrides the xAI endpoint. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional tracing of each spoken turn to Langfuse. |
 | `LANGFUSE_BASE_URL` | Langfuse URL for a non-EU host. |
 

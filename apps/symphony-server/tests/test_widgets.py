@@ -11,10 +11,17 @@ import pytest
 from core_harness import EventSink
 from pydantic import ValidationError
 
-from symphony_server.canvas import OSMO_WIDGET, RenderWidgetTool, UpdateWidgetTool, WidgetBoard
 from symphony_server.protocol import WidgetAction
 from symphony_server.turn_events import action_text
-from symphony_server.widgets import RENDER_WIDGET_PARAMETERS, describe_widget, widget_adapter
+from symphony_server.widgets import (
+    OSMO_WIDGET,
+    RENDER_WIDGET_PARAMETERS,
+    RenderWidgetTool,
+    UpdateWidgetTool,
+    WidgetBoard,
+    describe_widget,
+    widget_adapter,
+)
 
 
 def test_html_widget_tool_schema_teaches_the_kit_and_the_bridge() -> None:

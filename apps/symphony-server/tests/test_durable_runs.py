@@ -18,7 +18,7 @@ from core_server import RunContext, RunRequest, RunSubmission
 
 from conftest import make_client, xai_key_store
 from symphony_server.settings import Settings
-from symphony_server.upstream.durable import RUN_RESUMED, DurableRunBackend, SQLiteDatabase, SQLitePersistence, SQLiteRunStore
+from symphony_server.agent.durable import RUN_RESUMED, DurableRunBackend, SQLiteDatabase, SQLitePersistence, SQLiteRunStore
 
 
 class GatedExecutor:
@@ -187,7 +187,7 @@ class RecordingAgent(BaseProvider):
 
 def server(tmp_path: Path, agent: BaseProvider) -> Any:
     registry = ModelRegistry()
-    settings = Settings(xai_base_url="http://127.0.0.1:9/v1", database_file=tmp_path / "osmo.db", tool_categories=("search",))
+    settings = Settings(database_file=tmp_path / "osmo.db", tool_categories=("search",))
     client = make_client(settings, secret_store=xai_key_store(), registry=registry)
     registry.register("grok", agent)
     return client

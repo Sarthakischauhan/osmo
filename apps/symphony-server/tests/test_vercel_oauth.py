@@ -9,12 +9,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from core_ai.oauth import OAuthToken
 from pydantic import SecretStr
 
-from conftest import make_client
-from symphony_server.providers import CredentialStore, TokenRefresher, TokenSet, token_auth
-from symphony_server.file_store import FileSecretStore
+from symphony_server.credentials import FileSecretStore
+from symphony_server.providers import CredentialStore, TokenRefresher
 from symphony_server.settings import OAuthClient, Settings
+
+from conftest import make_client
 
 TOKEN_URL = "https://api.vercel.com/login/oauth/token"
 CLIENT = OAuthClient("cl_osmo", SecretStr("shh-client-secret"))
@@ -39,7 +41,7 @@ class FakeVercel:
 
 
 def settings(tmp_path: Path, clients: dict[str, OAuthClient]) -> Settings:
-    return Settings(xai_base_url="http://127.0.0.1:9/v1", credentials_file=tmp_path / "creds.enc", oauth_clients=clients)
+    return Settings(credentials_file=tmp_path / "creds.enc", oauth_clients=clients)
 
 
 def test_vercel_offers_oauth_only_with_a_registered_client(tmp_path: Path) -> None:
@@ -78,11 +80,10 @@ def test_vercel_sign_in_round_trip_stores_the_access_token(tmp_path: Path) -> No
 async def test_a_token_about_to_expire_is_refreshed_with_the_refresh_token() -> None:
     fake = FakeVercel()
     store = CredentialStore(FileSecretStore(None))
-    soon = TokenSet(access_token=SecretStr("vat-1"), refresh_token=SecretStr("vrt-1"), expires_at=time.time() + 30)
-    store.save(token_auth("vercel", soon))
+    store.save_token("vercel", OAuthToken(access_token="vat-1", refresh_token="vrt-1", expires_at=time.time() + 30))
     async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
         await TokenRefresher(store, http, {"vercel": CLIENT}).refresh_if_due("vercel")
     assert fake.forms[-1]["refresh_token"] == ["vrt-1"] and fake.forms[-1]["client_id"] == ["cl_osmo"]
     assert store.secret("vercel") == "vat-2"
-    tokens = store.tokens("vercel")
-    assert tokens is not None and tokens.refresh_token is not None and tokens.refresh_token.get_secret_value() == "vrt-1"
+    tokens = store.token("vercel")
+    assert tokens is not None and tokens.refresh_token == "vrt-1"

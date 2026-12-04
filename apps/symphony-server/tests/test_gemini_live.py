@@ -5,7 +5,7 @@ import json
 from core_ai.voice.gemini.payload import setup_message
 from core_ai.voice.session import VoiceConfig
 
-from symphony_server.gemini_live import normalize_setup, thinking_level
+from symphony_server.voice.compat import normalize_setup, thinking_level
 
 
 def _setup(model: str, effort: str | None) -> dict:

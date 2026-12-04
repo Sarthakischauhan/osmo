@@ -1,8 +1,19 @@
-"""Osmo's durable state: threads, their messages, agent runs, model usage and provider connections.
+"""Osmo's durable state: threads, their messages, agent runs, model usage and app settings.
 
 Callers use the `Storage` protocol; `SQLiteStorage` is the one implementation today, so a
-Postgres store can replace it without touching them. Provider secrets never come here (they
-stay in the SecretStore); a connection row records only which provider is connected, how, and when.
+Postgres store can replace it without touching them. Provider secrets never come here: they
+stay in the SecretStore.
+
+One SQLite connection shared by the server's threads, and closing it while they may still be using it.
+
+The vault index and the calendar each keep one connection that the event loop and worker threads (a vault sync, the
+file watcher's reindex, an .ics import) share under a lock. Closing it is the risky part: closing a connection while
+another thread is inside a statement on it crashes the process. So `close` signals background jobs to stop, waits
+for them to return, and then closes the connection while holding the same lock every transaction holds. After that
+`transaction` raises `DbClosed` instead of touching SQLite, and background writers end on it without writing.
+
+REST API over the stored threads, for the sidebar and home screen:
+list, create, read (with messages and agent runs), rename, fork and delete.
 """
 
 from __future__ import annotations
@@ -16,9 +27,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
-
-from symphony_server.secret_store import AuthKind
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
 MessageRole = Literal["user", "assistant", "agent"]
 AgentRunStatus = Literal["running", "waiting_approval", "completed", "failed", "cancelled"]
@@ -75,12 +85,6 @@ class UsageRecord(_Row):
     createdAt: float
 
 
-class ProviderConnection(_Row):
-    provider: str
-    kind: AuthKind
-    connectedAt: float
-
-
 class Storage(Protocol):
     """What the server persists. Every method is synchronous and quick (a local transaction)."""
 
@@ -109,12 +113,6 @@ class Storage(Protocol):
     def add_usage(self, usage: UsageRecord) -> None: ...
 
     def usage_since(self, since: float, thread_id: str | None = None, limit: int = 5000) -> list[UsageRecord]: ...
-
-    def save_connection(self, provider: str, kind: AuthKind) -> None: ...
-
-    def remove_connection(self, provider: str) -> None: ...
-
-    def connections(self) -> list[ProviderConnection]: ...
 
     def interrupt_unfinished(self, reason: str, keep: frozenset[str] = frozenset()) -> int: ...
 
@@ -166,11 +164,6 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 CREATE INDEX IF NOT EXISTS usage_by_time ON usage(created_at);
 CREATE INDEX IF NOT EXISTS usage_by_thread ON usage(thread_id, created_at);
-CREATE TABLE IF NOT EXISTS provider_connections (
-    provider TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    connected_at REAL NOT NULL
-);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -216,27 +209,74 @@ def usage_row(row: sqlite3.Row) -> UsageRecord:
     )
 
 
-class SQLiteStorage:
-    """`Storage` in one SQLite file (or in memory for `None`). One connection, serialized by a lock:
-    calls are short local transactions, made from the event loop and from tool threads alike."""
+# How long `close` waits for background jobs to see the stop signal. A job blocked on a slow disk read does not
+# hold the lock then, so after this the connection is closed anyway and the job's next write is refused.
+STOP_WAIT_S = 5.0
+
+
+class DbClosed(Exception):
+    """The database is closed (the server is shutting down): nothing more is read or written."""
+
+
+class SharedDb:
+    """An SQLite connection used from several threads: transactions under one lock, background jobs that can be
+    told to stop, and a close that waits for them and never races a statement."""
 
     def __init__(self, path: Path | None) -> None:
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(":memory:" if path is None else str(path), check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
+        self.connection = sqlite3.connect(str(path) if path else ":memory:", check_same_thread=False)
         self.lock = threading.Lock()
-        # Outside any transaction: SQLite ignores this pragma inside one.
-        self.db.execute("PRAGMA foreign_keys = ON")
-        self.db.executescript(SCHEMA)
+        # Set by `close`: background jobs check it between their steps and return early.
+        self.stopping = threading.Event()
+        self.closed = False
+        self.jobs = 0
+        self.idle = threading.Condition()
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        with self.lock, self.db:
-            yield self.db
+        """The connection under the lock, committed on success and rolled back on error; DbClosed once closed."""
+        with self.lock:
+            if self.closed:
+                raise DbClosed("the database is closed")
+            with self.connection:
+                yield self.connection
 
-    def close(self) -> None:
-        self.db.close()
+    @contextmanager
+    def job(self) -> Iterator[threading.Event]:
+        """Run a background job (a sync, an import) that `close` waits for; yields the stop signal to check."""
+        with self.idle:
+            self.jobs += 1
+        try:
+            yield self.stopping
+        finally:
+            with self.idle:
+                self.jobs -= 1
+                self.idle.notify_all()
+
+    def close(self, wait_s: float = STOP_WAIT_S) -> bool:
+        """Tell background jobs to stop, wait up to `wait_s` for them to return, then close the connection under the
+        lock (never during a statement). Safe to call twice. Whether every job had returned in time."""
+        self.stopping.set()
+        with self.idle:
+            stopped = self.idle.wait_for(lambda: self.jobs == 0, timeout=wait_s)
+        with self.lock:
+            if not self.closed:
+                self.closed = True
+                self.connection.close()
+        return stopped
+
+
+class SQLiteStorage(SharedDb):
+    """`Storage` in one SQLite file (or in memory for `None`), on the same shared connection the calendar and the
+    vault index use: calls are short local transactions, made from the event loop and from tool threads alike."""
+
+    def __init__(self, path: Path | None) -> None:
+        super().__init__(path)
+        self.connection.row_factory = sqlite3.Row
+        # Outside any transaction: SQLite ignores this pragma inside one.
+        self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.executescript(SCHEMA)
 
     # ------------------------------------------------------------ threads
 
@@ -374,25 +414,6 @@ class SQLiteStorage:
             ).fetchall()
         return [usage_row(row) for row in rows]
 
-    # ------------------------------------------------------------ provider connections
-
-    def save_connection(self, provider: str, kind: AuthKind) -> None:
-        with self.transaction() as db:
-            db.execute(
-                "INSERT INTO provider_connections (provider, kind, connected_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(provider) DO UPDATE SET kind = excluded.kind, connected_at = excluded.connected_at",
-                (provider, kind, time.time()),
-            )
-
-    def remove_connection(self, provider: str) -> None:
-        with self.transaction() as db:
-            db.execute("DELETE FROM provider_connections WHERE provider = ?", (provider,))
-
-    def connections(self) -> list[ProviderConnection]:
-        with self.transaction() as db:
-            rows = db.execute("SELECT * FROM provider_connections ORDER BY provider").fetchall()
-        return [ProviderConnection(provider=row["provider"], kind=row["kind"], connectedAt=row["connected_at"]) for row in rows]
-
     # ------------------------------------------------------------ settings
 
     def setting(self, key: str) -> str | None:
@@ -409,3 +430,75 @@ class SQLiteStorage:
                 db.execute(
                     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value)
                 )
+
+
+TITLE_MAX = 200
+# A title must have something besides whitespace.
+NON_BLANK = r"\S"
+
+
+class ThreadCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default=DEFAULT_THREAD_TITLE, min_length=1, max_length=TITLE_MAX, pattern=NON_BLANK)
+
+
+class ThreadRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=TITLE_MAX, pattern=NON_BLANK)
+
+
+class ThreadFork(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Copy messages up to and including this one; all of them when unset.
+    throughMessageId: int | None = None
+
+
+class ThreadList(BaseModel):
+    threads: list[ThreadRecord]
+
+
+class ThreadDetail(BaseModel):
+    thread: ThreadRecord
+    messages: list[MessageRecord]
+    runs: list[AgentRunRecord]
+
+
+def found(thread: ThreadRecord | None, thread_id: str) -> ThreadRecord:
+    if thread is None:
+        raise HTTPException(404, f"no thread {thread_id!r}")
+    return thread
+
+
+def create_thread_router(storage: Storage) -> APIRouter:
+    router = APIRouter(prefix="/api/threads")
+
+    @router.get("")
+    async def list_threads() -> ThreadList:
+        return ThreadList(threads=storage.list_threads())
+
+    @router.post("", status_code=201)
+    async def create_thread(body: ThreadCreate) -> ThreadRecord:
+        return storage.create_thread(body.title.strip() or DEFAULT_THREAD_TITLE)
+
+    @router.get("/{thread_id}")
+    async def read_thread(thread_id: str) -> ThreadDetail:
+        thread = found(storage.get_thread(thread_id), thread_id)
+        return ThreadDetail(thread=thread, messages=storage.messages(thread_id), runs=storage.runs(thread_id))
+
+    @router.patch("/{thread_id}")
+    async def rename_thread(thread_id: str, body: ThreadRename) -> ThreadRecord:
+        return found(storage.rename_thread(thread_id, body.title.strip()), thread_id)
+
+    @router.post("/{thread_id}/fork", status_code=201)
+    async def fork_thread(thread_id: str, body: ThreadFork) -> ThreadRecord:
+        return found(storage.fork_thread(thread_id, body.throughMessageId), thread_id)
+
+    @router.delete("/{thread_id}", status_code=204)
+    async def delete_thread(thread_id: str) -> None:
+        if not storage.delete_thread(thread_id):
+            raise HTTPException(404, f"no thread {thread_id!r}")
+
+    return router

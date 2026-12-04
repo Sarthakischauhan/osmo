@@ -14,6 +14,22 @@ Osmo combines a voice-first client, a Python session server, Symphony's agent ex
 | Symphony / core_ai | Agent turns, tools, model integration, and execution events. |
 | Chat SDK | Protocol-aware conversation rendering and interactive presentation. |
 
+### Server packages (`apps/symphony-server/src/symphony_server`)
+
+| Package | Holds |
+| --- | --- |
+| top level | `app` (wiring), `settings`, `protocol` (wire events), `turn_events` (harness events, activity labels), `local_access` (who may call the API) |
+| | `providers` (credentials per provider and the core_ai providers they run on), `subscriptions` (core_ai sign-ins) |
+| | `credentials` (the `SecretStore` and its file store), `infisical` (the Infisical store), `storage` (SQLite state and the thread API) |
+| | `observability` (usage, cost and Langfuse traces), `web_search`, `widgets` (schemas, the board, render/update tools) |
+| `voice/` | The voice proxy: `bridge` (socket, voice switching, previews), `turns` (answers, transcript, quick tool calls), `catalog`, `compat` (core_ai session fixes) |
+| `agent/` | The background agent: `runs` (runs and the agent model choice), `durable`, `approvals`, `computer` |
+| `browser/`, `calendar/`, `notes/`, `music/` | One package per integration: its models, storage, tools and HTTP API |
+
+Model calls go through Symphony: core_ai for providers, endpoints, OAuth and voice sessions, core_harness for
+tools, events and the approval port, core_server for agent runs. Osmo adds where credentials live and what the
+voice model and the agent may do.
+
 ## Voice and session flow
 
 The client captures speech and streams audio to the Python session endpoint. The server's default voice path connects directly to xAI Realtime; this is separate from the background-agent model selection. Model events drive tool execution, validated widget payloads, transcripts, audio, and client activity state. Widget interactions return through the session as user actions.

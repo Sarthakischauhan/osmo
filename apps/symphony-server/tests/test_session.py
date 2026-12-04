@@ -306,7 +306,7 @@ def test_empty_transcript_cancels_instead_of_running_a_turn(client: TestClient, 
 
 
 def test_missing_key_is_reported_not_faked(grok: FakeGrok) -> None:
-    with make_client(Settings(xai_base_url=grok.base_url)) as client:
+    with make_client(Settings()) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_text(json.dumps({"type": "session.start"}))
             state = next_event(ws, "state")
@@ -315,7 +315,7 @@ def test_missing_key_is_reported_not_faked(grok: FakeGrok) -> None:
 
 def test_picker_models_are_the_catalog_realtime_models(client: TestClient) -> None:
     body = client.get("/voice-models").json()
-    assert [(m["id"], m["shortLabel"]) for m in body["models"] if m["provider"] == "xai"] == [
+    assert [(m["id"], m["shortLabel"]) for m in body["models"] if m["provider"] == "grok"] == [
         ("grok-voice-latest", "Latest"),
         ("grok-voice-3.0", "3.0"),
         ("grok-voice-2.0", "2.0"),
@@ -330,7 +330,7 @@ def test_core_server_routes_are_mounted(client: TestClient) -> None:
 
 
 def test_desktop_token_is_echoed_only_to_its_holder(grok: FakeGrok) -> None:
-    with make_client(Settings(xai_base_url=grok.base_url, app_token="desktop-secret")) as client:
+    with make_client(Settings(app_token="desktop-secret")) as client:
         anonymous = client.get("/api/health", headers={"X-Osmo-Desktop-Token": "wrong"})
         trusted = client.get("/", headers={"X-Osmo-Desktop-Token": "desktop-secret"})
     assert "x-osmo-desktop-token" not in anonymous.headers

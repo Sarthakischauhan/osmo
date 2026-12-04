@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from symphony_server.shared_db import DbClosed, SharedDb
+from symphony_server.storage import DbClosed, SharedDb
 
 ITERATIONS = 30
 
@@ -22,9 +22,9 @@ CHILD = r'''
 import sys, threading, time
 from pathlib import Path
 
-from symphony_server.calendar_store import CalendarStore
-from symphony_server.vault_index import VaultIndex
-from symphony_server.vault_paths import Vault
+from symphony_server.calendar.store import CalendarStore
+from symphony_server.notes.index import VaultIndex
+from symphony_server.notes.index import Vault
 
 kind, base, iterations = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3])
 NOTES, EVENTS = 150, 400

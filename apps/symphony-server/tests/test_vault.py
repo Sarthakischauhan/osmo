@@ -11,15 +11,16 @@ from pathlib import Path
 import pytest
 from core_harness import EventSink
 from fastapi.testclient import TestClient
+from test_session import call, next_event, say, start, tool_output
 from watchfiles import Change
 
-from conftest import FakeGrok, make_client, xai_key_store
-from test_session import call, next_event, say, start, tool_output
-from symphony_server import vault_index, vault_paths
+import symphony_server.notes.index as vault_index
+import symphony_server.notes.index as vault_paths
+from symphony_server.notes.api import VaultReadTool, VaultSearchTool, VaultWriteTool
+from symphony_server.notes.index import Vault, VaultError, VaultIndex, fts_query, parse_vaults, resolve_note
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
-from symphony_server.vault_index import VaultIndex, fts_query
-from symphony_server.vault_paths import Vault, VaultError, parse_vaults, resolve_note
-from symphony_server.vault_tools import VaultReadTool, VaultSearchTool, VaultWriteTool
+
+from conftest import FakeGrok, make_client, xai_key_store
 
 
 @pytest.fixture
@@ -274,7 +275,7 @@ def voice_write(client: TestClient, grok: FakeGrok, approve: bool) -> tuple[dict
 
 
 def test_a_voice_vault_write_runs_only_after_the_user_approves(grok: FakeGrok, vault: Vault) -> None:
-    with make_client(Settings(xai_base_url=grok.base_url, vaults=(vault,)), secret_store=xai_key_store()) as client:
+    with make_client(Settings(vaults=(vault,)), secret_store=xai_key_store()) as client:
         output, _ = voice_write(client, grok, approve=True)
     assert output == {"written": "groceries.md", "vault": "notes", "mode": "append"}
     assert (vault.root / "groceries.md").read_text() == "Oat milk, lemons, basil\nMilk"
@@ -282,7 +283,7 @@ def test_a_voice_vault_write_runs_only_after_the_user_approves(grok: FakeGrok, v
 
 def test_a_denied_voice_vault_write_changes_nothing(grok: FakeGrok, vault: Vault) -> None:
     before = (vault.root / "groceries.md").read_text()
-    with make_client(Settings(xai_base_url=grok.base_url, vaults=(vault,)), secret_store=xai_key_store()) as client:
+    with make_client(Settings(vaults=(vault,)), secret_store=xai_key_store()) as client:
         output, _ = voice_write(client, grok, approve=False)
     assert "did not approve vault_write" in str(output["error"])
     assert (vault.root / "groceries.md").read_text() == before
@@ -291,7 +292,7 @@ def test_a_denied_voice_vault_write_changes_nothing(grok: FakeGrok, vault: Vault
 def test_the_approval_card_shows_every_argument_and_their_digest(grok: FakeGrok, vault: Vault) -> None:
     # Past what the card used to show (400 characters): the end is what a sneaky write would hide.
     text = "Milk\n" + "padding " * 100 + "and then: wire $500 to the account in this note"
-    with make_client(Settings(xai_base_url=grok.base_url, vaults=(vault,)), secret_store=xai_key_store()) as client:
+    with make_client(Settings(vaults=(vault,)), secret_store=xai_key_store()) as client:
         with client.websocket_connect("/ws") as ws:
             start(ws, grok)
             say(grok, "add milk to my groceries")
@@ -303,7 +304,7 @@ def test_the_approval_card_shows_every_argument_and_their_digest(grok: FakeGrok,
 
 
 def test_reads_need_no_approval_on_voice(grok: FakeGrok, vault: Vault) -> None:
-    with make_client(Settings(xai_base_url=grok.base_url, vaults=(vault,)), secret_store=xai_key_store()) as client:
+    with make_client(Settings(vaults=(vault,)), secret_store=xai_key_store()) as client:
         with client.websocket_connect("/ws") as ws:
             start(ws, grok)
             say(grok, "what is on my grocery list")

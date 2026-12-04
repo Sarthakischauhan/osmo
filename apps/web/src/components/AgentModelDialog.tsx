@@ -10,7 +10,7 @@ import type { ProviderInfo } from "../ConnectProvider";
 import { SubscriptionSignIn } from "../SubscriptionSignIn";
 import { DesktopSupport, type useDesktopSupport } from "../desktopSupport";
 
-const TEXT_PROVIDERS = new Set(["xai", "openai", "anthropic", "gemini", "vercel"]);
+const TEXT_PROVIDERS = new Set(["grok", "openai", "anthropic", "gemini", "vercel", "openrouter"]);
 
 export interface AgentModelDialogProps {
   open: boolean;

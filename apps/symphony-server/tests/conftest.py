@@ -7,24 +7,25 @@ import json
 import queue
 import threading
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
+from functools import partial
 from typing import Any
 
 import httpx
 import pytest
+from core_ai import GrokProvider, ModelRegistry
+from core_ai.voice import VOICE_MODELS, VoiceInfo, VoiceModelSpec
+from core_ai.voice.grok import open_grok_realtime
+from core_ai.voice.models import REALTIME_CLIENTS
 from fastapi.testclient import TestClient
-from starlette.testclient import WebSocketTestSession
 from pydantic import SecretStr
+from starlette.testclient import WebSocketTestSession
 from websockets.asyncio.server import ServerConnection, serve
 
-from dataclasses import replace
-
-from core_ai import ModelRegistry
-from core_ai.voice import VOICE_MODELS, VoiceInfo, VoiceModelSpec
-
-import symphony_server.voices
+import symphony_server.voice.catalog
 from symphony_server.app import create_app
-from symphony_server.file_store import FileSecretStore
-from symphony_server.secret_store import DEFAULT_OWNER, ProviderAuth, SecretStore
+from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore
+from symphony_server.providers import TEXT_PROVIDERS
 from symphony_server.settings import Settings
 
 # Hermetic per-model context windows (xAI documents none; the server requires them configured).
@@ -45,7 +46,7 @@ def grok_voices(monkeypatch: pytest.MonkeyPatch) -> None:
         assert model.sources is not None
         return replace(model, voices=XAI_TTS_VOICES, sources=replace(model.sources, voices="https://api.x.ai/v1/tts/voices"))
 
-    monkeypatch.setattr(symphony_server.voices, "VOICE_MODELS", tuple(keyed(m) for m in VOICE_MODELS))
+    monkeypatch.setattr(symphony_server.voice.catalog, "VOICE_MODELS", tuple(keyed(m) for m in VOICE_MODELS))
 
 
 class FakeGrok:
@@ -170,9 +171,26 @@ async def echo_metadata(payload: str | bytes, requests: asyncio.Queue[dict[str, 
     return json.dumps(event)
 
 
+# Where core_ai's Grok clients go in tests that start no FakeGrok: nowhere.
+OFFLINE_BASE_URL = "http://127.0.0.1:9/v1"
+
+
+def point_grok_at(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
+    """Send core_ai's Grok text provider and realtime voice client to `base_url` instead of api.x.ai."""
+    monkeypatch.setitem(TEXT_PROVIDERS, "grok", partial(GrokProvider, base_url=base_url))
+    monkeypatch.setitem(REALTIME_CLIENTS, "grok", (open_grok_realtime, base_url))
+
+
+@pytest.fixture(autouse=True)
+def offline_grok(monkeypatch: pytest.MonkeyPatch) -> None:
+    point_grok_at(monkeypatch, OFFLINE_BASE_URL)
+
+
 @pytest.fixture
-def grok() -> FakeGrok:
-    return FakeGrok()
+def grok(monkeypatch: pytest.MonkeyPatch) -> FakeGrok:
+    fake = FakeGrok()
+    point_grok_at(monkeypatch, fake.base_url)
+    return fake
 
 
 def unreachable(request: httpx.Request) -> httpx.Response:
@@ -205,11 +223,11 @@ def make_client(
 def xai_key_store(key: str = "test-key") -> SecretStore:
     """An in-memory SecretStore holding an xAI key, as the provider auth flow would leave it."""
     store = FileSecretStore(None)
-    store.put(DEFAULT_OWNER, ProviderAuth(provider="xai", kind="api_key", secret=SecretStr(key)))
+    store.put(DEFAULT_OWNER, ProviderAuth(provider="grok", kind="api_key", secret=SecretStr(key)))
     return store
 
 
 @pytest.fixture
 def client(grok: FakeGrok) -> Iterator[TestClient]:
-    with make_client(Settings(xai_base_url=grok.base_url), secret_store=xai_key_store()) as test_client:
+    with make_client(Settings(), secret_store=xai_key_store()) as test_client:
         yield test_client

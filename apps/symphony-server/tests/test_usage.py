@@ -6,16 +6,17 @@ import json
 import time
 from pathlib import Path
 
-from conftest import FakeGrok, make_client, xai_key_store
 from core_ai.voice import ResponseDone
 from core_harness import ControlPlaneEvent
 from test_agent_phases import runs_with_observer
 from test_session import next_event, say
 
+from symphony_server.observability import AgentUsagePayload, agent_usage, voice_usage
 from symphony_server.protocol import UsageEvent
 from symphony_server.settings import Settings
 from symphony_server.storage import SQLiteStorage, UsageRecord
-from symphony_server.usage import AgentUsagePayload, agent_usage, voice_usage
+
+from conftest import FakeGrok, make_client, xai_key_store
 
 
 def row(thread: str, at: float, model: str = "grok:grok-4.7") -> UsageRecord:
@@ -80,7 +81,7 @@ def test_the_usage_endpoint_filters_by_range_and_thread(tmp_path: Path) -> None:
 
 
 def test_a_voice_response_with_tokens_ticks_the_usage_dialog(grok: FakeGrok) -> None:
-    with make_client(Settings(xai_base_url=grok.base_url), secret_store=xai_key_store()) as client:
+    with make_client(Settings(), secret_store=xai_key_store()) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_text(json.dumps({"type": "session.start", "voice": "eve"}))
             thread = next_event(ws, "thread")["thread"]["id"]

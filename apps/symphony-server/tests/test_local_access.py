@@ -10,12 +10,13 @@ import os
 from pathlib import Path
 
 import pytest
-from conftest import make_client
 from starlette.websockets import WebSocketDisconnect
 
 from symphony_server.local_access import TOKEN_ENV, TOKEN_STDIN_ENV, read_app_token
+from symphony_server.notes.index import Vault
 from symphony_server.settings import Settings
-from symphony_server.vault_paths import Vault
+
+from conftest import make_client
 
 TOKEN = "launch-secret"
 ICS = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a@b\r\nDTSTART:20300101T000000Z\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
@@ -74,7 +75,7 @@ def test_with_a_token_only_its_holder_gets_in(tmp_path: Path) -> None:
         # Open: the app's check of its server, and OAuth redirects that land in the system browser.
         assert client.get("/api/health").status_code == 200
         assert client.get("/api/music/spotify/callback", params={"error": "access_denied"}).status_code == 400
-        assert client.get("/providers/xai/oauth/callback").status_code != 401
+        assert client.get("/providers/grok/oauth/callback").status_code != 401
 
 
 def test_with_a_token_the_voice_socket_needs_it(tmp_path: Path) -> None:

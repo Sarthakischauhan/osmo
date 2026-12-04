@@ -8,7 +8,7 @@ import pytest
 from core_ai.types import StreamEvent
 from conftest import FakeGrok, make_client, xai_key_store
 from test_session import call, next_event, say, start, tool_output
-from symphony_server.desktop import ComputerTool, DesktopRunLink, DesktopSession, RUN_DESKTOP
+from symphony_server.agent.computer import ComputerTool, DesktopRunLink, DesktopSession, RUN_DESKTOP
 from symphony_server.protocol import DesktopResult
 from symphony_server.settings import Settings
 
@@ -57,7 +57,7 @@ async def test_observation_uses_vision_and_keeps_images_out_of_voice_history() -
     class Access:
         registry = Registry()
         async def prepare(self, provider: str) -> bool:
-            assert provider == 'xai'
+            assert provider == 'grok'
             return True
     access = Access()
     desktop: DesktopSession
@@ -81,7 +81,7 @@ def agent_with_desktop(grok: FakeGrok, steps: list[Any]) -> Any:
     from core_ai import ModelRegistry
     from test_agents import ScriptedAgent
     registry = ModelRegistry()
-    settings = Settings(xai_base_url=grok.base_url, tool_categories=('desktop',))
+    settings = Settings(tool_categories=('desktop',))
     client = make_client(settings, secret_store=xai_key_store(), registry=registry)
     registry.register('grok', ScriptedAgent(steps))
     return client
@@ -137,7 +137,7 @@ def test_without_computer_support_the_agents_computer_call_is_refused(grok: Fake
 
     agent = Recording([Step(tool='computer', arguments=json.dumps({'action': 'observe'})), Step(text='Computer support is off.')])
     registry = ModelRegistry()
-    client = make_client(Settings(xai_base_url=grok.base_url, tool_categories=('desktop',)), secret_store=xai_key_store(), registry=registry)
+    client = make_client(Settings(tool_categories=('desktop',)), secret_store=xai_key_store(), registry=registry)
     registry.register('grok', agent)
     with client, client.websocket_connect('/ws') as ws:
         start(ws, grok)

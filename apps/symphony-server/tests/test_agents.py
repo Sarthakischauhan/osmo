@@ -59,7 +59,7 @@ class ScriptedAgent(BaseProvider):
 
 def agent_client(grok: FakeGrok, agent: ScriptedAgent, approval_tools: tuple[str, ...] = ()) -> TestClient:
     registry = ModelRegistry()
-    settings = Settings(xai_base_url=grok.base_url, approval_tools=approval_tools)
+    settings = Settings(approval_tools=approval_tools)
     client = make_client(settings, secret_store=xai_key_store(), registry=registry)
     # The agent model's namespace streams from the script instead of xAI.
     registry.register("grok", agent)

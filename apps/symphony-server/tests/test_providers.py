@@ -8,21 +8,21 @@ import json
 import logging
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
-
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from symphony_server.credentials import SecretStore
+from symphony_server.infisical import InfisicalSecretStore
+from symphony_server.providers import PROVIDERS
+from symphony_server.settings import Settings
+
 from conftest import make_client
 from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
-from symphony_server.infisical_store import InfisicalSecretStore
-from symphony_server.providers import PROVIDERS
-from symphony_server.secret_store import SecretStore
-from symphony_server.settings import Settings
 
 GOOD_KEY = "sk-good-0123456789-secret"
 BAD_KEY = "sk-bad-0123456789-secret"
@@ -64,7 +64,7 @@ def fake() -> FakeProviders:
 
 
 def settings(tmp_path: Path) -> Settings:
-    return Settings(xai_base_url="http://127.0.0.1:9/v1", credentials_file=tmp_path / "creds.enc")
+    return Settings(credentials_file=tmp_path / "creds.enc")
 
 
 def connected(client_get: httpx.Response) -> dict[str, bool]:
@@ -75,7 +75,7 @@ def test_providers_lists_auth_kinds_and_openrouter_alone_offers_oauth(tmp_path: 
     with make_client(settings(tmp_path), fake) as client:
         body = client.get("/providers").json()
     kinds = {p["id"]: p["authKinds"] for p in body["providers"]}
-    assert kinds == {"xai": ["api_key"], "openai": ["api_key"], "anthropic": ["api_key"], "openrouter": ["api_key", "oauth"], "vercel": ["api_key"], "gemini": ["api_key"], "sarvam": ["api_key"]}
+    assert kinds == {"grok": ["api_key"], "openai": ["api_key"], "anthropic": ["api_key"], "openrouter": ["api_key", "oauth"], "vercel": ["api_key"], "gemini": ["api_key"], "sarvam": ["api_key"]}
     assert all(p["connected"] is False for p in body["providers"])
     assert set(body["providers"][0]) == {"id", "label", "authKinds", "connected", "capabilities", "subscription"}
 
@@ -94,14 +94,14 @@ def test_valid_key_connects_unlocks_models_and_delete_disconnects(tmp_path: Path
     with make_client(settings(tmp_path), fake) as client:
         models = client.get("/voice-models").json()["models"]
         assert models and all(m["locked"] is True for m in models)
-        assert client.post("/providers/xai/key", json={"key": GOOD_KEY}).status_code == 204
-        assert connected(client.get("/providers"))["xai"] is True
-        assert unlocked(client.get("/voice-models").json()["models"]) == {"xai"}
+        assert client.post("/providers/grok/key", json={"key": GOOD_KEY}).status_code == 204
+        assert connected(client.get("/providers"))["grok"] is True
+        assert unlocked(client.get("/voice-models").json()["models"]) == {"grok"}
         with client.websocket_connect("/ws") as ws:
             event = json.loads(ws.receive_text())
-            assert event["type"] == "models" and unlocked(event["models"]) == {"xai"}
-        assert client.delete("/providers/xai").status_code == 204
-        assert connected(client.get("/providers"))["xai"] is False
+            assert event["type"] == "models" and unlocked(event["models"]) == {"grok"}
+        assert client.delete("/providers/grok").status_code == 204
+        assert connected(client.get("/providers"))["grok"] is False
         with client.websocket_connect("/ws") as ws:
             event = json.loads(ws.receive_text())
             assert all(m["locked"] is True for m in event["models"])
@@ -156,7 +156,7 @@ def test_xai_api_key_in_the_environment_is_not_a_credential(
     """Keys come only from the SecretStore (the provider auth flow), never from the environment."""
     monkeypatch.setenv("XAI_API_KEY", "env-key-secret")
     with make_client(replace(Settings.from_env(), credentials_file=tmp_path / "creds.enc"), fake) as client:
-        assert connected(client.get("/providers"))["xai"] is False
+        assert connected(client.get("/providers"))["grok"] is False
         assert all(m["locked"] is True for m in client.get("/voice-models").json()["models"])
 
 
@@ -203,7 +203,7 @@ def test_oauth_state_mismatch_is_rejected_before_any_token_exchange(tmp_path: Pa
 
 def test_oauth_is_refused_for_api_key_only_providers(tmp_path: Path, fake: FakeProviders) -> None:
     with make_client(settings(tmp_path), fake) as client:
-        for spec in PROVIDERS:
+        for spec in PROVIDERS.values():
             if spec.oauth is None:
                 response = client.get(f"/providers/{spec.id}/oauth/start", follow_redirects=False)
                 assert response.status_code == 400
@@ -217,7 +217,7 @@ def test_secrets_never_appear_in_responses_or_logs(
     with make_client(settings(tmp_path), fake) as client:
         for response in (
             client.post("/providers/openai/key", json={"key": BAD_KEY}),
-            client.post("/providers/xai/key", json={"key": GOOD_KEY}),
+            client.post("/providers/grok/key", json={"key": GOOD_KEY}),
             client.post("/providers/openai/key", json={"key": GOOD_KEY}),
             client.get("/providers"),
             client.get("/voice-models"),
@@ -235,30 +235,30 @@ def test_secrets_never_appear_in_responses_or_logs(
     everything = "\n".join(bodies) + "\n" + caplog.text
     for secret in (GOOD_KEY, BAD_KEY, OAUTH_KEY):
         assert secret not in everything
-    assert "xai connected with an API key" in caplog.text
+    assert "grok connected with an API key" in caplog.text
 
 
 def test_credentials_are_encrypted_at_rest_and_survive_a_restart(tmp_path: Path, fake: FakeProviders) -> None:
     path = tmp_path / "creds.enc"
     with make_client(settings(tmp_path), fake) as client:
-        assert client.post("/providers/xai/key", json={"key": GOOD_KEY}).status_code == 204
+        assert client.post("/providers/grok/key", json={"key": GOOD_KEY}).status_code == 204
     stored = path.read_bytes()
-    assert GOOD_KEY.encode() not in stored and b"xai" not in stored and b"api_key" not in stored
+    assert GOOD_KEY.encode() not in stored and b"grok" not in stored and b"api_key" not in stored
     keyfile = tmp_path / "creds.enc.key"
     assert keyfile.is_file() and keyfile.stat().st_mode & 0o077 == 0
     with make_client(settings(tmp_path), fake) as client:
-        assert connected(client.get("/providers"))["xai"] is True
+        assert connected(client.get("/providers"))["grok"] is True
 
 
 def test_explicit_key_from_env_is_used_and_a_wrong_key_cannot_read_the_file(tmp_path: Path, fake: FakeProviders) -> None:
     key = Fernet.generate_key().decode()
     with make_client(Settings(credentials_file=tmp_path / "c.enc", credentials_key=key), fake) as client:
-        assert client.post("/providers/xai/key", json={"key": GOOD_KEY}).status_code == 204
+        assert client.post("/providers/grok/key", json={"key": GOOD_KEY}).status_code == 204
     assert not (tmp_path / "c.enc.key").exists()
     assert GOOD_KEY.encode() in Fernet(key.encode()).decrypt((tmp_path / "c.enc").read_bytes())
     other = Fernet.generate_key().decode()
     with make_client(Settings(credentials_file=tmp_path / "c.enc", credentials_key=other), fake) as client:
-        assert connected(client.get("/providers"))["xai"] is False
+        assert connected(client.get("/providers"))["grok"] is False
 
 
 def test_locked_models_cannot_be_selected(tmp_path: Path, fake: FakeProviders) -> None:
@@ -307,7 +307,7 @@ def test_api_through_any_store_never_returns_or_logs_the_secret(
     store: SecretStore = (
         InfisicalSecretStore(backend, FAKE_CONFIG) if store_kind == "infisical" else FakeSecretStore()
     )
-    with make_client(Settings(xai_base_url="http://127.0.0.1:9/v1"), fake, secret_store=store) as client:
+    with make_client(Settings(), fake, secret_store=store) as client:
         saved = client.post("/providers/openai/key", json={"key": GOOD_KEY})
         listing = client.get("/providers")
         bodies = [saved.text, listing.text, client.get("/voice-models").text]
@@ -317,3 +317,16 @@ def test_api_through_any_store_never_returns_or_logs_the_secret(
         assert connected(client.get("/providers"))["openai"] is False
     assert all(GOOD_KEY not in body for body in bodies)
     assert GOOD_KEY not in caplog.text
+
+
+def test_credentials_under_the_old_xai_id_move_to_grok(tmp_path: Path, fake: FakeProviders) -> None:
+    from pydantic import SecretStr
+
+    from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
+
+    store = FileSecretStore(None)
+    store.put(DEFAULT_OWNER, ProviderAuth(provider="xai", kind="api_key", secret=SecretStr(GOOD_KEY)))
+    store.put(DEFAULT_OWNER, ProviderAuth(provider="xai-subscription", kind="oauth", secret=SecretStr('{"access_token": "t"}')))
+    with make_client(settings(tmp_path), fake, secret_store=store) as client:
+        assert connected(client.get("/providers"))["grok"] is True
+    assert store.list_providers(DEFAULT_OWNER) == ["grok", "grok-subscription"]

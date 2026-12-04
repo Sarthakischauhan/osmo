@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from symphony_server.protocol import TranscriptDelta, VoiceErrorEvent
-from symphony_server.voice_turns import VoiceTurns
-import symphony_server.voice_turns as turns_module
+from symphony_server.voice.turns import VoiceTurns
+import symphony_server.voice.turns as turns_module
 
 
 class Host:

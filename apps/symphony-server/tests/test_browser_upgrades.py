@@ -11,8 +11,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import FakeGrok
 from test_agents import ScriptedAgent, Step, start_agent, told
+from test_session import answer, call, say, tool_output
+
+from symphony_server.agent.approvals import APPROVAL_REQUIRED, APPROVAL_RESOLVED, ApprovalAddon, ApprovalBroker
+from symphony_server.browser.chrome import OWNER_FILE, find_chrome, reap_stale
+from symphony_server.browser.guard import DomainRules
+from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
+from symphony_server.browser.tools import BrowserApprovalPolicy
+from symphony_server.settings import Settings, browser_profile
+from symphony_server.widgets import WidgetBoard
+
+from conftest import FakeGrok
 from test_browser import (
     AX_NODES,
     PAGE,
@@ -28,15 +38,6 @@ from test_browser import (
     use,
     user_sends,
 )
-from test_session import answer, call, say, tool_output
-
-from symphony_server.approvals import APPROVAL_REQUIRED, APPROVAL_RESOLVED, ApprovalAddon, ApprovalBroker
-from symphony_server.browser_rules import DomainRules
-from symphony_server.browser_sessions import RUN_BROWSER, BrowserSessions
-from symphony_server.browser_tools import BrowserApprovalPolicy
-from symphony_server.canvas import WidgetBoard
-from symphony_server.chrome import OWNER_FILE, find_chrome, reap_stale
-from symphony_server.settings import Settings, browser_profile
 
 __all__ = ["chrome"]  # the fixture, shared with test_browser
 
@@ -76,7 +77,7 @@ def executable(path: Path) -> Path:
 
 def test_find_chrome_prefers_an_installed_mac_app_then_path_then_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Avoid reading the real machine's /Applications while checking browser priority.
-    from symphony_server import chrome as chrome_module
+    from symphony_server.browser import chrome as chrome_module
 
     monkeypatch.setattr(chrome_module, "browser_candidates", lambda platform, home: [home / "Applications" / name for name in chrome_module.MAC_BROWSERS] if platform == "darwin" else [])
     on_path = {"chromium": "/usr/bin/chromium"}

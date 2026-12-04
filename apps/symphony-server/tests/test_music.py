@@ -15,21 +15,21 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from conftest import FakeGrok, make_client, xai_key_store
 from core_harness import EventSink
 from fastapi.testclient import TestClient
 from mutagen.id3 import APIC, TALB, TIT2, TPE1
 from mutagen.wave import WAVE
 from test_session import call, next_event, say, start, tool_output
 
-from symphony_server.file_store import FileSecretStore
-from symphony_server.music import OSMO_MUSIC, MusicNow, music_tools
-from symphony_server.music_library import LocalLibrary, MusicRoot, names_from_filename, parse_music_dirs
+from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore
+from symphony_server.music.library import LocalLibrary, MusicRoot, names_from_filename, parse_music_dirs
+from symphony_server.music.spotify import SPOTIFY_TOKEN_URL, SpotifyAccount, SpotifyError
+from symphony_server.music.tools import OSMO_MUSIC, MusicNow, music_tools
 from symphony_server.protocol import MusicCommand, MusicState, Track
 from symphony_server.providers import CredentialStore
-from symphony_server.secret_store import DEFAULT_OWNER
-from symphony_server.settings import DEFAULT_XAI_BASE_URL, Settings
-from symphony_server.spotify import SPOTIFY_TOKEN_URL, SpotifyAccount, SpotifyError, pkce_challenge
+from symphony_server.settings import Settings
+
+from conftest import FakeGrok, make_client, xai_key_store
 
 JPEG = b"\xff\xd8\xff\xe0fakejpeg"
 
@@ -118,7 +118,7 @@ FROM_THE_APP = {"x-osmo-desktop-token": APP_TOKEN}
 
 
 def music_client(music_dir: Path, handler: Any = None, client_id: str | None = None, grok: FakeGrok | None = None, app_token: str | None = None) -> TestClient:
-    settings = Settings(music_dirs=(MusicRoot(music_dir),), spotify_client_id=client_id, xai_base_url=grok.base_url if grok else DEFAULT_XAI_BASE_URL, app_token=app_token)
+    settings = Settings(music_dirs=(MusicRoot(music_dir),), spotify_client_id=client_id, app_token=app_token)
     if handler is None:
         return make_client(settings, secret_store=xai_key_store())
     return make_client(settings, handler, secret_store=xai_key_store())
@@ -239,7 +239,7 @@ async def test_spotify_sign_in_uses_pkce_keeps_tokens_in_the_store_and_refreshes
     assert url.netloc == "accounts.spotify.com" and query["response_type"] == "code" and query["client_id"] == "client-123"
     assert query["code_challenge_method"] == "S256" and "user-modify-playback-state" in query["scope"].split()
     verifier = account.pending[query["state"]].verifier
-    assert query["code_challenge"] == base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode() == pkce_challenge(verifier)
+    assert query["code_challenge"] == base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
     with pytest.raises(SpotifyError):
         await account.finish("code", "forged-state")
