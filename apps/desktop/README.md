@@ -138,6 +138,17 @@ once so local builds are signed with a stable self-signed identity
 ([docs/desktop-signing.md](../../docs/desktop-signing.md)). Developer ID signing, notarization, and
 automatic updates are still follow-up release work.
 
+### CI
+
+`.github/workflows/desktop.yml` builds the production DMG on a macOS (Apple silicon) runner for every
+push to `main` and every pull request, installs `Osmo.app` from it and runs
+`node scripts/smoke-packaged.js <Osmo.app/Contents/MacOS/Osmo>`: the bundled server must start and
+prove the launch's token, and the workspace, orb and audio windows must render the web app. The DMG is
+kept as a run artifact for 7 days. CI has no signing secrets, so its build is unsigned
+(`CSC_IDENTITY_AUTO_DISCOVERY=false`) and not VMP-signed (`OSMO_VMP_SIGN=skip`). A signed release would
+need a Developer ID certificate (`CSC_LINK`, `CSC_KEY_PASSWORD`), notarization credentials
+(`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) and a castLabs EVS account on the runner.
+
 ### Music and Widevine
 
 The app runs on castLabs' [Electron for Content Security](https://github.com/castlabs/electron-releases)

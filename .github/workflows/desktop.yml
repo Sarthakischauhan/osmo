@@ -1,0 +1,88 @@
+name: Desktop app
+
+# Builds the production macOS app (the DMG a user installs), installs it from the DMG and smoke-tests it: the bundled
+# Python server starts and proves its token, and the workspace, orb and audio windows render the web app.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['landing/**', 'docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['landing/**', 'docs/**', '**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Package and smoke-test the macOS app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # No castLabs EVS account in CI: pack without the Widevine VMP signature (Spotify playback needs it in a release).
+      OSMO_VMP_SIGN: skip
+      # No Developer ID certificate in CI: electron-builder must not look for one in the keychain.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.2
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/symphony-server/requirements.txt
+            apps/symphony-server/pyproject.toml
+            vendor/core_server/pyproject.toml
+      - name: Cache Bun packages and the Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: desktop-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache the bundled Python runtime
+        # prepare-python.js rebuilds it whenever what it installs changes, whatever the cache restored.
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/build/python
+          key: python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/symphony-server/requirements.txt', 'apps/symphony-server/pyproject.toml', 'vendor/core_server/pyproject.toml', 'apps/desktop/scripts/prepare-python.js') }}
+      - run: bun install --frozen-lockfile
+      - name: Bundle the Python runtime and server dependencies
+        working-directory: apps/desktop
+        run: bun run prepare:python
+      - name: Build the web app
+        run: make build
+      - name: Package the production app (DMG)
+        working-directory: apps/desktop
+        run: bunx electron-builder --mac --publish never
+      - name: Install the app from the DMG
+        run: |
+          dmg=$(ls apps/desktop/release/*.dmg | head -1)
+          echo "Built $dmg ($(du -h "$dmg" | cut -f1))"
+          mount=$(mktemp -d)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          mkdir -p "$RUNNER_TEMP/Applications"
+          ditto "$mount/Osmo.app" "$RUNNER_TEMP/Applications/Osmo.app"
+          hdiutil detach "$mount"
+          codesign -dv "$RUNNER_TEMP/Applications/Osmo.app" 2>&1 || true
+      - name: Smoke-test the installed app
+        working-directory: apps/desktop
+        run: node scripts/smoke-packaged.js "$RUNNER_TEMP/Applications/Osmo.app/Contents/MacOS/Osmo"
+      - name: Upload the DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Osmo-macos-${{ runner.arch }}-${{ github.sha }}
+          path: apps/desktop/release/*.dmg
+          retention-days: 7
+          if-no-files-found: error

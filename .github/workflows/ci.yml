@@ -1,22 +1,80 @@
 name: CI
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its run; every push to main gets its own.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  check:
+  web:
+    name: Web, packages and desktop main (typecheck, tests, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.2
+      - name: Cache Bun packages and the Electron download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/electron
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
-      - run: make typecheck
-      - run: make test
-      - run: make build
-  landing:
+      - name: Typecheck every workspace
+        run: make typecheck
+      - name: Test every workspace
+        run: make test
+      - name: Build the web app
+        run: make build
+
+  server:
+    name: Server (mypy, tests, simulated agent sessions)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/symphony-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/symphony-server/requirements.txt
+            apps/symphony-server/pyproject.toml
+            vendor/core_server/pyproject.toml
+      - run: uv venv -p 3.12 .venv
+      - run: uv pip install --no-sources -p .venv -r requirements.txt
+      - name: Vendored core_server is unmodified
+        working-directory: .
+        run: |
+          git clone -q https://github.com/Sarthakischauhan/symphony /tmp/symphony
+          git -C /tmp/symphony checkout -q 9fb6c8bf2faac74b41bf1b52eb68e6e52946cc31
+          diff -r /tmp/symphony/core_server vendor/core_server
+      - name: Type check (mypy strict)
+        run: .venv/bin/mypy
+      - name: Unit and integration tests
+        run: .venv/bin/python -m pytest -q --ignore=tests/test_agent_notes_calendar.py
+      - name: Simulated background agent sessions (notes and calendar)
+        run: .venv/bin/python -m pytest -v tests/test_agent_notes_calendar.py
+
+  landing:
+    name: Landing site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: landing
@@ -33,32 +91,34 @@ jobs:
         run: |
           test -s out/app/index.html
           grep -Fq 'src="/app/#chat"' out/index.html
-  symphony-server:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/symphony-server
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv venv -p 3.12 .venv
-      - run: uv pip install --no-sources -p .venv -r requirements.txt
-      - name: vendored core_server is unmodified
-        working-directory: .
-        run: |
-          git clone -q https://github.com/Sarthakischauhan/symphony /tmp/symphony
-          git -C /tmp/symphony checkout -q 9fb6c8bf2faac74b41bf1b52eb68e6e52946cc31
-          diff -r /tmp/symphony/core_server vendor/core_server
-      - run: .venv/bin/mypy
-      - run: .venv/bin/python -m pytest -q
+
   docker:
+    name: Docker image
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t osmo .
-      - name: container serves the web app and core_server health
+      - name: Pull Docker Hub images through Google's mirror
+        # Anonymous Docker Hub pulls from shared runners get refused with 429s; the mirror falls back to Docker Hub.
+        run: |
+          sudo mkdir -p /etc/docker
+          [ -s /etc/docker/daemon.json ] || echo '{}' | sudo tee /etc/docker/daemon.json >/dev/null
+          jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' /etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.new >/dev/null
+          sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+          sudo systemctl restart docker
+      - name: Build the image
+        run: |
+          for attempt in 1 2 3; do
+            docker build -t osmo . && exit 0
+            echo "docker build failed (attempt $attempt), retrying"; sleep $((attempt * 20))
+          done
+          exit 1
+      - name: Container serves the web app and core_server health
         run: |
           # No provider key: the server boots with every model locked until one is added in Providers.
           docker run -d --name osmo -p 8080:8080 osmo
           for i in $(seq 1 30); do curl -fsS localhost:8080/api/health && break; sleep 1; done
           curl -fsS localhost:8080/ | grep -q '<div id="root">'
+      - name: Container logs
+        if: failure()
+        run: docker logs osmo || true
