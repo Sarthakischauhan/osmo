@@ -54,11 +54,27 @@ def test_osmo_tools_follows_the_enabled_categories() -> None:
 def test_the_voice_model_does_quick_things_and_the_agent_long_ones() -> None:
     from symphony_server.app import AGENT_TOOLS, VOICE_TOOLS
 
-    # No tool is on both sides. Search, notes, the calendar and music are the voice model's;
+    notes_and_calendar = {"vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"}
+    # Notes and the calendar are on both sides; search, music and the voice are the voice model's;
     # the computer, widgets and the browser are the agent's.
-    assert VOICE_TOOLS & AGENT_TOOLS == set()
-    assert AGENT_TOOLS == {"computer", "render_widget", "update_widget"} | BROWSER_TOOL_NAMES
-    assert {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"} <= VOICE_TOOLS
+    assert VOICE_TOOLS & AGENT_TOOLS == notes_and_calendar
+    assert AGENT_TOOLS == {"computer", "render_widget", "update_widget"} | BROWSER_TOOL_NAMES | notes_and_calendar
+    assert {"web_search", "set_voice"} | MUSIC_TOOL_NAMES | notes_and_calendar <= VOICE_TOOLS
+    assert not ({"web_search", "set_voice"} | MUSIC_TOOL_NAMES) & AGENT_TOOLS
+
+
+def test_the_agent_asks_before_writing_notes_or_scheduling() -> None:
+    from symphony_server.app import AGENT_INSTRUCTIONS
+    from symphony_server.settings import DEFAULT_APPROVAL_TOOLS
+    from symphony_server.turn_events import activity_label
+
+    # A run's ApprovalAddon holds the same tools a voice turn does, so the agent's writes still wait for the user.
+    assert {"vault_write", "automation_create"} <= set(DEFAULT_APPROVAL_TOOLS)
+    assert "cannot use web search" in AGENT_INSTRUCTIONS and "notes or their calendar" not in AGENT_INSTRUCTIONS
+    assert "vault_write" in AGENT_INSTRUCTIONS and "calendar_add_event" in AGENT_INSTRUCTIONS
+    assert activity_label("calendar_events", {}) == "Checking your calendar"
+    assert activity_label("calendar_add_event", {"title": "Dentist"}) == "Adding Dentist to your calendar"
+    assert activity_label("automation_create", {"title": "Weekly notes"}) == "Scheduling Weekly notes"
 
 
 def test_unknown_categories_are_refused() -> None:

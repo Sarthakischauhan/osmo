@@ -77,4 +77,10 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
     if name == "vault_write":
         verb = {"create": "Creating", "replace": "Rewriting", "append": "Adding to"}.get(str(args.get("mode") or "append"), "Writing")
         return f"{verb} {args.get('path', '')}"
+    if name == "calendar_events":
+        return "Checking your calendar"
+    if name == "calendar_add_event":
+        return f"Adding {args.get('title', '')} to your calendar"
+    if name == "automation_create":
+        return f"Scheduling {args.get('title', '')}"
     return f"Running {name}"
