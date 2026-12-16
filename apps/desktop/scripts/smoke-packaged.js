@@ -3,7 +3,8 @@
 // Launches the app the way a user would (no OSMO_DESKTOP_URL, so it starts its bundled Python server) and passes once
 // 1. the bundled server answers /api/health and proves this launch's token (the Python runtime, the server and the
 //    vendored core_server all made it into the package), and serves the web app;
-// 2. the workspace, orb and audio windows have loaded that web app and React has rendered into #root in each.
+// 2. the workspace, orb and audio windows have loaded that web app with their preload bridges: React has rendered the
+//    workspace and the orb, and the hidden audio window (which shows nothing) has window.osmoAudio to run on.
 // The windows are read over Chrome DevTools Protocol on a local port. Used by .github/workflows/desktop.yml.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -15,6 +16,15 @@ const TIMEOUT_MS = Number(process.env.OSMO_SMOKE_TIMEOUT_MS ?? 180_000);
 
 /** The windows runApp opens, by the URL each loads. */
 export const WINDOWS = { workspace: `${ORIGIN}/`, orb: `${ORIGIN}/#orb`, audio: `${ORIGIN}/#audio` };
+
+const loaded = "document.readyState === 'complete'";
+const rendered = "(document.getElementById('root')?.childElementCount ?? 0) > 0";
+/** What each window must show once it is up: an expression evaluated in its page. */
+export const READY = {
+  workspace: `${loaded} && window.osmoDesktop !== undefined && ${rendered}`,
+  orb: `${loaded} && window.osmoDesktop !== undefined && document.documentElement.classList.contains('osmo-orb-window') && ${rendered}`,
+  audio: `${loaded} && window.osmoAudio !== undefined`,
+};
 
 /** The DevTools page target of each window, or the names of the windows that have none yet. */
 export function findWindows(targets) {
@@ -37,6 +47,7 @@ async function until(what, deadline, check) {
     try {
       const value = await check();
       if (value) return value;
+      last = `got ${JSON.stringify(value)}`;
     } catch (error) { last = String(error?.message ?? error); }
     await sleep(500);
   }
@@ -95,9 +106,9 @@ async function smoke(executable) {
     for (const [name, target] of Object.entries(windows)) {
       await until(`the ${name} window to render`, deadline, async () => {
         alive();
-        return await evaluate(target.webSocketDebuggerUrl, "document.readyState === 'complete' && (document.getElementById('root')?.childElementCount ?? 0) > 0");
+        return await evaluate(target.webSocketDebuggerUrl, READY[name]);
       });
-      console.log(`✓ ${name} window rendered the web app`);
+      console.log(`✓ ${name} window is up: ${READY[name]}`);
     }
     alive();
     console.log('Packaged app smoke test passed');
