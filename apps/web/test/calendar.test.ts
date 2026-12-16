@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, calendarApi, isoWithOffset, placement, rangeLabel, spanLabel, taskOrigin, taskPrompt, triggerLabel, weekStart } from "../src/lib/calendar";
+import { addDays, calendarApi, dragWindow, gridMinutes, isoWithOffset, placement, rangeLabel, spanLabel, taskOrigin, taskPrompt, triggerLabel, weekStart } from "../src/lib/calendar";
 
 describe("the week grid", () => {
   it("starts weeks on Monday and labels the range like the mockup", () => {
@@ -16,6 +16,21 @@ describe("the week grid", () => {
     expect(placement(new Date(2026, 10, 21, 6), new Date(2026, 10, 21, 9))).toEqual({ top: 0, height: 36 });
     expect(placement(new Date(2026, 10, 21, 23), new Date(2026, 10, 21, 23, 30)).top).toBe(504);
     expect(spanLabel(new Date(2026, 10, 21, 14), new Date(2026, 10, 21, 15))).toBe("2:00–3:00");
+  });
+
+  it("turns a drag down a day column into a quarter-hour window, whichever way it goes", () => {
+    expect(gridMinutes(0, 36)).toBe(0);
+    expect(gridMinutes(53, 36)).toBe(75); // 1h28m down snaps to 1h15m, 9:15
+    expect(gridMinutes(-20, 36)).toBe(0);
+    expect(gridMinutes(10_000, 36)).toBe(14 * 60 - 15);
+    expect(gridMinutes(72, 72, 30)).toBe(60);
+    const day = new Date(2026, 11, 16);
+    const down = dragWindow(day, gridMinutes(54, 36), gridMinutes(117, 36));
+    expect(spanLabel(down.start, down.end)).toBe("9:30–11:30");
+    const up = dragWindow(day, 120, 60);
+    expect([up.start.getHours(), up.start.getMinutes(), up.end.getHours(), up.end.getMinutes()]).toEqual([9, 0, 10, 15]);
+    expect(dragWindow(day, 0, 0).end.getTime() - dragWindow(day, 0, 0).start.getTime()).toBe(15 * 60_000);
+    expect(placement(down.start, down.end)).toEqual({ top: 54, height: 72 });
   });
 
   it("labels triggers and writes local times with their offset", () => {

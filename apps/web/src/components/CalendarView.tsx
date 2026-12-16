@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type FormEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Automation,
   type AutomationInput,
@@ -13,6 +13,8 @@ import {
   type Tick,
   addDays,
   calendarApi,
+  dragWindow,
+  gridMinutes,
   isoWithOffset,
   placement,
   rangeLabel,
@@ -35,8 +37,11 @@ export interface CalendarViewProps {
 type Selection =
   | { kind: "event"; occurrence: Occurrence }
   | { kind: "automation"; id: string }
-  | { kind: "new-event"; at: Date }
-  | { kind: "new-automation"; at: Date; eventId?: string };
+  | { kind: "new-event"; at: Date; end?: Date }
+  | { kind: "new-automation"; at: Date; end?: Date; eventId?: string };
+
+/** A drag down a day column: where it started and where the pointer is, in minutes past the grid's first hour. */
+type Drag = { day: number; anchor: number; current: number };
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const GRID_HOURS = GRID_LAST_HOUR - GRID_FIRST_HOUR;
@@ -85,6 +90,9 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
   const detailRef = useRef<HTMLElement>(null);
   const [hourPx, setHourPx] = useState(HOUR_PX);
   const [hover, setHover] = useState<{ day: number; at: Date }>();
+  const [drag, setDrag] = useState<Drag>();
+  // A drag that covered more than one slot already made the event; the click that ends it must not move it.
+  const dragged = useRef(false);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -138,7 +146,34 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
     return new Date(day.getFullYear(), day.getMonth(), day.getDate(), GRID_FIRST_HOUR, clamped);
   };
   const onEmpty = (event: MouseEvent<HTMLElement>) => event.target === event.currentTarget;
+  const yIn = (event: MouseEvent<HTMLElement>) => event.clientY - event.currentTarget.getBoundingClientRect().top;
   const draft = selected?.kind === "new-event" || (selected?.kind === "new-automation" && !selected.eventId) ? selected : undefined;
+  const draftEnd = (shown: NonNullable<typeof draft>) =>
+    shown.end ?? new Date(shown.at.getTime() + (shown.kind === "new-event" ? 60 : SLOT_MINUTES) * 60_000);
+  const dragging = drag ? { day: drag.day, ...dragWindow(days[drag.day]!, drag.anchor, drag.current) } : undefined;
+
+  const startDrag = (event: PointerEvent<HTMLElement>, day: number) => {
+    if (event.button !== 0 || !onEmpty(event)) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    const at = gridMinutes(yIn(event), hourPx);
+    dragged.current = false;
+    setHover(undefined);
+    setDrag({ day, anchor: at, current: at });
+  };
+  const moveDrag = (event: PointerEvent<HTMLElement>) => {
+    if (!drag) return;
+    const at = gridMinutes(yIn(event), hourPx);
+    if (at !== drag.current) setDrag({ ...drag, current: at });
+  };
+  const endDrag = () => {
+    if (!drag || !dragging) return;
+    setDrag(undefined);
+    if (drag.current === drag.anchor) return;
+    dragged.current = true;
+    const { start: at, end } = dragging;
+    setSelected(selected?.kind === "new-automation" && !selected.eventId ? { kind: "new-automation", at, end } : { kind: "new-event", at, end });
+  };
   const linked = (eventId: string) => automations.filter((automation) => automation.eventId === eventId);
   const automation = selected?.kind === "automation" ? automations.find((a) => a.id === selected.id) : undefined;
   const eventAutomation = selected?.kind === "event" ? linked(selected.occurrence.eventId)[0] : undefined;
@@ -206,14 +241,20 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
                 key={i}
                 className="osmo-week-col"
                 data-today={sameDay(day, now)}
-                title="Click to add an event or automation"
+                data-dragging={drag?.day === i}
+                title="Click or drag to add an event or automation"
+                onPointerDown={(event) => startDrag(event, i)}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={() => setDrag(undefined)}
                 onMouseMove={(event) => {
-                  if (!onEmpty(event)) return setHover(undefined);
+                  if (drag || !onEmpty(event)) return setHover(undefined);
                   const at = slotAt(event, day);
                   if (hover?.day !== i || hover.at.getTime() !== at.getTime()) setHover({ day: i, at });
                 }}
                 onMouseLeave={() => setHover(undefined)}
                 onClick={(event) => {
+                  if (dragged.current) return void (dragged.current = false);
                   if (!onEmpty(event)) return;
                   const at = slotAt(event, day);
                   setSelected(selected?.kind === "new-automation" && !selected.eventId ? { kind: "new-automation", at } : { kind: "new-event", at });
@@ -224,10 +265,15 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
                     + {clock(hover.at)}
                   </div>
                 )}
-                {draft && sameDay(draft.at, day) && (
-                  <div className="osmo-event" data-draft="true" aria-hidden style={place(draft.at, new Date(draft.at.getTime() + (draft.kind === "new-event" ? 60 : SLOT_MINUTES) * 60_000))}>
+                {dragging?.day === i ? (
+                  <div className="osmo-event" data-draft="true" aria-hidden style={place(dragging.start, dragging.end)}>
+                    {selected?.kind === "new-automation" && !selected.eventId ? "New automation" : "New event"}
+                    <span className="osmo-event-when">{spanLabel(dragging.start, dragging.end)}</span>
+                  </div>
+                ) : draft && sameDay(draft.at, day) && (
+                  <div className="osmo-event" data-draft="true" aria-hidden style={place(draft.at, draftEnd(draft))}>
                     {draft.kind === "new-event" ? "New event" : "New automation"}
-                    <span className="osmo-event-when">{clock(draft.at)}</span>
+                    <span className="osmo-event-when">{draft.end ? spanLabel(draft.at, draft.end) : clock(draft.at)}</span>
                   </div>
                 )}
                 {ticks
@@ -274,7 +320,7 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
           {selected === undefined && (
             <div className="osmo-calendar-empty">
               <h2>Nothing selected</h2>
-              <p>Click a time on the grid to add an event or an automation there, or pick one to see its details.</p>
+              <p>Click a time on the grid, or drag across the hours it should take, to add an event or an automation there. Pick one to see its details.</p>
             </div>
           )}
           {selected?.kind === "event" && (
@@ -299,12 +345,12 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
           )}
           {draft && (
             <div className="osmo-segmented" role="group" aria-label="Create">
-              <button type="button" aria-pressed={draft.kind === "new-event"} onClick={() => setSelected({ kind: "new-event", at: draft.at })}>Event</button>
-              <button type="button" aria-pressed={draft.kind === "new-automation"} onClick={() => setSelected({ kind: "new-automation", at: draft.at })}>Automation</button>
+              <button type="button" aria-pressed={draft.kind === "new-event"} onClick={() => setSelected({ kind: "new-event", at: draft.at, end: draft.end })}>Event</button>
+              <button type="button" aria-pressed={draft.kind === "new-automation"} onClick={() => setSelected({ kind: "new-automation", at: draft.at, end: draft.end })}>Automation</button>
             </div>
           )}
           {selected?.kind === "new-event" && (
-            <NewEvent key={selected.at.getTime()} at={selected.at} onCancel={() => setSelected(undefined)} onCreate={(input) => act(() => api.addEvent(input)).then(() => setSelected(undefined))} />
+            <NewEvent key={`${selected.at.getTime()}-${selected.end?.getTime() ?? ""}`} at={selected.at} end={selected.end} onCancel={() => setSelected(undefined)} onCreate={(input) => act(() => api.addEvent(input)).then(() => setSelected(undefined))} />
           )}
           {selected?.kind === "new-automation" && (
             <NewAutomation
@@ -412,7 +458,8 @@ function localInput(date: Date): string {
   return isoWithOffset(date).slice(0, 16);
 }
 
-function NewEvent({ at, onCreate, onCancel }: { at: Date; onCreate: (input: Omit<CalendarEvent, "id" | "uid">) => Promise<void>; onCancel: () => void }) {
+function NewEvent({ at, end, onCreate, onCancel }: { at: Date; end?: Date; onCreate: (input: Omit<CalendarEvent, "id" | "uid">) => Promise<void>; onCancel: () => void }) {
+  const length = end ? Math.max(5, Math.round((end.getTime() - at.getTime()) / 60_000)) : 60;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -433,7 +480,7 @@ function NewEvent({ at, onCreate, onCancel }: { at: Date; onCreate: (input: Omit
       <h2>New event</h2>
       <label>Title<input name="title" required autoFocus /></label>
       <label>Starts<input name="start" type="datetime-local" required defaultValue={localInput(at)} /></label>
-      <label>Minutes<input name="minutes" type="number" min={5} defaultValue={60} /></label>
+      <label>Minutes<input name="minutes" type="number" min={5} defaultValue={length} /></label>
       <label>Repeats (RRULE)<input name="rrule" placeholder="FREQ=WEEKLY;BYDAY=SA" /></label>
       <FormActions submit="Add event" onCancel={onCancel} />
     </form>

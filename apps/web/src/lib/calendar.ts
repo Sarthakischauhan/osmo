@@ -159,6 +159,21 @@ export function placement(start: Date, end: Date): { top: number; height: number
   return { top: (from - GRID_FIRST_HOUR) * HOUR_PX, height: Math.max(18, (to - from) * HOUR_PX) };
 }
 
+/** Dragging on the grid picks times in quarter hours. */
+export const DRAG_MINUTES = 15;
+
+/** Minutes past the grid's first hour at `y` px down a day column, snapped down to `snap` and kept on the grid. */
+export function gridMinutes(y: number, hourPx: number, snap = DRAG_MINUTES): number {
+  const minutes = Math.floor(((y / hourPx) * 60) / snap) * snap;
+  return Math.min(Math.max(minutes, 0), (GRID_LAST_HOUR - GRID_FIRST_HOUR) * 60 - snap);
+}
+
+/** The time window a drag down (or up) a day column covers, from the slot it started in to the slot under the pointer, both included. */
+export function dragWindow(day: Date, anchor: number, current: number, snap = DRAG_MINUTES): { start: Date; end: Date } {
+  const at = (minutes: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), GRID_FIRST_HOUR, minutes);
+  return { start: at(Math.min(anchor, current)), end: at(Math.max(anchor, current) + snap) };
+}
+
 /** `Nov 16–22, 2026`, or across months `Nov 30 – Dec 6, 2026`. */
 export function rangeLabel(start: Date): string {
   const end = addDays(start, 6);

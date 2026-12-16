@@ -659,6 +659,7 @@ html.osmo-orb-window, html.osmo-orb-window body { background: transparent; overf
 .osmo-week-lines i { position: absolute; left: 0; right: 0; border-top: 1px solid var(--surface-2); }
 .osmo-week-lines i[data-half="true"] { border-top-style: dashed; opacity: .5; }
 .osmo-week-col { position: relative; border-left: 1px solid var(--surface-2); cursor: pointer; }
+.osmo-week-col[data-dragging="true"] { cursor: ns-resize; user-select: none; }
 .osmo-slot-hover { position: absolute; left: 4px; right: 4px; padding: 0 8px; overflow: hidden; border-radius: 6px; background: var(--surface-1); color: var(--muted-foreground); font: 11px/18px var(--font-mono); white-space: nowrap; pointer-events: none; }
 .osmo-week-col[data-today="true"] .osmo-slot-hover { background: var(--surface-2); }
 .osmo-week-col[data-today="true"] { background: var(--surface-1); }
