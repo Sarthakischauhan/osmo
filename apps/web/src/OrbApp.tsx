@@ -1,6 +1,7 @@
 import { orbMode, readSavedPick, type ServerEvent } from "@osmo/osmo-composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useAppearance } from "./appearance";
+import { CaptionLinger, captionFor, captionLive } from "./orbCaption";
 import { agentActivity } from "./compact";
 import type { BoxPlacement, DesktopBridge } from "./desktopBridge";
 import { emptyFeed } from "./feed";
@@ -10,9 +11,11 @@ import { reduceOrbFeed, savedStart } from "./orbWindow";
 import { useSession } from "./session";
 
 const CLOSED: BoxPlacement & { placed: number } = { side: "below", orbLeft: 0, placed: 0 };
+const windowTimers = { after: (callback: () => void, ms: number) => window.setTimeout(callback, ms), cancel: (handle: number) => window.clearTimeout(handle) };
 
 /**
- * The always-on-top orb window: the orb, and on hover the latest spoken lines and the agent log. It shares the voice
+ * The always-on-top orb window: the orb, its live caption while a turn is under way (the question as it was heard, then
+ * each step Osmo takes), and on hover the latest spoken lines and the agent log. It shares the voice
  * session main owns with the full window and keeps no connection or microphone of its own; the lines are the transcript
  * events it receives, for this thread.
  */
@@ -58,6 +61,18 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
   }, []);
 
   const activity = useMemo(() => agentActivity(runs, feed.turns, threadId, now), [runs, feed.turns, threadId, now]);
+  // The live caption: up while a turn is under way, and for a moment after it, so the answer can be read.
+  const caption = useMemo(() => captionFor(feed.turns), [feed.turns]);
+  const live = captionLive(caption, connection, state);
+  const [captionShown, setCaptionShown] = useState(false);
+  const linger = useRef<CaptionLinger<number>>();
+  linger.current ??= new CaptionLinger<number>(windowTimers, setCaptionShown);
+  const hasCaption = caption !== undefined;
+  useEffect(() => {
+    if (!hasCaption) linger.current?.clear();
+    else linger.current?.update(live);
+  }, [hasCaption, live]);
+  useEffect(() => () => linger.current?.dispose(), []);
   const decide = useCallback(async (approvalId: string, runId: string, approved: boolean) => {
     if (await decideApproval(approvalId, approved)) dispatchFeed({ kind: "event", event: { type: "approval.resolved", approvalId, runId, approved } });
   }, []);
@@ -102,6 +117,7 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
       runs={runs}
       turns={feed.turns}
       activity={activity}
+      caption={captionShown ? caption : undefined}
       theme={theme}
       onDecide={decide}
       onTalk={onTalk}

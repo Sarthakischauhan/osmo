@@ -64,6 +64,11 @@ one, never ends or duplicates the session.
 - Double-clicking the orb, or the same shortcut, shows the full window and hides the orb.
 - The orb starts 24 px in from the lower right of the work area. Hovering it opens the agent log
   below it, or above it when there is no room below.
+- While you talk to it, the orb shows a live caption in the same place: your question, read in word
+  by word as its transcript arrives, then each step Osmo takes (tools, widgets, background runs and
+  approvals) as it starts and finishes, then the end of what it is saying. The caption stays for a
+  few seconds after the turn ends; hovering it opens the full agent log. Speech is transcribed once
+  you stop talking, because core-ai reports the user's transcript only when it is complete.
 
 - A single click on the orb starts the session only after the double-click window has passed, so a
   double-click only expands. No platform API reports the double-click interval (the DOM has none, and

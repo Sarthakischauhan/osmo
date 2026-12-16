@@ -9,4 +9,6 @@ export { OrbComposer } from "./OrbComposer";
 export { GlassOrb, ORB_CANVAS, type GlassOrbProps } from "./GlassOrb";
 export type { OrbComposerProps } from "./OrbComposer";
 export { PRESETS, orbMode, type OrbMode } from "./orbVisual";
+export { LiveCaptionView, type LiveCaptionProps } from "./LiveCaptionView";
+export * from "./captionModel";
 export * from "./radial-picker";

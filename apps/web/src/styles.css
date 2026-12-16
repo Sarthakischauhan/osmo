@@ -542,6 +542,12 @@ html.osmo-orb-window, html.osmo-orb-window body { background: transparent; overf
 .osmo-floating-box { flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 360px; max-height: 400px; overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-preview); background: var(--background); visibility: hidden; }
 .osmo-floating-box[data-placed] { visibility: visible; }
 .osmo-floating-box > * { flex: none; }
+/* While a turn is under way the box is the orb's live caption (osmo-composer LiveCaptionView): rounder than the preview so it
+   reads as part of the orb, and it grows out of the orb's side when the window has made room for it. */
+.osmo-floating-box[data-variant="caption"] { gap: 0; padding: 12px 14px; border-radius: 16px; overflow: hidden; }
+.osmo-floating-box[data-variant="caption"][data-placed] { animation: osmo-caption-in .26s cubic-bezier(.2, .9, .3, 1.1) both; transform-origin: 50% 0; }
+.osmo-floating[data-side="above"] .osmo-floating-box[data-variant="caption"][data-placed] { transform-origin: 50% 100%; }
+@keyframes osmo-caption-in { from { opacity: 0; transform: scale(.92); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
 .osmo-floating-orb { flex: none; position: relative; margin-left: var(--orb-left, 0px); display: grid; place-items: center; width: 112px; height: 112px; padding: 0; border: 0; border-radius: 3px; background: none; cursor: pointer; }
 .osmo-floating-orb[data-dragging] { cursor: grabbing; }
 .osmo-floating-orb .orb-canvas { transform: translate(-50%, -50%) scale(1.2); }

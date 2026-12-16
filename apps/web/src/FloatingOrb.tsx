@@ -1,4 +1,5 @@
-import { GlassOrb, type OrbMode } from "@osmo/osmo-composer";
+import { GlassOrb, type LiveCaption, LiveCaptionView, type OrbMode } from "@osmo/osmo-composer";
+import "@osmo/osmo-composer/live-caption.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BoxPlacement } from "./desktopBridge";
 import type { Runs } from "@/lib/runs";
@@ -21,6 +22,8 @@ export interface FloatingOrbProps {
   /** The conversation so far; the box shows its latest spoken lines. */
   turns: readonly Turn[];
   activity: AgentActivity;
+  /** The live caption while a turn is under way (and briefly after); undefined hides it. The hover box takes its place. */
+  caption?: LiveCaption;
   theme: "light" | "dark";
   onDecide: DecideApproval;
   /** Tap on the orb, once it is clear it was not the first half of a double-click: start talking, or interrupt while Osmo speaks. */
@@ -36,12 +39,13 @@ export interface FloatingOrbProps {
 }
 
 /**
- * The floating window's whole content: the orb, and beside it (below, or above when the window had no room below) the
- * preview box while the pointer rests on the orb or an approval waits: the latest spoken lines, then the agent log
- * with its approvals. It only shows what the session owner passes in;
+ * The floating window's whole content: the orb, and beside it (below, or above when the window had no room below) one
+ * box. While a turn is under way it is the live caption: the question as it was heard, read in word by word, then each
+ * step Osmo takes as it starts and finishes. While the pointer rests on the orb or an approval waits it is the preview:
+ * the latest spoken lines, then the agent log with its approvals. It only shows what the session owner passes in;
  * it never opens a connection or a microphone.
  */
-export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activity, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
+export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activity, caption, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const hover = useRef<HoverPanel<number>>();
@@ -68,7 +72,8 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activi
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
   // The box reports its own height, so the window is exactly as tall as it needs.
-  const hasBox = open && hasPreview(turns, activity);
+  const showCaption = !open && caption !== undefined;
+  const hasBox = (open && hasPreview(turns, activity)) || showCaption;
   useLayoutEffect(() => {
     const element = box.current;
     if (!hasBox || !element) {
@@ -82,7 +87,7 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activi
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hasBox, onBoxHeight, turns, activity]);
+  }, [hasBox, onBoxHeight, turns, activity, caption]);
   useEffect(() => {
     const element = box.current;
     if (!hasBox || !element) return;
@@ -128,9 +133,20 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activi
       >
         <GlassOrb mode={mode} outputLevel={outputLevel} inputLevel={inputLevel} />
       </button>
-      {open && (
-        <div ref={box} className="osmo-floating-box osmo-scroll" data-placed={placement.placed > 0 || undefined} {...track("panel")} onPointerDown={() => hover.current?.pin()}>
-          <OrbPreview turns={turns} runs={runs} activity={activity} onDecide={onDecide} />
+      {(open || showCaption) && (
+        <div
+          ref={box}
+          className="osmo-floating-box osmo-scroll"
+          data-variant={open ? "preview" : "caption"}
+          data-placed={placement.placed > 0 || undefined}
+          {...track("panel")}
+          onPointerDown={() => hover.current?.pin()}
+        >
+          {open || caption === undefined ? (
+            <OrbPreview turns={turns} runs={runs} activity={activity} onDecide={onDecide} />
+          ) : (
+            <LiveCaptionView caption={caption} mode={mode} />
+          )}
         </div>
       )}
     </div>
