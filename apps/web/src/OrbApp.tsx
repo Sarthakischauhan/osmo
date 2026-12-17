@@ -115,9 +115,8 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
       outputLevel={session.outputLevel}
       inputLevel={session.inputLevel}
       runs={runs}
-      turns={feed.turns}
       activity={activity}
-      caption={captionShown ? caption : undefined}
+      answer={captionShown ? caption?.answer : undefined}
       theme={theme}
       onDecide={decide}
       onTalk={onTalk}

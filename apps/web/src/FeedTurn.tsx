@@ -1,7 +1,7 @@
 import { toWidgetPart } from "@osmo/osmo-widgets";
 import { MessageContent } from "@sarchauhan/chat";
 import { ApprovalPrompt } from "@/components/ApprovalPrompt";
-import type { DecideApproval } from "./CompactAgentActivity";
+import type { DecideApproval } from "./compact";
 import type { Turn } from "./feed";
 
 export interface FeedTurnProps {

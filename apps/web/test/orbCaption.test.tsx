@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed";
 import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive } from "../src/orbCaption";
-import type { Scheduler } from "../src/hoverPanel";
+import type { Scheduler } from "../src/scheduler";
 import type { ServerEvent } from "@osmo/osmo-composer";
 
 /** Timers on a clock the test moves; nothing waits. */

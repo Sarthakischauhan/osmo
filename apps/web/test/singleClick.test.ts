@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Scheduler } from "../src/hoverPanel";
+import type { Scheduler } from "../src/scheduler";
 import { DOUBLE_CLICK_MS, SingleClick } from "../src/singleClick";
 
 /** A clock the test turns by hand. */

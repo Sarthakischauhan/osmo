@@ -1,4 +1,4 @@
-import type { Scheduler } from "./hoverPanel";
+import type { Scheduler } from "./scheduler";
 
 /**
  * How long a click waits to learn it was the first of a double-click. Nothing reports the platform's own double-click
