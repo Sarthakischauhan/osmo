@@ -1,9 +1,11 @@
-"""Subscription sign-in: core_ai's OAuth logins (SuperGrok, ChatGPT, Claude) kept in Osmo's SecretStore.
+"""Subscription sign-in: core_ai's OAuth logins (SuperGrok, ChatGPT, Claude), kept where Symphony keeps them.
 
 core_ai (`core_ai.oauth`) runs each provider's login, refreshes its tokens and knows the endpoint and headers a
-token is used with (providers.subscription_provider); its own token file (`~/.symphony/oauth/`) is not used here.
-Tokens go to the SecretStore under `<provider>-subscription`, next to (never replacing) the provider's API key,
-and never leave the server.
+token is used with (providers.subscription_provider). Tokens live in core_ai's token files
+(`~/.symphony/oauth/<provider>.json`, or under `$SYMPHONY_HOME`), the same files Symphony reads and writes: a sign-in
+in either app is a sign-in in both, and since both refresh the one stored token, a rotated refresh token is never
+left behind in a copy. They sit next to (never replacing) the provider's API key, and never leave the server.
+Osmo used to keep them in its SecretStore under `<provider>-subscription`; the first read moves such a token to the file.
 
 A subscription serves text only (background agents, desktop vision): core_ai's voice sessions take a plain API key,
 and no provider documents its realtime API for these tokens.
@@ -26,6 +28,7 @@ from typing import Literal
 
 import httpx
 from core_ai.oauth import LoginCancelled, LoginFlow, OAuthToken, start_login
+from core_ai.oauth import store as oauth_store
 from core_ai.oauth.store import refresh_stored_token
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -56,25 +59,40 @@ def subscription_id(provider: str) -> str:
 
 
 class SubscriptionStore:
-    """The subscription half of a `CredentialStore`: core_ai `OAuthToken`s under `<provider>-subscription`."""
+    """Subscription tokens as core_ai `OAuthToken`s in core_ai's token files, shared with Symphony.
 
-    def __init__(self, credentials: CredentialStore) -> None:
-        self.credentials = credentials
+    `legacy` is the CredentialStore Osmo kept them in before (under `<provider>-subscription`): a token found only
+    there is moved to the file on first read."""
+
+    def __init__(self, legacy: CredentialStore | None = None) -> None:
+        self.legacy = legacy
 
     def token(self, provider: str) -> OAuthToken | None:
-        return self.credentials.token(subscription_id(provider)) if provider in SUBSCRIPTIONS else None
+        if provider not in SUBSCRIPTIONS:
+            return None
+        token = oauth_store.load_token(provider)
+        if token is None and self.legacy is not None:
+            token = self.legacy.token(subscription_id(provider))
+            if token is not None:
+                oauth_store.save_token(provider, token)
+                self.legacy.remove(subscription_id(provider))
+                log.info("moved the %s subscription to the shared token file", provider)
+        return token
 
     def save(self, provider: str, token: OAuthToken) -> None:
-        self.credentials.save_token(subscription_id(provider), token)
+        oauth_store.save_token(provider, token)
 
     def remove(self, provider: str) -> None:
-        self.credentials.remove(subscription_id(provider))
+        """Sign out: in Symphony as well, since the token is shared."""
+        oauth_store.delete_token(provider)
+        if self.legacy is not None:
+            self.legacy.remove(subscription_id(provider))
 
     def info(self, provider: str) -> SubscriptionInfo | None:
         """What `GET /providers` says about `provider`'s subscription."""
         if provider not in SUBSCRIPTIONS:
             return None
-        connected = self.credentials.stored(subscription_id(provider)) is not None
+        connected = self.token(provider) is not None
         return SubscriptionInfo(label=SUBSCRIPTIONS[provider], connected=connected, capabilities=SUBSCRIPTION_CAPABILITIES)
 
 

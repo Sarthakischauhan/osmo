@@ -318,6 +318,22 @@ class Disconnected(BaseProvider):
         yield  # pragma: no cover - makes this an async generator
 
 
+def key_digest(provider: str, key: str) -> str:
+    """An API key's identity for caches, without keeping the key itself."""
+    return hashlib.sha256(f"{provider}:{key}".encode()).hexdigest()
+
+
+# What a provider says when a key's account cannot pay for the request: xAI ("used all available credits",
+# "spending limit"), OpenAI ("insufficient_quota", "exceeded your current quota"), Anthropic ("credit balance is too low").
+BILLING_ERRORS = ("used all available credits", "spending limit", "insufficient_quota", "exceeded your current quota", "credit balance is too low")
+
+
+def billing_error(message: str) -> bool:
+    """Whether a failed run's message says its API key's account is out of credits."""
+    lowered = message.lower()
+    return any(phrase in lowered for phrase in BILLING_ERRORS)
+
+
 class ModelAccess:
     """Voice sessions and previews go through `open_voice`; harness text runs through `registry`. Keys can be
     connected or removed at runtime, so callers `prepare` a provider right before using it."""
@@ -338,6 +354,10 @@ class ModelAccess:
         self.keys: dict[str, str] = {}
         # The subscription access token each provider's text runs on, by provider.
         self.tokens: dict[str, str] = {}
+        # Providers whose subscription sign-in expired and could not be refreshed: they wait for a new sign-in.
+        self.signed_out: set[str] = set()
+        # Digests of API keys a provider refused for billing (see `mark_out_of_credits`).
+        self.spent: set[str] = set()
         for provider in TEXT_PROVIDERS:
             registry.register(provider, Disconnected(provider))
             self.connect(provider)
@@ -371,7 +391,7 @@ class ModelAccess:
         key = self.keys.get(provider) if self.connect(provider) else None
         if provider != "grok" or key is None or self.http is None:
             return None
-        digest = hashlib.sha256(f"{provider}:{key}".encode()).hexdigest()
+        digest = key_digest(provider, key)
         if digest in self.listed:
             return self.listed[digest]
         try:
@@ -402,9 +422,25 @@ class ModelAccess:
         if self.refresher is not None:
             await self.refresher.refresh_if_due(provider)
         if self.subscriptions is not None and not voice:
-            token = await asyncio.to_thread(self.subscriptions.current, provider)
-            return self.connect(provider, use_subscription=token is not None)
+            if self.subscriptions.store.token(provider) is not None and await asyncio.to_thread(self.subscriptions.current, provider) is None:
+                # Signed in, but the sign-in can no longer be refreshed. Never fall back to the API key: the user asked
+                # for runs on their subscription, and the key may be a voice key or out of credits. They sign in again.
+                self.signed_out.add(provider)
+                return False
+            self.signed_out.discard(provider)
+            return self.connect(provider)
         return self.voice_ready(provider) if voice else self.connect(provider)
+
+    def mark_out_of_credits(self, provider: str) -> None:
+        """`provider`'s API key was refused for billing (no credits, spending limit): automatic agent model selection
+        skips it until the key changes."""
+        if (key := self.keys.get(provider)) is not None:
+            self.spent.add(key_digest(provider, key))
+
+    def has_credit(self, provider: str) -> bool:
+        """Whether `provider`'s API key has not been refused for billing (see `mark_out_of_credits`)."""
+        key = self.keys.get(provider)
+        return key is None or key_digest(provider, key) not in self.spent
 
     def models(self) -> tuple[VoiceModel, ...]:
         """The picker's models, locked where the provider has no key."""
