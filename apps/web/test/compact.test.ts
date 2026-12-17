@@ -60,10 +60,10 @@ describe("the preview's spoken lines", () => {
     expect(compactMessages(turns, 1).map((turn) => turn.text)).toEqual(["four"]);
   });
 
-  it("includes pending transcripts and tool-only or widget-only answers", () => {
+  it("includes pending transcripts and widget-only answers, but not tool-only ones", () => {
     const turns = feedOf([said("user", "", "u1", false), { type: "state", state: "working", detail: "Searching" }]).turns;
-    expect(compactMessages(turns).map((turn) => turn.role)).toEqual(["user", "assistant"]);
-    expect(compactMessages(feedOf([{ type: "state", state: "working", detail: "Searching" }]).turns)).toHaveLength(1);
+    expect(compactMessages(turns).map((turn) => turn.role)).toEqual(["user"]);
+    expect(compactMessages(feedOf([{ type: "state", state: "working", detail: "Searching" }]).turns)).toHaveLength(0);
     expect(compactMessages(feedOf([{ type: "widget.render", widget: { id: "w", type: "card", props: { title: "Result" } } }]).turns)).toHaveLength(1);
   });
 

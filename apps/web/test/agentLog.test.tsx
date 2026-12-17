@@ -27,11 +27,12 @@ const activity = agentActivity(runs, turns, undefined, 10);
 const decide = async () => undefined;
 
 describe("the agent log", () => {
-  it("preserves and displays streamed reasoning after a run-list refresh", () => {
+  it("keeps the agent's streamed reasoning out of the log, also after a run-list refresh", () => {
     const streaming = reduceRuns({}, { type: "agent.update", runId: "r", task: "Research", status: "running", reasoning: "Examining sources" }, 0);
     const refreshed = mergeListed(streaming, { runs: [{ runId: "r", threadId: "t", task: "Research", status: "running", createdAt: 1, updatedAt: 1 }], approvals: [] });
     const html = renderToStaticMarkup(<CompactAgentActivity activity={agentActivity(refreshed, [], "t", 0)} runs={refreshed} onDecide={decide} />);
-    expect(html).toContain("Examining sources");
+    expect(html).toContain("Research");
+    expect(html).not.toContain("Examining sources");
   });
   const html = renderToStaticMarkup(<CompactAgentActivity activity={activity} runs={runs} onDecide={decide} />);
 
@@ -78,8 +79,8 @@ describe("the orb's preview box", () => {
     expect(html.match(/Approve</g)).toHaveLength(1);
   });
 
-  it("shows tool activity without duplicating run cards", () => {
-    expect(html).toContain("Searching the web");
+  it("shows neither tool activity nor run cards: only what was said", () => {
+    expect(html).not.toContain("Searching the web");
     expect(html).not.toContain("chat-subagent");
   });
 
