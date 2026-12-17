@@ -42,6 +42,10 @@
         "to": "input.py"
       },
       {
+        "from": "src/screen.py",
+        "to": "screen.py"
+      },
+      {
         "from": "../web/dist",
         "to": "web"
       },

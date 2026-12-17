@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAudioPort } from './audio-port.js';
-import { allowMediaKeys, allowMicrophone, localAppUrl, trustedFrame, validateAction } from './policy.js';
+import { createActionOverlay, pointerOn } from './overlay.js';
+import { allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, trustedFrame, validateAction } from './policy.js';
 import { pythonExecutable, socketProtocols, startServer, tokenCookie, withToken } from './server.js';
 import { CHANNELS, validateAudioFrame, validateBoxHeight, validateCaptureResult, validateClientEvent, validateOpenThread, validateOrbMove, validateStart } from './session-contract.js';
 import { createSessionController } from './session-controller.js';
@@ -21,12 +22,15 @@ const STOP_SHORTCUT = 'CommandOrControl+Shift+Escape';
 /**
  * Two windows over one session: the workspace (the Osmo UI) and the always-on-top orb. Main owns the session, the
  * computer-support consent and the stop shortcut; the windows only show and ask. A third, hidden window is the
- * session's microphone and speakers: main has no audio of its own, so that page captures and plays over IPC.
+ * session's microphone and speakers: main has no audio of its own, so that page captures and plays over IPC. A fourth,
+ * the overlay, covers the primary display while computer support is on and draws what the agent does there; it never
+ * takes the mouse or the focus, and only listens.
  */
 export function runApp() {
   let workspace;
   let floating;
   let audioWindow;
+  let overlayWindow;
   let orbBounds;
   let boxHeight = 0;
   let switcher;
@@ -58,6 +62,18 @@ export function runApp() {
     },
     stop() { stops++; audio.port.stop(); },
   };
+  // OSMO_ACTION_OVERLAY=0 starts with the overlay off; the Osmo menu switches it while the app runs.
+  const overlayReady = () => overlayWindow !== undefined && !overlayWindow.isDestroyed() && live(overlayWindow.webContents) && !overlayWindow.webContents.isCrashed();
+  const overlay = createActionOverlay({
+    enabled: process.env.OSMO_ACTION_OVERLAY !== '0',
+    ready: overlayReady,
+    send: (channel, payload) => overlayWindow.webContents.send(channel, payload),
+    // Never show(): a focused overlay would take the agent's typing.
+    setVisible: visible => { if (visible) overlayWindow.showInactive(); else overlayWindow.hide(); },
+    setOpacity: opacity => { if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.setOpacity(opacity); },
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    pointer: () => pointerOn(screen.getCursorScreenPoint(), screen.getPrimaryDisplay().bounds),
+  });
   const session = createSessionController({
     url: `${origin.replace(/^http/, 'ws')}/ws`,
     // The token is known once the server is up; the socket opens only after that.
@@ -73,6 +89,8 @@ export function runApp() {
     enabled = false;
     epoch++;
     worker?.kill();
+    overlay.clear();
+    overlay.hide();
     session.setDesktopEnabled(false);
     if (workspace && live(workspace.webContents)) workspace.webContents.send('desktop:status', status());
   }
@@ -91,25 +109,34 @@ export function runApp() {
         || !trustedFrame(event.senderFrame?.url, origin)) throw new Error('Untrusted desktop caller');
   }
 
-  function input(action, bounds) {
+  /** Runs one of the desktop's Python scripts (input.py acts, screen.py only reads) on `payload`; its JSON output. */
+  function runScript(name, payload) {
     return new Promise((resolve, reject) => {
-      const script = app.isPackaged ? path.join(process.resourcesPath, 'input.py') : path.join(here, 'input.py');
+      const script = app.isPackaged ? path.join(process.resourcesPath, name) : path.join(here, name);
       const child = spawn(pythonExecutable(), [script], { stdio: ['pipe', 'pipe', 'pipe'] });
       worker = child;
       let error = '';
+      let output = '';
       const timer = setTimeout(() => child.kill(), 15000);
       child.stderr.on('data', chunk => { error = (error + chunk).slice(-2000); });
-      child.stdout.resume();
+      // A screen read is at most a few hundred elements; anything far larger is not ours to parse.
+      child.stdout.on('data', chunk => { output = (output + chunk).slice(0, 2_000_000); });
       child.stdin.on('error', () => {});
       child.once('error', reject);
       child.once('close', code => {
         clearTimeout(timer);
         if (worker === child) worker = undefined;
-        code === 0 ? resolve({ ok: true }) : reject(new Error(error || 'Desktop input stopped; install pyautogui and check OS permissions'));
+        if (code !== 0) {
+          reject(new Error(error.trim().split('\n').pop() || 'Desktop input stopped; install pyautogui and check OS permissions'));
+          return;
+        }
+        try { resolve(JSON.parse(output)); } catch { resolve({ ok: true }); }
       });
-      child.stdin.end(JSON.stringify({ ...action, bounds }));
+      child.stdin.end(JSON.stringify(payload));
     });
   }
+
+  const input = (action, bounds) => runScript('input.py', { ...action, bounds });
 
   /** A native action Symphony asked for (`desktop.request`): only while consent is active, one at a time. */
   async function execute(value) {
@@ -119,6 +146,8 @@ export function runApp() {
     const version = epoch;
     busy = true;
     try {
+      // The overlay shows the action first and gives it its lead, or leaves the screen for a screenshot.
+      await overlay.before(action);
       const display = screen.getPrimaryDisplay();
       let result;
       if (action.action === 'screenshot') {
@@ -130,14 +159,20 @@ export function runApp() {
         if (!source || source.thumbnail.isEmpty()) throw new Error('Primary display capture is unavailable');
         const size = source.thumbnail.getSize();
         result = { image: source.thumbnail.toJPEG(75).toString('base64'), width: size.width, height: size.height };
+      } else if (action.action === 'observe') {
+        // The front app's controls, from Accessibility: read-only, and no pixels leave the machine.
+        result = await runScript('screen.py', {});
       } else {
         // Re-check immediately before input; revoking consent invalidates all in-flight requests.
         if (!enabled || version !== epoch) throw new Error('Computer support stopped');
-        result = await input(action, display.bounds);
+        result = await input(inputCommand(action), display.bounds);
       }
       if (!enabled || version !== epoch) throw new Error('Computer support stopped');
       return result;
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      overlay.after(action);
+    }
   }
 
   ipcMain.handle('desktop:status', event => { authorize(event, workspace); return status(); });
@@ -159,6 +194,7 @@ export function runApp() {
         }
         enabled = true;
         session.setDesktopEnabled(true);
+        overlay.show();
         workspace.webContents.send('desktop:status', status());
       }
     }
@@ -201,7 +237,7 @@ export function runApp() {
   });
 
   /** The page's own rules for each window: it may not navigate away or open windows. */
-  function secure(win, { revokeOnNavigation }) {
+  function secure(win, { revokeOnNavigation, revokeOnCrash = true }) {
     const contents = win.webContents;
     contents.setWindowOpenHandler(({ url }) => {
       if (url.startsWith('https://')) void shell.openExternal(url);
@@ -211,7 +247,7 @@ export function runApp() {
       if (!trustedFrame(url, origin)) { event.preventDefault(); revoke(); }
     });
     if (revokeOnNavigation) contents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => { if (isMainFrame && !inPlace) revoke(); });
-    contents.on('render-process-gone', revoke);
+    if (revokeOnCrash) contents.on('render-process-gone', revoke);
   }
 
   const webPreferences = { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false };
@@ -270,6 +306,40 @@ export function runApp() {
     void floating.loadURL(`${origin}/#orb`);
   }
 
+  /**
+   * The overlay: transparent, click-through and never focusable, over the whole primary display (menu bar and Dock
+   * included) and above full-screen apps. The overlay controller takes it off the screen for each of the agent's
+   * screenshots; it has no content protection, so screen shares and recordings still show it.
+   */
+  function createOverlay() {
+    const fit = () => { if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.setBounds(screen.getPrimaryDisplay().bounds); };
+    overlayWindow = new BrowserWindow({
+      ...screen.getPrimaryDisplay().bounds, frame: false, transparent: true, hasShadow: false, focusable: false, skipTaskbar: true,
+      resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, show: false, enableLargerThanScreen: true,
+      webPreferences: { ...webPreferences, preload: path.join(here, 'overlay-preload.cjs'), backgroundThrottling: false },
+    });
+    overlayWindow.setIgnoreMouseEvents(true);
+    overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+    overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    overlayWindow.excludedFromShownWindowsMenu = true;
+    fit();
+    secure(overlayWindow, { revokeOnNavigation: false, revokeOnCrash: false });
+    // A crashed overlay is only a missing drawing: the agent keeps working, and the page comes back (a few times at most).
+    let reloads = 0;
+    overlayWindow.webContents.on('render-process-gone', () => {
+      if (reloads++ >= 3 || !overlayWindow || overlayWindow.isDestroyed()) return;
+      // Hidden until the page is back, so its unstyled first paint never flashes over the screen.
+      overlayWindow.hide();
+      overlayWindow.webContents.once('did-finish-load', () => overlay.setOn(overlay.on));
+      overlayWindow.reload();
+    });
+    overlayWindow.on('closed', () => { overlayWindow = undefined; });
+    screen.on('display-metrics-changed', fit);
+    screen.on('display-added', fit);
+    screen.on('display-removed', fit);
+    void overlayWindow.loadURL(`${origin}/#overlay`);
+  }
+
   // Before ready, so macOS shows Osmo (and the orb) instead of Electron in the Dock and menu bar.
   app.setName('Osmo');
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(appIcon);
@@ -294,12 +364,17 @@ export function runApp() {
       // Before any window loads: every request the windows make carries it, and no page script can read it.
       if (token) await electronSession.defaultSession.cookies.set(tokenCookie(origin, token));
       Menu.setApplicationMenu(Menu.buildFromTemplate([
-        { label: 'Osmo', submenu: [{ label: 'Stop computer support', accelerator: STOP_SHORTCUT, click: revoke }, { role: 'quit' }] },
+        { label: 'Osmo', submenu: [
+          { label: 'Stop computer support', accelerator: STOP_SHORTCUT, click: revoke },
+          { label: 'Show agent actions on screen', type: 'checkbox', checked: overlay.on, click: item => overlay.setOn(item.checked) },
+          { role: 'quit' },
+        ] },
         { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
       ]));
       createAudio();
       createWorkspace();
       createFloating();
+      createOverlay();
       switcher = createWindowSwitch({ full: workspace, orb: floating });
       switcher.toOrb();
       if (!globalShortcut.register(STOP_SHORTCUT, revoke)) {

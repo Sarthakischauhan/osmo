@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 import symphony_server.infisical as infisical_store
 from symphony_server import observability
 from symphony_server.agent.approvals import ApprovalAddon, ApprovalBroker, create_approval_router
-from symphony_server.agent.computer import ComputerTool, Desktops
+from symphony_server.agent.computer import ComputerTool, Desktops, computer_pilot
 from symphony_server.agent.durable import DurableRunBackend, SQLiteDatabase, SQLitePersistence, SQLiteRunStore
 from symphony_server.agent.link import MODEL_ID, THREAD_ID, RunLink
 from symphony_server.agent.runs import AgentRuns, create_agent_model_router, create_run_router
@@ -102,7 +102,7 @@ def osmo_tools(
 ) -> list[Tool]:
     """The tools of every category enabled in settings (OSMO_TOOLS)."""
     tools: list[Tool] = [
-        ComputerTool(access, desktops or Desktops(), settings.desktop_vision_model),
+        ComputerTool(access, desktops or Desktops(), settings.desktop_vision_model, computer_pilot(settings, client, access)),
         WebSearchTool(client, settings.exa_api_key),
         RenderWidgetTool(board),
         UpdateWidgetTool(board),
@@ -156,7 +156,7 @@ def osmo_core_config(
         # The run's thread (its browser and desktop) and model (what reads the screen unless a vision model is set).
         return RunLink(context.metadata.get(THREAD_ID), context.metadata.get(MODEL_ID))
 
-    return build_config(
+    config = build_config(
         registry=access.registry,
         model_id=settings.agent_model,
         system_prompt=AGENT_INSTRUCTIONS,
@@ -164,8 +164,12 @@ def osmo_core_config(
         persistence=persistence or SQLitePersistence(SQLiteDatabase()),
         context_limits=dict(context_limits),
         addon_factories=[approvals, run_link],
-        max_turns=settings.agent_max_turns,
+        tool_result_max_chars=None,
     )
+    # Runs are not capped: no turn, tool-call, runtime or token limit, and tool results are not cut. core_server
+    # types max_turns as a positive int, but the harness reads None as no limit.
+    config.max_turns = None  # type: ignore[assignment]
+    return config
 
 
 AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant hands you one task while it keeps talking with the user. Do the task with your tools, then finish with the result, which the voice assistant reads out.
@@ -183,7 +187,8 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 
 # Computer (the user's screen)
 - computer works only when the user has turned on computer support in the desktop app; if it says it is off, say so in your result and do the rest of the task without it.
-- Look first: observe with a specific question ("Where is the Safari icon in the Dock?"). Then act with the coordinates it gave, and name the thing in target. Each action comes back with a fresh look at the screen, so check it shows what you expected before the next step; do not observe again just to check.
+- Hand each on-screen goal to computer do, in full and with the exact text to type and the app to use ("Open Notes and make a new note with this text", text, app "Notes"). It operates the screen fast and reports back; give it one goal at a time and check its status before the next.
+- When do is blocked, unsure or stuck, take over with single steps. Look first: observe with a specific question ("Where is the Safari icon in the Dock?"). Then act with the coordinates it gave, and name the thing in target. Each action comes back with a fresh look at the screen, so check it shows what you expected before the next step; do not observe again just to check.
 - Keyboard is the fastest way around: on a Mac, open an app or a site with key ["command", "space"], type the app name (or "Safari"), key ["enter"]; open a URL by focusing the address bar with key ["command", "l"], typing it, then key ["enter"]. Set observe false on a step you follow at once (typing before Enter).
 - Stay on what the task needs and keep it short: a few steps, not a tour. Never enter passwords or payment details. Do not submit, send, buy, delete, or change account or security settings: stop there and say in your result what is left for the user to do.
 

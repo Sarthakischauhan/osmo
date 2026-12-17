@@ -14,11 +14,17 @@ export const fake = {
   componentsReady: 0,
   // Cookies set on the default session, each with how many windows existed when it was set.
   cookies: [],
+  // What the consent dialog answers (0: Cancel), what desktopCapturer finds, where the cursor is.
+  dialogResponse: 0,
+  sources: [],
+  cursor: { x: 400, y: 225 },
+  screenListeners: new Map(),
 };
 
 class Emitter {
   constructor() { this.listeners = new Map(); }
   on(name, listener) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]); return this; }
+  once(name, listener) { const wrapped = (...args) => { this.listeners.set(name, (this.listeners.get(name) ?? []).filter(l => l !== wrapped)); listener(...args); }; return this.on(name, wrapped); }
   emit(name, ...args) { for (const listener of this.listeners.get(name) ?? []) listener(...args); }
 }
 
@@ -38,6 +44,7 @@ class WebContents extends Emitter {
   }
   send(channel, payload) { this.sent.push([channel, payload]); }
   isDestroyed() { return false; }
+  isCrashed() { return this.crashed === true; }
   setWindowOpenHandler() {}
 }
 
@@ -49,13 +56,22 @@ export class BrowserWindow extends Emitter {
     this.minimized = false;
     this.focused = false;
     this.reloads = 0;
+    this.opacity = 1;
+    this.shows = { focused: 0, inactive: 0 };
     this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height };
     this.webContents = new WebContents();
     fake.windows.push(this);
   }
   loadURL(url) { this.url = url; this.webContents.mainFrame.url = url; return Promise.resolve(); }
   reload() { this.reloads++; }
-  show() { this.visible = true; }
+  show() { this.visible = true; this.shows.focused++; }
+  showInactive() { this.visible = true; this.shows.inactive++; }
+  isDestroyed() { return false; }
+  setOpacity(opacity) { this.opacity = opacity; }
+  setIgnoreMouseEvents(ignore) { this.ignoresMouse = ignore; }
+  setAlwaysOnTop(flag, level) { this.alwaysOnTop = { flag, level }; }
+  setVisibleOnAllWorkspaces(flag, options) { this.allWorkspaces = { flag, ...options }; }
+  setContentProtection(flag) { this.contentProtection = flag; }
   hide() { this.visible = false; }
   focus() { this.focused = true; }
   isMinimized() { return this.minimized; }
@@ -82,10 +98,15 @@ export const globalShortcut = {
   unregisterAll() { fake.shortcuts.clear(); },
 };
 export const ipcMain = { handle(channel, handler) { fake.handlers.set(channel, handler); } };
-export const screen = { getPrimaryDisplay: () => display, getDisplayMatching: () => display };
-export const dialog = { showMessageBox: async (...args) => { fake.dialogs.push(args); return { response: 0 }; } };
-export const Menu = { buildFromTemplate: template => template, setApplicationMenu() {} };
-export const desktopCapturer = { getSources: async () => [] };
+export const screen = {
+  getPrimaryDisplay: () => display,
+  getDisplayMatching: () => display,
+  getCursorScreenPoint: () => fake.cursor,
+  on(name, listener) { fake.screenListeners.set(name, [...(fake.screenListeners.get(name) ?? []), listener]); },
+};
+export const dialog = { showMessageBox: async (...args) => { fake.dialogs.push(args); return { response: fake.dialogResponse }; } };
+export const Menu = { buildFromTemplate: template => template, setApplicationMenu(menu) { fake.menu = menu; } };
+export const desktopCapturer = { getSources: async () => fake.sources };
 export const shell = { openExternal: async () => {} };
 const image = { isEmpty: () => false, resize() { return image; } };
 export const nativeImage = { createFromPath: () => image };
@@ -101,4 +122,4 @@ export class Notification {
   show() { fake.notifications.push(this.options); }
 }
 // The microphone is already allowed, as macOS answers once the user has.
-export const systemPreferences = { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true };
+export const systemPreferences = { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true, isTrustedAccessibilityClient: () => true };

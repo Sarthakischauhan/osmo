@@ -13,6 +13,7 @@ import httpx
 import pytest
 from core_ai import ModelRegistry
 from core_ai.oauth import OAuthToken
+from core_ai.oauth.store import load_token, save_token, token_path
 from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, DEVICE_CODE_URL, TOKEN_URL
 from core_ai.types import Message
 from pydantic import SecretStr
@@ -90,8 +91,9 @@ def test_grok_device_sign_in_stores_the_token_beside_the_api_key(tmp_path: Path)
         assert "xat-1" not in client.get("/providers").text
         # The API key is untouched: voice still uses it.
         assert store.get(DEFAULT_OWNER, "grok").secret.get_secret_value() == "xai-key"  # type: ignore[union-attr]
-        saved = store.get(DEFAULT_OWNER, "grok-subscription")
-        assert saved is not None and json.loads(saved.secret.get_secret_value())["refresh_token"] == "xrt-1"
+        # The token goes to the file Symphony reads, not to Osmo's own store.
+        assert store.get(DEFAULT_OWNER, "grok-subscription") is None
+        assert json.loads(token_path("grok").read_text())["refresh_token"] == "xrt-1"
 
         assert client.delete("/providers/grok/subscription").status_code == 204
         assert providers(client)["grok"]["subscription"]["connected"] is False
@@ -252,15 +254,40 @@ async def test_agent_automatically_selects_subscription_and_respects_override() 
     assert await runs.select_model() == DEFAULT_MODELS["gemini"]
 
 
-async def test_expired_subscription_uses_key_or_reports_disconnected() -> None:
+async def test_an_expired_subscription_never_falls_back_to_the_api_key() -> None:
     credentials = CredentialStore(FileSecretStore(None))
     subscriptions = SubscriptionRefresher(SubscriptionStore(credentials))
     access = ModelAccess(ModelRegistry(), credentials, subscriptions=subscriptions)
     subscriptions.store.save("grok", OAuthToken(access_token="expired", expires_at=time.time() - 10))
-    assert not await access.prepare("grok")
+    assert not await access.prepare("grok") and "grok" in access.signed_out
+    # A key is there, but the user signed in to run on their subscription: they are asked to sign in again.
     credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("key")))
+    assert not await access.prepare("grok")
+    # Voice takes the key, as always.
+    assert await access.prepare("grok", voice=True)
+    # Signing in again, or signing out, ends it.
+    subscriptions.store.save("grok", OAuthToken(access_token="fresh", expires_at=time.time() + 3600))
+    assert await access.prepare("grok") and "grok" not in access.signed_out
+    subscriptions.store.remove("grok")
     assert await access.prepare("grok")
     assert access.registry._providers["grok"].api_key == "key"  # type: ignore[attr-defined]
+
+
+def test_tokens_are_shared_with_symphony_and_an_old_one_moves_to_the_shared_file() -> None:
+    credentials = CredentialStore(FileSecretStore(None))
+    store = SubscriptionStore(credentials)
+    # Signed in through Symphony: Osmo sees it.
+    save_token("openai", OAuthToken(access_token="from-symphony", account_id="account"))
+    assert store.token("openai").access_token == "from-symphony"  # type: ignore[union-attr]
+    assert store.info("openai").connected is True  # type: ignore[union-attr]
+    # Osmo's old copy moves to the file on first read, and leaves Osmo's store.
+    credentials.save_token("grok-subscription", OAuthToken(access_token="old-osmo"))
+    assert store.token("grok").access_token == "old-osmo"  # type: ignore[union-attr]
+    assert load_token("grok").access_token == "old-osmo"  # type: ignore[union-attr]
+    assert credentials.token("grok-subscription") is None
+    # Signing out removes the shared token.
+    store.remove("grok")
+    assert load_token("grok") is None and store.info("grok").connected is False  # type: ignore[union-attr]
 
 
 def test_file_store_serializes_concurrent_provider_writes(tmp_path: Path) -> None:
@@ -335,3 +362,35 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
     listed.append({"id": "grok-4.20-0309-reasoning", "aliases": []})
     credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("text-key")))
     assert await runs.select_model() == "grok:grok-4.20-0309-reasoning"
+
+
+async def test_a_key_out_of_credits_hands_agents_to_the_next_provider_until_it_changes() -> None:
+    from typing import Any, cast
+
+    from core_ai.providers.defaults import DEFAULT_MODELS
+
+    from symphony_server.agent.runs import AgentRuns
+    from symphony_server.browser.sessions import BrowserSessions
+    from symphony_server.providers import billing_error
+    from symphony_server.storage import SQLiteStorage
+    from symphony_server.widgets import WidgetBoard
+
+    assert billing_error("Your team abc has either used all available credits or reached its monthly spending limit.")
+    assert billing_error("Error code: 429 - {'error': {'code': 'insufficient_quota'}}")
+    assert not billing_error("rate limited, try again in 2s")
+
+    credentials = CredentialStore(FileSecretStore(None))
+    access = ModelAccess(ModelRegistry(), credentials, subscriptions=SubscriptionRefresher(SubscriptionStore(credentials)))
+    credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("spent-key")))
+    credentials.save(ProviderAuth(provider="gemini", kind="api_key", secret=SecretStr("gemini-key")))
+    runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), access, DEFAULT_MODELS["grok"], BrowserSessions(None, WidgetBoard()), auto_model=True)
+    assert await runs.select_model() == DEFAULT_MODELS["grok"]
+    access.mark_out_of_credits("grok")
+    assert await runs.select_model() == DEFAULT_MODELS["gemini"]
+    # A new key is tried again.
+    credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("topped-up-key")))
+    assert await runs.select_model() == DEFAULT_MODELS["grok"]
+    # A model the user chose is kept: they see why it fails.
+    access.mark_out_of_credits("grok")
+    runs.chosen_model = DEFAULT_MODELS["grok"]
+    assert await runs.select_model() == DEFAULT_MODELS["grok"]

@@ -1,4 +1,4 @@
-import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { useSidebar } from "@/components/ui/sidebar";
 import { Clock } from "./Clock";
 
 type TopbarProps = {
@@ -15,8 +15,8 @@ export function Topbar({ title, startedAt, connected, onEnd }: TopbarProps) {
   return (
     <header className="topbar">
       <div className="brand">
-        {sidebar.state === "collapsed" && <SidebarTrigger aria-label="Expand sidebar" className="osmo-icon-btn" />}
-        <img className="brand-mark" src="/favicon.svg" alt="" width={18} height={18} />
+        {/* The sidebar has the toggle (also on its collapsed rail) and, while open, the logo: the bar repeats neither. */}
+        {sidebar.state === "collapsed" && <img className="brand-mark" src="/favicon.svg" alt="" width={18} height={18} />}
         <strong>{title}</strong>
       </div>
       <div className="topbar-right">

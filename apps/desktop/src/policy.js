@@ -36,9 +36,13 @@ export function allowMediaKeys(webContents, workspace, permission, requestingOri
 export function validateAction(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid desktop action');
   const action = value.action;
+  // `label` is the agent's own name for what it acts on ("the Send button"): the overlay shows it, input never sees it.
+  // `observe` reads the front app's controls (screen.py); `open` launches an app by name. `expect` names the app the
+  // server last saw in front: input aimed at it is refused once another app is in front (input.py).
   const allowed = {
-    screenshot: ['action'], click: ['action', 'x', 'y', 'button'],
-    type: ['action', 'text'], key: ['action', 'keys'], scroll: ['action', 'amount'],
+    screenshot: ['action'], observe: ['action'], open: ['action', 'app', 'label'],
+    click: ['action', 'x', 'y', 'button', 'label', 'expect'],
+    type: ['action', 'text', 'label', 'expect'], key: ['action', 'keys', 'label', 'expect'], scroll: ['action', 'amount', 'label', 'expect'],
   }[action];
   if (!allowed || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('Unsupported desktop action');
   if (action === 'click' && (![value.x, value.y].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)
@@ -49,5 +53,26 @@ export function validateAction(value) {
   const keys = new Set(['ctrl', 'alt', 'shift', 'command', 'enter', 'tab', 'escape', 'backspace', 'delete', 'space', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown', ...'abcdefghijklmnopqrstuvwxyz0123456789']);
   if (action === 'key' && (!Array.isArray(value.keys) || value.keys.length < 1 || value.keys.length > 4 || value.keys.some(k => !keys.has(k)))) throw new Error('Invalid key combination');
   if (action === 'scroll' && (!Number.isInteger(value.amount) || Math.abs(value.amount) > 10 || value.amount === 0)) throw new Error('Scroll must be a nonzero integer in -10..10');
+  // An app name as Launch Services takes it: letters, digits, spaces and a few marks, never a path.
+  if (action === 'open' && (typeof value.app !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N} .&'+()-]{0,79}$/u.test(value.app))) throw new Error('Invalid app name');
+  if (value.expect !== undefined && (!value.expect || typeof value.expect !== 'object' || Array.isArray(value.expect)
+    || Object.keys(value.expect).some(key => key !== 'pid') || !Number.isInteger(value.expect.pid) || value.expect.pid <= 0)) throw new Error('Invalid expected app');
+  // The label is only shown, never acted on: one the overlay can't show is dropped, and never fails the action.
+  if (value.label !== undefined) {
+    const { label, ...rest } = value;
+    return typeof label === 'string' && cleanLabel(label) ? { ...rest, label: cleanLabel(label) } : rest;
+  }
   return value;
+}
+
+/** A label as the overlay shows it: control characters as spaces, whitespace collapsed, at most 200 characters
+ * (code points, as the server counts them). Empty when nothing is left. */
+export function cleanLabel(label) {
+  return [...label.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 200).join('').trim();
+}
+
+/** What input.py gets of a validated action: everything but the label, which is only for the overlay. */
+export function inputCommand(action) {
+  const { label: _label, ...command } = action;
+  return command;
 }

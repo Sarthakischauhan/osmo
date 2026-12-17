@@ -1,0 +1,24 @@
+{
+  "name": "@osmo/action-overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Draws what the agent does on the user's screen: its cursor, clicks, typing, key presses and scrolls, in 3D.",
+  "author": "Sarthak Chauhan",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.4"
+  }
+}

@@ -57,7 +57,7 @@ created on first use, and disconnecting a provider deletes its folder.
 
 Grok, ChatGPT, and Claude offer core_ai subscription sign-in for background-agent text runs. Voice still requires an API key. Subscription model availability depends on the provider and account.
 
-When `OSMO_AGENT_MODEL` is unset, Osmo selects a connected subscription (Grok, then ChatGPT, then Claude), falling back to a connected text-provider API key and core_ai's default model for that provider. Set `OSMO_AGENT_MODEL` to choose explicitly. Connecting a provider unlocks only its supported capabilities: xAI is the default voice and agent path; other providers may support text, voice, or vision only. Providers go by core_ai's ids (`grok`, `openai`, `anthropic`, `gemini`, `vercel`, `openrouter`, plus `sarvam` for voice), and their endpoints are core_ai's; a key saved under Osmo's old `xai` id moves to `grok` on start.
+When `OSMO_AGENT_MODEL` is unset, Osmo selects a connected subscription (Grok, then ChatGPT, then Claude), falling back to a connected text-provider API key and core_ai's default model for that provider. An API key its provider refused for billing (out of credits, spending limit) is skipped until it changes. A subscription whose sign-in expired is never replaced by that provider's API key: Osmo asks you to sign in again. Subscription sign-ins live in core_ai's token files, `~/.symphony/oauth/<provider>.json` (or under `$SYMPHONY_HOME`), shared with Symphony: signing in or out in either app does it in both. Set `OSMO_AGENT_MODEL` to choose explicitly. Connecting a provider unlocks only its supported capabilities: xAI is the default voice and agent path; other providers may support text, voice, or vision only. Providers go by core_ai's ids (`grok`, `openai`, `anthropic`, `gemini`, `vercel`, `openrouter`, plus `sarvam` for voice), and their endpoints are core_ai's; a key saved under Osmo's old `xai` id moves to `grok` on start.
 
 OpenRouter uses its documented PKCE key exchange. Vercel uses Sign in with Vercel (OAuth authorization code + PKCE) once an app is registered: set `OSMO_VERCEL_OAUTH_CLIENT_ID` and `OSMO_VERCEL_OAUTH_CLIENT_SECRET`, with callback `{origin}/providers/vercel/oauth/callback` and scopes `openid offline_access`.
 
@@ -68,7 +68,6 @@ OpenRouter uses its documented PKCE key exchange. Vercel uses Sign in with Verce
 | `OSMO_TOOLS` | Comma-separated categories: `search`, `osmo`, `vault`, `calendar`, `music`, `browser`, `desktop`. All except `browser` and `desktop` are enabled by default (the desktop app adds `desktop` when it starts its own server). |
 | `EXA_API_KEY` | Lifts Exa's shared rate limit for web search. |
 | `OSMO_AGENT_MODEL` | Explicit background-agent model; when unset, uses the connected-provider selection above. |
-| `OSMO_AGENT_MAX_TURNS` | Maximum turns per run; default `60`. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional tracing of each spoken turn to Langfuse. |
 | `LANGFUSE_BASE_URL` | Langfuse URL for a non-EU host. |
 
@@ -78,7 +77,18 @@ See [desktop setup](../apps/desktop/README.md) for desktop tools and vision-mode
 
 The voice model handles quick answers, notes, the calendar, music and voice changes. It delegates work with `run_agent`, which returns a run ID immediately; `agent_status` and `cancel_agent` follow or cancel it. Talking over Osmo stops its speech, not the background run. See [architecture](architecture.md) for audio interruption handling.
 
-The voice model answers quick questions with `web_search`, reads and writes notes and the calendar, plays music and changes its voice; it hands longer work, anything to show on screen and anything on the computer to the background agent with `run_agent` and keeps talking while the agent works. The agent shares `web_search`, the notes and the calendar tools, and adds the widget tools (`render_widget`, `update_widget`), `computer` (with `desktop` in `OSMO_TOOLS` and computer support on in the desktop app) and, with `browser` in `OSMO_TOOLS`, the browser tools. `computer` reads screenshots with `OSMO_DESKTOP_VISION_MODEL` when it is set and otherwise with the run's own model, so an image-capable agent model (Grok, GPT, Claude) needs no extra setting. Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PATH); `OSMO_BROWSER_PATH` overrides detection.
+The voice model answers quick questions with `web_search`, reads and writes notes and the calendar, plays music and changes its voice; it hands longer work, anything to show on screen and anything on the computer to the background agent with `run_agent` and keeps talking while the agent works. The agent shares `web_search`, the notes and the calendar tools, and adds the widget tools (`render_widget`, `update_widget`), `computer` (with `desktop` in `OSMO_TOOLS` and computer support on in the desktop app) and, with `browser` in `OSMO_TOOLS`, the browser tools. `computer` reads screenshots with `OSMO_DESKTOP_VISION_MODEL` when it is set and otherwise with the run's own model, so an image-capable agent model (Grok, GPT, Claude) needs no extra setting.
+
+Computer use is layered: voice takes the request, the background agent plans it, and the agent hands each on-screen goal to `computer` `do`, which the `computer_use` package in the server drives to the end. Each step it reads the front app's controls through macOS Accessibility (about 0.1 s, no screenshot), asks its drivers for the next step in order, acts only on the app that was in front (the desktop app refuses input once another app is in front, so a window switch never gets an old click), and waits for the screen to settle before it looks again. A step that would send, post, buy or delete stops the run and comes back as `needs_confirmation`. Drivers are pluggable (`computer_use.drivers.register`):
+
+| Variable | Purpose |
+| --- | --- |
+| `OSMO_COMPUTER_DRIVERS` | Drivers tried in order for each step; default `jev,model`. A driver that is unsure hands the step to the next. |
+| `TYPESAFE_API_KEY` | Turns on the `jev` driver: TypeSafe's Jev decision model picks each step from the controls on screen in about 0.25 s, and only types the text the agent handed over. Without a key `jev` is off. |
+| `OSMO_JEV_MODEL` | The Jev model; default `jev-1.16.0`. |
+| `OSMO_COMPUTER_MODEL` | The model the `model` driver asks (`provider:model`, for example `gemini:gemini-3.8-flash`); else `OSMO_DESKTOP_VISION_MODEL`, else the run's model. It also gets a screenshot when an app shows fewer than 8 readable controls. |
+
+Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PATH); `OSMO_BROWSER_PATH` overrides detection.
 
 | Setting | Behavior |
 | --- | --- |

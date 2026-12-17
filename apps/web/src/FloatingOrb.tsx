@@ -1,13 +1,10 @@
-import { GlassOrb, type LiveCaption, LiveCaptionView, type OrbMode } from "@osmo/osmo-composer";
-import "@osmo/osmo-composer/live-caption.css";
+import { GlassOrb, type OrbMode } from "@osmo/osmo-composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BoxPlacement } from "./desktopBridge";
+import { ApprovalPrompt } from "@/components/ApprovalPrompt";
 import type { Runs } from "@/lib/runs";
-import type { DecideApproval } from "./CompactAgentActivity";
-import { type AgentActivity, hasPreview } from "./compact";
-import type { Turn } from "./feed";
-import { OrbPreview } from "./OrbPreview";
-import { HoverPanel, type Scheduler } from "./hoverPanel";
+import type { BoxPlacement } from "./desktopBridge";
+import type { AgentActivity, DecideApproval } from "./compact";
+import type { Scheduler } from "./scheduler";
 import { OrbDrag } from "./orbDrag";
 import { SingleClick } from "./singleClick";
 
@@ -19,20 +16,19 @@ export interface FloatingOrbProps {
   /** Mic level 0..1, so the floating orb reacts while the user talks. */
   inputLevel?: () => number;
   runs: Runs;
-  /** The conversation so far; the box shows its latest spoken lines. */
-  turns: readonly Turn[];
   activity: AgentActivity;
-  /** The live caption while a turn is under way (and briefly after); undefined hides it. The hover box takes its place. */
-  caption?: LiveCaption;
+  /** What Osmo is saying (the end of its latest answer) while its turn is under way and briefly after; undefined or
+   * empty hides the bar. */
+  answer?: string;
   theme: "light" | "dark";
   onDecide: DecideApproval;
   /** Tap on the orb, once it is clear it was not the first half of a double-click: start talking, or interrupt while Osmo speaks. */
   onTalk: () => void;
   /** Double-click on the orb: back to the full window. */
   onExpand: () => void;
-  /** The window's room for the box: `placed` is the box height it was last given (0 until it has answered). */
+  /** The window's room for the bar: `placed` is the bar height it was last given (0 until it has answered). */
   placement: BoxPlacement & { placed: number };
-  /** The box's content is now `height` tall (0 when there is no box); the window is resized to fit and `placement` updated. */
+  /** The bar is now `height` tall (0 when there is none); the window is resized to fit and `placement` updated. */
   onBoxHeight: (height: number) => void;
   /** A drag of the orb moved the pointer (`dx`, `dy`) screen px: move the window with it. */
   onMove?: (dx: number, dy: number) => void;
@@ -40,16 +36,12 @@ export interface FloatingOrbProps {
 
 /**
  * The floating window's whole content: the orb, and beside it (below, or above when the window had no room below) one
- * box. While a turn is under way it is the live caption: the question as it was heard, read in word by word, then each
- * step Osmo takes as it starts and finishes. While the pointer rests on the orb or an approval waits it is the preview:
- * the latest spoken lines, then the agent log with its approvals. It only shows what the session owner passes in;
- * it never opens a connection or a microphone.
+ * bar with what Osmo is saying, and nothing else: no transcript, steps, reasoning or agent log. The full window has
+ * those. The one exception is a run waiting for approval: its Approve / Deny takes the bar, so it never waits unseen.
+ * It only shows what the session owner passes in; it never opens a connection or a microphone.
  */
-export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activity, caption, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
-  const [open, setOpen] = useState(false);
+export function FloatingOrb({ mode, outputLevel, inputLevel, runs, activity, answer, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
   const box = useRef<HTMLDivElement>(null);
-  const hover = useRef<HoverPanel<number>>();
-  hover.current ??= new HoverPanel<number>(windowTimers, setOpen);
   const talk = useRef(onTalk);
   talk.current = onTalk;
   const tap = useRef<SingleClick<number>>();
@@ -59,44 +51,23 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activi
   const drag = useRef<OrbDrag>();
   drag.current ??= new OrbDrag((dx, dy) => move.current?.(dx, dy));
   const [dragging, setDragging] = useState(false);
-  const waiting = activity.needingApproval > 0;
-  useEffect(() => hover.current?.approvalWaiting(waiting), [waiting]);
-  useEffect(() => () => hover.current?.dispose(), []);
   useEffect(() => () => tap.current?.cancel(), []);
-  // The window is hidden while the full window shows: forget the pointer, so the box starts closed when it comes back.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") hover.current?.reset();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
-  // The box reports its own height, so the window is exactly as tall as it needs.
-  const showCaption = !open && caption !== undefined;
-  const hasBox = (open && hasPreview(turns, activity)) || showCaption;
+  const asking = activity.cards.find((card) => card.approval !== undefined);
+  const said = answer?.trim() ?? "";
+  const hasBox = asking !== undefined || said !== "";
+  // The bar reports its own height, so the window is exactly as tall as it needs.
   useLayoutEffect(() => {
     const element = box.current;
     if (!hasBox || !element) {
       onBoxHeight(0);
       return;
     }
-    const report = () => {
-      onBoxHeight(Math.min(400, element.offsetHeight));
-    };
+    const report = () => onBoxHeight(Math.min(400, element.offsetHeight));
     report();
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hasBox, onBoxHeight, turns, activity, caption]);
-  useEffect(() => {
-    const element = box.current;
-    if (!hasBox || !element) return;
-    element.scrollTop = element.scrollHeight;
-  }, [hasBox, turns.length]);
-  const track = (region: "orb" | "panel") => ({
-    onPointerEnter: () => hover.current?.enter(region),
-    onPointerLeave: () => hover.current?.leave(region),
-  });
+  }, [hasBox, onBoxHeight, said, asking?.runId]);
 
   return (
     <div className="osmo-floating" data-theme={theme} data-side={placement.side} style={{ ["--orb-left" as string]: `${placement.orbLeft}px` }}>
@@ -129,23 +100,15 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, turns, activi
           tap.current?.cancel();
           onExpand();
         }}
-        {...track("orb")}
       >
         <GlassOrb mode={mode} outputLevel={outputLevel} inputLevel={inputLevel} />
       </button>
-      {(open || showCaption) && (
-        <div
-          ref={box}
-          className="osmo-floating-box osmo-scroll"
-          data-variant={open ? "preview" : "caption"}
-          data-placed={placement.placed > 0 || undefined}
-          {...track("panel")}
-          onPointerDown={() => hover.current?.pin()}
-        >
-          {open || caption === undefined ? (
-            <OrbPreview turns={turns} runs={runs} activity={activity} onDecide={onDecide} />
+      {hasBox && (
+        <div ref={box} className="osmo-floating-box osmo-scroll" data-variant="answer" data-placed={placement.placed > 0 || undefined}>
+          {asking?.approval !== undefined ? (
+            <ApprovalPrompt turn={asking.approval} step={runs[asking.runId]?.steps} onDecide={(approved) => void onDecide(asking.approval!.approvalId, asking.runId, approved)} />
           ) : (
-            <LiveCaptionView caption={caption} mode={mode} />
+            <p className="osmo-answer-bar" aria-live="polite">{said}</p>
           )}
         </div>
       )}

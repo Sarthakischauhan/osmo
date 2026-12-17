@@ -44,11 +44,7 @@ import { NotesView } from "@/components/NotesView";
 import type { SidebarPlace } from "@/components/ThreadSidebar";
 import { CalendarDays, ListTodo, NotebookPen } from "lucide-react";
 import { CalendarView } from "@/components/CalendarView";
-import { MusicMini } from "@/components/MusicMini";
 import { musicPlayer } from "@/music/player";
-import { agentActivity } from "./compact";
-import { liveThought, orbBubbleVisible } from "./orbActivity";
-import { CompactAgentActivity } from "./CompactAgentActivity";
 import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoice, reduceFeed } from "./feed";
 
 const NO_PROVIDERS: ProviderInfo[] = [];
@@ -262,13 +258,6 @@ function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => v
   // This thread's runs are cards under the answers that started them; the list is for the others'.
   const shownRuns = visibleRuns(runs, now).filter((run) => run.threadId !== undefined && run.threadId !== threadId);
   const runsList = <RunsList runs={shownRuns} now={now} onReview={(run) => void review(run)} />;
-  const orbActivity = agentActivity(runs, feed.turns, threadId, now);
-  // Reasoning remains in the transcript after a turn ends. The bubble above the orb is the
-  // live "working" indicator, same for every provider: only while this turn is thinking or a
-  // tool/agent run is still going. Idle, listening and speaking stay the orb alone.
-  const currentThought = liveThought(feed.turns);
-  const showThought = currentThought !== undefined && (session.state === "thinking" || session.state === "working");
-  const showOrbBubble = orbBubbleVisible(session.state, orbActivity, showThought);
   // The welcome screen holds the orb at the centre over the voice field; the first turn docks it.
   const workbenchOpen = view === "tasks";
   const home = view === "chat" && feed.turns.length === 0;
@@ -307,7 +296,6 @@ function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => v
         onOpenSettings={() => setAgentModelOpen(true)}
         onOpenUsage={() => setUsageOpen(true)}
         places={places}
-        player={(collapsed) => <MusicMini player={musicPlayer} collapsed={collapsed} />}
       />
       <SidebarInset className="app" data-home={home}>
         {home && <VoiceField mode={mode} inputLevel={session.inputLevel} outputLevel={session.outputLevel} />}
@@ -340,12 +328,6 @@ function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => v
             <OrbComposer
               session={session}
               awaitingChoice={pending !== undefined}
-              activity={showOrbBubble ? (
-                <section aria-label="Orb activity">
-                  {showThought && <div className="osmo-compact-thinking"><strong>Thinking</strong><p>{currentThought.reasoning}</p></div>}
-                  <CompactAgentActivity activity={orbActivity} runs={runs} onDecide={decide} />
-                </section>
-              ) : undefined}
               pickerError={catalogError}
               picker={
                 pick && registry.length > 0

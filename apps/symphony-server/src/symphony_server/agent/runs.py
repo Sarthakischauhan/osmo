@@ -57,7 +57,7 @@ from symphony_server.protocol import (
     UsageEvent,
     widget_event_adapter,
 )
-from symphony_server.providers import PROVIDERS, TEXT_PROVIDERS, ModelAccess
+from symphony_server.providers import PROVIDERS, TEXT_PROVIDERS, ModelAccess, billing_error
 from symphony_server.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, AgentRunStatus, Storage
 from symphony_server.subscriptions import SUBSCRIPTIONS
 from symphony_server.turn_events import RunFailedPayload, ToolStartedPayload, activity_label
@@ -126,6 +126,8 @@ class AgentRuns:
         self.asking: dict[str, ApprovalRequest] = {}
         # What each live run is doing now, by run id (what `agent_status` reports). Not persisted.
         self.phases: dict[str, str] = {}
+        # The provider of each live run that runs on an API key rather than a subscription, by run id. Not persisted.
+        self.on_key: dict[str, str] = {}
         # Told about every run that finishes (the calendar settles the automation that started it).
         self.finished: list[Callable[[AgentRunRecord], object]] = []
 
@@ -188,6 +190,9 @@ class AgentRuns:
                 for candidate in TEXT_PROVIDERS:
                     if candidate not in DEFAULT_MODELS or not (self.access.credentials.secret(candidate) and await self.access.prepare(candidate)):
                         continue
+                    # A key refused for billing would only fail the run again: the next provider runs it instead.
+                    if candidate not in self.access.tokens and not self.access.has_credit(candidate):
+                        continue
                     picked = await self.key_model(candidate, DEFAULT_MODELS[candidate])
                     if picked is not None:
                         model_id = picked
@@ -211,6 +216,8 @@ class AgentRuns:
         provider = model_id.split(":", 1)[0]
         if provider not in TEXT_PROVIDERS or not await self.access.prepare(provider):
             label = PROVIDERS[provider].label if provider in PROVIDERS else model_id
+            if provider in self.access.signed_out:
+                return f"the {label} sign-in for the agent model ({model_id}) has expired; sign in again in the agent model settings"
             return f"the agent model ({model_id}) needs {label} connected"
         session_id = f"agent-{secrets.token_hex(8)}"
         request = RunRequest(message=task[:TASK_MAX], session_id=session_id, model_id=model_id)
@@ -221,6 +228,9 @@ class AgentRuns:
         now = time.time()
         record = AgentRunRecord(runId=state.run_id, threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
         self.runs[record.runId] = record
+        # A run on an API key (not a subscription): if it fails for billing, that key is skipped from then on.
+        if provider not in self.access.tokens:
+            self.on_key[record.runId] = provider
         self.sessions[record.runId] = session_id
         self.storage.save_run(record)
         # Now, while the answer that called run_agent is the latest: the browser puts the run's card under it.
@@ -325,6 +335,9 @@ class AgentRuns:
             await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] done: {result[:RESULT_TOLD_MAX]}"))
         elif kind in ("run_failed", "run_limit_exceeded"):
             message = RunFailedPayload.model_validate(event.payload).message
+            if (provider := self.on_key.get(run_id)) is not None and billing_error(message):
+                self.access.mark_out_of_credits(provider)
+                log.warning("the %s API key is out of credits; agents use another provider until it changes", provider)
             await self.update(record, "failed", result=message)
             await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] failed: {message}"))
         elif kind == "run_cancelled":
@@ -342,6 +355,7 @@ class AgentRuns:
             self.asking.pop(record.runId, None)
         self.storage.save_run(changed)
         if status in ("completed", "failed", "cancelled"):
+            self.on_key.pop(record.runId, None)
             for listener in self.finished:
                 try:
                     listener(changed)

@@ -37,6 +37,12 @@ XAI_TTS_VOICES = (VoiceInfo("eve", "Eve"), VoiceInfo("ara", "Ara"), VoiceInfo("s
 
 
 @pytest.fixture(autouse=True)
+def symphony_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Subscription tokens go to core_ai's token files (`$SYMPHONY_HOME/oauth`): a fresh folder per test, never the user's."""
+    monkeypatch.setenv("SYMPHONY_HOME", str(tmp_path_factory.mktemp("symphony-home")))
+
+
+@pytest.fixture(autouse=True)
 def grok_voices(monkeypatch: pytest.MonkeyPatch) -> None:
     """The catalog as generated with XAI_API_KEY: grok models carry the recorded voices."""
 

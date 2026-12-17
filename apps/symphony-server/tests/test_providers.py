@@ -329,4 +329,8 @@ def test_credentials_under_the_old_xai_id_move_to_grok(tmp_path: Path, fake: Fak
     store.put(DEFAULT_OWNER, ProviderAuth(provider="xai-subscription", kind="oauth", secret=SecretStr('{"access_token": "t"}')))
     with make_client(settings(tmp_path), fake, secret_store=store) as client:
         assert connected(client.get("/providers"))["grok"] is True
-    assert store.list_providers(DEFAULT_OWNER) == ["grok", "grok-subscription"]
+    # The key moves to its new id; the subscription moves on to the token file shared with Symphony.
+    assert store.list_providers(DEFAULT_OWNER) == ["grok"]
+    from core_ai.oauth.store import load_token
+
+    assert load_token("grok").access_token == "t"  # type: ignore[union-attr]

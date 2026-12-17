@@ -3,8 +3,10 @@
 // Launches the app the way a user would (no OSMO_DESKTOP_URL, so it starts its bundled Python server) and passes once
 // 1. the bundled server answers /api/health and proves this launch's token (the Python runtime, the server and the
 //    vendored core_server all made it into the package), and serves the web app;
-// 2. the workspace, orb and audio windows have loaded that web app with their preload bridges: React has rendered the
-//    workspace and the orb, and the hidden audio window (which shows nothing) has window.osmoAudio to run on.
+// 2. the workspace, orb, audio and overlay windows have loaded that web app with their preload bridges: React has
+//    rendered the workspace and the orb, the hidden audio window (which shows nothing) has window.osmoAudio to run on,
+//    and the overlay window has booted its renderer, with WebGL or, on a runner without a GPU, without it (logged, not
+//    a failure: it then draws nothing, and computer support works the same).
 // The windows are read over Chrome DevTools Protocol on a local port. Used by .github/workflows/desktop.yml.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -15,7 +17,7 @@ const DEBUG_PORT = 9333;
 const TIMEOUT_MS = Number(process.env.OSMO_SMOKE_TIMEOUT_MS ?? 180_000);
 
 /** The windows runApp opens, by the URL each loads. */
-export const WINDOWS = { workspace: `${ORIGIN}/`, orb: `${ORIGIN}/#orb`, audio: `${ORIGIN}/#audio` };
+export const WINDOWS = { workspace: `${ORIGIN}/`, orb: `${ORIGIN}/#orb`, audio: `${ORIGIN}/#audio`, overlay: `${ORIGIN}/#overlay` };
 
 const loaded = "document.readyState === 'complete'";
 const rendered = "(document.getElementById('root')?.childElementCount ?? 0) > 0";
@@ -24,7 +26,12 @@ export const READY = {
   workspace: `${loaded} && window.osmoDesktop !== undefined && ${rendered}`,
   orb: `${loaded} && window.osmoDesktop !== undefined && document.documentElement.classList.contains('osmo-orb-window') && ${rendered}`,
   audio: `${loaded} && window.osmoAudio !== undefined`,
+  // OverlayApp sets data-overlay once its renderer is created: 'webgl', or 'unsupported' with no WebGL.
+  overlay: `${loaded} && window.osmoOverlay !== undefined && document.documentElement.classList.contains('osmo-overlay-window') && ['webgl', 'unsupported'].includes(document.documentElement.dataset.overlay)`,
 };
+
+/** What to log of a window once it is up: an expression evaluated in its page. */
+export const REPORT = { overlay: 'document.documentElement.dataset.overlay' };
 
 /** The DevTools page target of each window, or the names of the windows that have none yet. */
 export function findWindows(targets) {
@@ -96,7 +103,7 @@ async function smoke(executable) {
     if (!page.ok || !(await page.text()).includes('<div id="root">')) throw new Error(`The server did not serve the web app (HTTP ${page.status})`);
     console.log('✓ bundled server serves the web app');
 
-    const windows = await until('the workspace, orb and audio windows', deadline, async () => {
+    const windows = await until('the workspace, orb, audio and overlay windows', deadline, async () => {
       alive();
       const targets = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
       const { found, missing } = findWindows(targets);
@@ -108,7 +115,8 @@ async function smoke(executable) {
         alive();
         return await evaluate(target.webSocketDebuggerUrl, READY[name]);
       });
-      console.log(`✓ ${name} window is up: ${READY[name]}`);
+      const detail = REPORT[name] ? ` (${await evaluate(target.webSocketDebuggerUrl, REPORT[name])})` : '';
+      console.log(`✓ ${name} window is up${detail}: ${READY[name]}`);
     }
     alive();
     console.log('Packaged app smoke test passed');

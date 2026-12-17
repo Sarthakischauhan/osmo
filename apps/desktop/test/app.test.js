@@ -1,7 +1,7 @@
 import { test, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { fake } from './support/electron-stub.js';
+import { desktopCapturer, fake } from './support/electron-stub.js';
 import { CHANNELS } from '../src/session-contract.js';
 import { SWITCH_ACCELERATOR } from '../src/window-mode.js';
 
@@ -32,6 +32,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const audioWindow = () => fake.windows.find(win => win.url === `${ORIGIN}/#audio`);
 const workspace = () => fake.windows.find(win => win.url === ORIGIN);
 const orb = () => fake.windows.find(win => win.url === `${ORIGIN}/#orb`);
+const overlayWindow = () => fake.windows.find(win => win.url === `${ORIGIN}/#overlay`);
 const asked = (win, channel) => win.webContents.sent.filter(([name]) => name === channel).map(([, payload]) => payload);
 
 /** What Electron hands a handler: the window's contents and its main frame. */
@@ -246,4 +247,141 @@ test('main presents the token on every voice socket it opened and every tray req
     assert.ok(url.startsWith(ORIGIN));
     assert.equal(init?.headers?.['X-Osmo-Desktop-Token'], TOKEN);
   }
+});
+
+test('the overlay covers the primary display, click-through, unfocusable and above everything, and starts hidden', () => {
+  const win = overlayWindow();
+  assert.deepEqual(win.bounds, { x: 0, y: 0, width: 1600, height: 900 });
+  assert.equal(win.visible, false);
+  for (const [key, value] of Object.entries({ frame: false, transparent: true, focusable: false, skipTaskbar: true, show: false, enableLargerThanScreen: true })) {
+    assert.equal(win.options[key], value, key);
+  }
+  assert.equal(win.ignoresMouse, true);
+  assert.deepEqual(win.alwaysOnTop, { flag: true, level: 'screen-saver' });
+  assert.equal(win.allWorkspaces.visibleOnFullScreen, true);
+  // No content protection: screen shares and recordings show the overlay; the agent's screenshots dim it instead.
+  assert.notEqual(win.contentProtection, true);
+  assert.match(win.options.webPreferences.preload, /overlay-preload\.cjs$/);
+  assert.equal(win.options.webPreferences.sandbox, true);
+  assert.equal(win.options.webPreferences.backgroundThrottling, false);
+});
+
+test('the overlay may use none of the session, window, audio or computer-support channels', async () => {
+  for (const channel of [CHANNELS.snapshot, CHANNELS.start, CHANNELS.send, CHANNELS.showFull, CHANNELS.move, CHANNELS.openThread, CHANNELS.audioReady, 'desktop:status', 'desktop:enable']) {
+    await assert.rejects(async () => call(overlayWindow(), channel, true), /Untrusted/, channel);
+  }
+});
+
+test('the overlay follows the primary display when it changes', () => {
+  const win = overlayWindow();
+  win.bounds = { x: 0, y: 0, width: 10, height: 10 };
+  for (const listener of fake.screenListeners.get('display-metrics-changed')) listener();
+  assert.deepEqual(win.bounds, { x: 0, y: 0, width: 1600, height: 900 });
+});
+
+/** A connected session, so the server can ask for desktop actions on `socket`. */
+async function connect() {
+  await call(audioWindow(), CHANNELS.audioReady);
+  const started = call(orb(), CHANNELS.start, {});
+  await settle();
+  const socket = FakeSocket.all.at(-1);
+  socket.open();
+  await settle();
+  await call(audioWindow(), CHANNELS.audioStarted, {});
+  await started;
+  return socket;
+}
+async function request(socket, requestId, action) {
+  socket.message(JSON.stringify({ type: 'desktop.request', requestId, action }));
+  for (let i = 0; i < 100; i++) {
+    const result = socket.json().find(event => event.type === 'desktop.result' && event.requestId === requestId);
+    if (result) return result;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(`No result for ${requestId}`);
+}
+const overlaySent = channel => asked(overlayWindow(), channel);
+
+test('with computer support on, the overlay shows without taking focus; stopping hides and clears it', async () => {
+  fake.dialogResponse = 1;
+  await call(workspace(), 'desktop:enable', true);
+  const win = overlayWindow();
+  assert.equal(win.visible, true);
+  assert.equal(win.shows.focused, 0);
+  const clears = overlaySent(CHANNELS.overlayClear).length;
+  fake.shortcuts.get('CommandOrControl+Shift+Escape')();
+  assert.equal(win.visible, false);
+  assert.equal(overlaySent(CHANNELS.overlayClear).length, clears + 1);
+  await call(workspace(), 'desktop:enable', true);
+  assert.equal(win.visible, true);
+  assert.equal(win.shows.focused, 0);
+});
+
+test('a screenshot is taken with the overlay off the screen, and then shows on it as a look', async () => {
+  const socket = await connect();
+  let opacityAtCapture;
+  const getSources = desktopCapturer.getSources;
+  desktopCapturer.getSources = async () => {
+    opacityAtCapture = overlayWindow().opacity;
+    return [{ display_id: '1', thumbnail: { isEmpty: () => false, getSize: () => ({ width: 1440, height: 810 }), toJPEG: () => Buffer.from('jpeg') } }];
+  };
+  try {
+    const result = await request(socket, 'shot', { action: 'screenshot' });
+    assert.equal(result.error, undefined);
+    assert.equal(opacityAtCapture, 0);
+    assert.equal(overlayWindow().opacity, 1);
+    assert.deepEqual(overlaySent(CHANNELS.overlayAction).at(-1), { action: { action: 'screenshot' }, pointer: { x: 0.25, y: 0.25 } });
+  } finally { desktopCapturer.getSources = getSources; }
+});
+
+test('a click shows on the overlay with its label and the pointer first; stopping during its lead stops the click', async () => {
+  const socket = FakeSocket.all.at(-1);
+  const pending = request(socket, 'click', { action: 'click', x: 0.5, y: 0.5, label: 'the Send button' });
+  await settle();
+  assert.deepEqual(overlaySent(CHANNELS.overlayAction).at(-1), { action: { action: 'click', x: 0.5, y: 0.5, label: 'the Send button' }, pointer: { x: 0.25, y: 0.25 } });
+  fake.shortcuts.get('CommandOrControl+Shift+Escape')();
+  assert.equal((await pending).error, 'Computer support stopped');
+});
+
+test('"Show agent actions on screen" in the Osmo menu switches the overlay off and on while the app runs', async () => {
+  await call(workspace(), 'desktop:enable', true);
+  const item = fake.menu[0].submenu.find(entry => entry.label === 'Show agent actions on screen');
+  assert.equal(item.type, 'checkbox');
+  assert.equal(item.checked, true);
+  const win = overlayWindow();
+  const clears = overlaySent(CHANNELS.overlayClear).length;
+  item.click({ checked: false });
+  assert.equal(win.visible, false);
+  assert.equal(overlaySent(CHANNELS.overlayClear).length, clears + 1);
+  // Off, an action is not drawn and not delayed.
+  const actions = overlaySent(CHANNELS.overlayAction).length;
+  const socket = FakeSocket.all.at(-1);
+  const getSources = desktopCapturer.getSources;
+  let opacityAtCapture;
+  desktopCapturer.getSources = async () => { opacityAtCapture = win.opacity; return []; };
+  try { await request(socket, 'off', { action: 'screenshot' }); } finally { desktopCapturer.getSources = getSources; }
+  assert.equal(opacityAtCapture, 1);
+  assert.equal(overlaySent(CHANNELS.overlayAction).length, actions);
+  item.click({ checked: true });
+  assert.equal(win.visible, true);
+  assert.equal(win.shows.focused, 0);
+});
+
+test('a crashed overlay page is reloaded and does not stop computer support', async () => {
+  const win = overlayWindow();
+  const statuses = asked(workspace(), 'desktop:status').length;
+  assert.equal(win.visible, true);
+  win.webContents.emit('render-process-gone');
+  assert.equal(win.reloads, 1);
+  // Hidden while the page reloads, then back without taking the focus.
+  assert.equal(win.visible, false);
+  const focused = win.shows.focused;
+  win.webContents.emit('did-finish-load');
+  assert.equal(win.visible, true);
+  assert.equal(win.shows.focused, focused);
+  // A page that keeps crashing is left alone after three tries.
+  for (let i = 0; i < 5; i++) win.webContents.emit('render-process-gone');
+  assert.equal(win.reloads, 3);
+  assert.equal(asked(workspace(), 'desktop:status').length, statuses);
+  assert.equal((await call(workspace(), 'desktop:status')).enabled, true);
 });

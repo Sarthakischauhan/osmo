@@ -41,7 +41,8 @@ export function ChatFeed({ feed, runs, runsList, theme, connected, browserContro
               </div>
             )}
           </main>
-          <ScrollDirectionBar target={scrollRef} label="Conversation scroll" />
+          {/* One bar per question the user asked. */}
+          <ScrollDirectionBar target={scrollRef} label="Your questions" marks=".turn.user .bubble" />
         </div>
       </BrowserControlsContext.Provider>
     </WidgetProvider>

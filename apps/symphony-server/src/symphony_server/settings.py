@@ -11,6 +11,7 @@ from pydantic import SecretStr
 from symphony_server.browser.chrome import find_chrome
 from symphony_server.browser.guard import DomainRules
 from symphony_server.calendar.models import local_zone_name
+from symphony_server.computer_use.drivers import DEFAULT_DRIVERS
 from symphony_server.infisical import DEFAULT_CACHE_TTL_S, DEFAULT_SITE_URL, InfisicalConfig
 from symphony_server.local_access import LOCAL_HOSTS, allowed_hosts
 from symphony_server.music.library import MusicRoot, parse_music_dirs
@@ -18,8 +19,6 @@ from symphony_server.notes.index import Vault, parse_vaults
 
 DEFAULT_CREDENTIALS_FILE = "~/.config/osmo/credentials.enc"
 DEFAULT_DATABASE_FILE = "~/.config/osmo/osmo.db"
-# Turn budget of one background agent run: browsing tasks need dozens of steps.
-DEFAULT_AGENT_MAX_TURNS = 60
 # The vault Osmo uses when OSMO_VAULTS is unset, and where its search index lives (rebuilt from the notes).
 DEFAULT_VAULT_DIR = "~/Osmo/Notes"
 DEFAULT_MUSIC_DIR = "~/Music"
@@ -124,6 +123,9 @@ def oauth_clients_from_env() -> dict[str, OAuthClient]:
     return clients
 
 
+# TypeSafe's long-term-support Jev model (docs.typesafe.ai/models).
+DEFAULT_JEV_MODEL = "jev-1.16.0"
+
 @dataclass(frozen=True)
 class Settings:
     voice: str = "eve"
@@ -138,6 +140,14 @@ class Settings:
     infisical: InfisicalConfig | None = None
     tool_categories: tuple[ToolCategory, ...] = DEFAULT_TOOL_CATEGORIES
     desktop_vision_model: str | None = None
+    # Computer use (the computer_use package): the drivers that decide each step, tried in order
+    # (OSMO_COMPUTER_DRIVERS, default jev,model); the model the `model` driver asks (OSMO_COMPUTER_MODEL; else
+    # OSMO_DESKTOP_VISION_MODEL, else the run's model); and TypeSafe's key for the
+    # `jev` driver (TYPESAFE_API_KEY; without it Jev is off) with its model (OSMO_JEV_MODEL).
+    computer_drivers: tuple[str, ...] = DEFAULT_DRIVERS
+    computer_model: str | None = None
+    typesafe_api_key: str | None = field(default=None, repr=False)
+    jev_model: str = DEFAULT_JEV_MODEL
     # A Chrome or Chromium executable the agent browser launches (OSMO_BROWSER_PATH, else the first one `find_chrome`
     # finds); the browser tools fail without it.
     browser_path: str | None = None
@@ -150,7 +160,6 @@ class Settings:
     exa_api_key: str | None = None
     # SQLite file for threads, messages, agent runs, usage and settings; None keeps them in memory.
     database_file: Path | None = None
-    agent_max_turns: int = DEFAULT_AGENT_MAX_TURNS
     agent_model: str = DEFAULT_AGENT_MODEL
     # When no explicit model is configured, prefer a connected subscription for agent runs.
     agent_model_auto: bool = False
@@ -188,13 +197,16 @@ class Settings:
             infisical=infisical_from_env() if infisical_selected() else None,
             tool_categories=tool_categories(os.getenv("OSMO_TOOLS")),
             desktop_vision_model=os.getenv("OSMO_DESKTOP_VISION_MODEL") or None,
+            computer_drivers=tuple(name.strip() for name in os.getenv("OSMO_COMPUTER_DRIVERS", ",".join(DEFAULT_DRIVERS)).split(",") if name.strip()),
+            computer_model=os.getenv("OSMO_COMPUTER_MODEL") or None,
+            typesafe_api_key=os.getenv("TYPESAFE_API_KEY") or None,
+            jev_model=os.getenv("OSMO_JEV_MODEL") or DEFAULT_JEV_MODEL,
             browser_path=os.getenv("OSMO_BROWSER_PATH") or find_chrome(),
             browser_profile=browser_profile(os.getenv("OSMO_BROWSER_PROFILE")),
             browser_visible=os.getenv("OSMO_BROWSER_VISIBLE", "0") == "1",
             browser_rules=DomainRules.parse(os.getenv("OSMO_BROWSER_RULES")),
             exa_api_key=os.getenv("EXA_API_KEY") or None,
             database_file=Path(os.getenv("OSMO_DATABASE_FILE") or DEFAULT_DATABASE_FILE).expanduser(),
-            agent_max_turns=int(os.getenv("OSMO_AGENT_MAX_TURNS") or DEFAULT_AGENT_MAX_TURNS),
             agent_model=os.getenv("OSMO_AGENT_MODEL") or DEFAULT_AGENT_MODEL,
             agent_model_auto=not bool(os.getenv("OSMO_AGENT_MODEL")),
             approval_tools=approval_tools(os.getenv("OSMO_APPROVAL_TOOLS")),

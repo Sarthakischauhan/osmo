@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Action overlay demo</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body data-theme="dark">
+    <div class="desktop">
+      <header class="menubar">
+        <div class="menubar-left">
+          <span class="menubar-mark" aria-hidden="true"></span>
+          <strong>Messages</strong>
+          <span>File</span><span>Edit</span><span>View</span><span>Conversations</span><span>Window</span><span>Help</span>
+        </div>
+        <div class="menubar-right">
+          <span class="menubar-orb" aria-hidden="true"></span>
+          <span class="menubar-battery" aria-hidden="true"><i></i></span>
+          <span>Thu Dec 17</span>
+          <span>6:42 PM</span>
+        </div>
+      </header>
+
+      <section class="window notes" aria-label="Notes">
+        <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Notes · Weekend</span></div>
+        <div class="notes-body" id="notes-list">
+          <h2>Weekend plans</h2>
+          <p class="muted">Edited today at 5:58 PM</p>
+          <ul>
+            <li>Farmers market, Saturday 9am</li>
+            <li>Pick up the film camera from repair</li>
+            <li>Dinner Friday: somewhere with a patio</li>
+            <li>Call Mom about the holidays</li>
+            <li>Bike tune-up before the coast ride</li>
+            <li>Return library books (due Monday)</li>
+            <li>Try the new ramen place on 4th</li>
+            <li>Order a birthday gift for Priya</li>
+            <li>Plant the winter herbs</li>
+            <li>Back up the laptop</li>
+            <li>Book flights for the January trip</li>
+            <li>Clean out the garage shelves</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="window messages" aria-label="Messages">
+        <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Messages</span></div>
+        <div class="messages-body">
+          <aside class="sidebar">
+            <div class="search">Search</div>
+            <div class="chat active" id="chat-dinner"><span class="avatar a1">D</span><span><b>Dinner plans</b><small>Where should we go Friday?</small></span></div>
+            <div class="chat"><span class="avatar a2">M</span><span><b>Maya</b><small>Sent the photos!</small></span></div>
+            <div class="chat"><span class="avatar a3">R</span><span><b>Running club</b><small>Sunday 7am, same spot</small></span></div>
+            <div class="chat"><span class="avatar a4">J</span><span><b>Jordan</b><small>Haha yes</small></span></div>
+          </aside>
+          <main class="thread">
+            <div class="thread-head"><b>Dinner plans</b><small>Alex, Sam</small></div>
+            <div class="bubbles" id="bubbles">
+              <div class="bubble them">Where should we go Friday?</div>
+              <div class="bubble them">Somewhere with a patio would be nice</div>
+              <div class="bubble me">On it, booking something now</div>
+            </div>
+            <div class="composer">
+              <div class="field" id="field"><span class="placeholder">iMessage</span><span class="typed" id="typed"></span></div>
+              <button class="send" id="send" type="button">Send</button>
+            </div>
+          </main>
+        </div>
+      </section>
+
+      <nav class="dock" aria-hidden="true">
+        <i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="d4"></i><i class="d5"></i><i class="d6"></i>
+      </nav>
+    </div>
+
+    <canvas id="overlay"></canvas>
+    <div class="unsupported-note" id="unsupported" hidden>WebGL is not available in this browser, so the overlay cannot draw.</div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
