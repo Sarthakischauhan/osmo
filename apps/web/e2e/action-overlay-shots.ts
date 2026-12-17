@@ -80,7 +80,7 @@ async function contactSheet(page: Page, shots: { name: string; png: Buffer }[]):
 }
 
 async function main() {
-  mkdirSync(OUT, { recursive: true });
+  mkdirSync(`${OUT}/previews`, { recursive: true });
   const browser = await chromium.launch({
     executablePath: CHROME,
     // WebGL in software, since CI runners have no GPU.
@@ -110,6 +110,8 @@ async function main() {
     // A 1x copy for the contact sheet, and the same frame without the overlay canvas: if they match, it drew nothing.
     const small = await page.screenshot({ scale: "css" });
     saved.push({ name, png: small });
+    // A small JPEG of the same frame, for places that can read the job's log but not its artifacts.
+    writeFileSync(`${OUT}/previews/${name.replace(/\.png$/, ".jpg")}`, await page.screenshot({ scale: "css", type: "jpeg", quality: 70 }));
     await page.evaluate(() => {
       const canvas = document.getElementById("overlay");
       if (canvas) canvas.style.visibility = "hidden";

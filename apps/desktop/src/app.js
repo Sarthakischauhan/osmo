@@ -296,8 +296,8 @@ export function runApp() {
 
   /**
    * The overlay: transparent, click-through and never focusable, over the whole primary display (menu bar and Dock
-   * included) and above full-screen apps. Content protection keeps it out of screen captures where the OS supports
-   * that; the overlay controller also takes it off the screen for each screenshot.
+   * included) and above full-screen apps. The overlay controller takes it off the screen for each of the agent's
+   * screenshots; it has no content protection, so screen shares and recordings still show it.
    */
   function createOverlay() {
     const fit = () => { if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.setBounds(screen.getPrimaryDisplay().bounds); };
@@ -309,14 +309,22 @@ export function runApp() {
     overlayWindow.setIgnoreMouseEvents(true);
     overlayWindow.setAlwaysOnTop(true, 'screen-saver');
     overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-    overlayWindow.setContentProtection(true);
     overlayWindow.excludedFromShownWindowsMenu = true;
     fit();
     secure(overlayWindow, { revokeOnNavigation: false, revokeOnCrash: false });
-    // A crashed overlay is only a missing drawing: the agent keeps working, and the page comes back.
-    overlayWindow.webContents.on('render-process-gone', () => overlayWindow?.reload());
+    // A crashed overlay is only a missing drawing: the agent keeps working, and the page comes back (a few times at most).
+    let reloads = 0;
+    overlayWindow.webContents.on('render-process-gone', () => {
+      if (reloads++ >= 3 || !overlayWindow || overlayWindow.isDestroyed()) return;
+      // Hidden until the page is back, so its unstyled first paint never flashes over the screen.
+      overlayWindow.hide();
+      overlayWindow.webContents.once('did-finish-load', () => overlay.setOn(overlay.on));
+      overlayWindow.reload();
+    });
     overlayWindow.on('closed', () => { overlayWindow = undefined; });
-    for (const change of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(change, fit);
+    screen.on('display-metrics-changed', fit);
+    screen.on('display-added', fit);
+    screen.on('display-removed', fit);
     void overlayWindow.loadURL(`${origin}/#overlay`);
   }
 

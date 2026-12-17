@@ -75,6 +75,15 @@ jobs:
           exit 1
       - name: Screenshot every scene (Chrome, WebGL in software)
         run: node --experimental-strip-types apps/web/e2e/action-overlay-shots.ts action-overlay-shots
+      - name: Print the previews into the log
+        # Base64 between markers, so the frames can be seen from the log alone, where artifacts can't be downloaded.
+        run: |
+          for file in action-overlay-shots/previews/*.jpg; do
+            echo "=== BEGIN $(basename "$file") ==="
+            base64 -w 0 "$file"
+            echo
+            echo "=== END $(basename "$file") ==="
+          done
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v4

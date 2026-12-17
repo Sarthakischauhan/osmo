@@ -42,8 +42,14 @@ test('click, type, key and scroll may name their target with a short label; a sc
     { action: 'scroll', amount: -3, label: 'the results list' }, { action: 'click', x: 0, y: 1, label: 'x'.repeat(200) },
     { action: 'click', x: 0, y: 0, label: 'Réglages — « Envoyer »' },
   ]) assert.deepEqual(validateAction(action), action);
-  for (const label of ['', 'x'.repeat(201), 'two\nlines', 'tab\there', 'bell\u0007', 'del\u007f', 'c1\u0085', 'line\u2028sep', 42, null, ['Send']]) {
-    assert.throws(() => validateAction({ action: 'click', x: 0.5, y: 0.5, label }), undefined, JSON.stringify(label));
+  // A label is only shown: one the overlay can't show is cleaned or dropped, and never fails the click.
+  const cleaned = [['two\nlines', 'two lines'], ['tab\there', 'tab here'], ['bell\u0007', 'bell'], ['del\u007f', 'del'], ['c1\u0085', 'c1'], ['line\u2028sep', 'line sep'],
+    ['x'.repeat(201), 'x'.repeat(200)], ['🙂'.repeat(201), '🙂'.repeat(200)], ['x'.repeat(199) + '🙂', 'x'.repeat(199) + '🙂']];
+  for (const [label, shown] of cleaned) {
+    assert.equal(validateAction({ action: 'click', x: 0.5, y: 0.5, label }).label, shown, JSON.stringify(label));
+  }
+  for (const label of ['', '  ', '\n\t', 42, null, ['Send']]) {
+    assert.deepEqual(validateAction({ action: 'click', x: 0.5, y: 0.5, label }), { action: 'click', x: 0.5, y: 0.5 }, JSON.stringify(label));
   }
   assert.throws(() => validateAction({ action: 'screenshot', label: 'the screen' }), /Unsupported/);
 });

@@ -259,7 +259,8 @@ test('the overlay covers the primary display, click-through, unfocusable and abo
   assert.equal(win.ignoresMouse, true);
   assert.deepEqual(win.alwaysOnTop, { flag: true, level: 'screen-saver' });
   assert.equal(win.allWorkspaces.visibleOnFullScreen, true);
-  assert.equal(win.contentProtection, true);
+  // No content protection: screen shares and recordings show the overlay; the agent's screenshots dim it instead.
+  assert.notEqual(win.contentProtection, true);
   assert.match(win.options.webPreferences.preload, /overlay-preload\.cjs$/);
   assert.equal(win.options.webPreferences.sandbox, true);
   assert.equal(win.options.webPreferences.backgroundThrottling, false);
@@ -340,12 +341,6 @@ test('a click shows on the overlay with its label and the pointer first; stoppin
   assert.deepEqual(overlaySent(CHANNELS.overlayAction).at(-1), { action: { action: 'click', x: 0.5, y: 0.5, label: 'the Send button' }, pointer: { x: 0.25, y: 0.25 } });
   fake.shortcuts.get('CommandOrControl+Shift+Escape')();
   assert.equal((await pending).error, 'Computer support stopped');
-  // A bad label is refused before anything is drawn.
-  await call(workspace(), 'desktop:enable', true);
-  const drawn = overlaySent(CHANNELS.overlayAction).length;
-  const labelled = await request(socket, 'bad', { action: 'click', x: 0.5, y: 0.5, label: 'line\nbreak' });
-  assert.match(labelled.error, /label/);
-  assert.equal(overlaySent(CHANNELS.overlayAction).length, drawn);
 });
 
 test('"Show agent actions on screen" in the Osmo menu switches the overlay off and on while the app runs', async () => {
@@ -375,8 +370,18 @@ test('"Show agent actions on screen" in the Osmo menu switches the overlay off a
 test('a crashed overlay page is reloaded and does not stop computer support', async () => {
   const win = overlayWindow();
   const statuses = asked(workspace(), 'desktop:status').length;
+  assert.equal(win.visible, true);
   win.webContents.emit('render-process-gone');
   assert.equal(win.reloads, 1);
+  // Hidden while the page reloads, then back without taking the focus.
+  assert.equal(win.visible, false);
+  const focused = win.shows.focused;
+  win.webContents.emit('did-finish-load');
+  assert.equal(win.visible, true);
+  assert.equal(win.shows.focused, focused);
+  // A page that keeps crashing is left alone after three tries.
+  for (let i = 0; i < 5; i++) win.webContents.emit('render-process-gone');
+  assert.equal(win.reloads, 3);
   assert.equal(asked(workspace(), 'desktop:status').length, statuses);
   assert.equal((await call(workspace(), 'desktop:status')).enabled, true);
 });

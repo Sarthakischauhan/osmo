@@ -42,8 +42,6 @@ export function validateAction(value) {
     type: ['action', 'text', 'label'], key: ['action', 'keys', 'label'], scroll: ['action', 'amount', 'label'],
   }[action];
   if (!allowed || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('Unsupported desktop action');
-  if (value.label !== undefined && (typeof value.label !== 'string' || !value.label.length || value.label.length > 200
-      || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value.label))) throw new Error('A label is 1..200 characters without control characters');
   if (action === 'click' && (![value.x, value.y].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)
       || (value.button !== undefined && !['left', 'right'].includes(value.button)))) throw new Error('Click coordinates must be in 0..1');
   if (action === 'type' && (typeof value.text !== 'string' || !value.text.length || value.text.length > 2000 || /[^\x20-\x7e\n\t]/.test(value.text))) {
@@ -52,7 +50,18 @@ export function validateAction(value) {
   const keys = new Set(['ctrl', 'alt', 'shift', 'command', 'enter', 'tab', 'escape', 'backspace', 'delete', 'space', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown', ...'abcdefghijklmnopqrstuvwxyz0123456789']);
   if (action === 'key' && (!Array.isArray(value.keys) || value.keys.length < 1 || value.keys.length > 4 || value.keys.some(k => !keys.has(k)))) throw new Error('Invalid key combination');
   if (action === 'scroll' && (!Number.isInteger(value.amount) || Math.abs(value.amount) > 10 || value.amount === 0)) throw new Error('Scroll must be a nonzero integer in -10..10');
+  // The label is only shown, never acted on: one the overlay can't show is dropped, and never fails the action.
+  if (value.label !== undefined) {
+    const { label, ...rest } = value;
+    return typeof label === 'string' && cleanLabel(label) ? { ...rest, label: cleanLabel(label) } : rest;
+  }
   return value;
+}
+
+/** A label as the overlay shows it: control characters as spaces, whitespace collapsed, at most 200 characters
+ * (code points, as the server counts them). Empty when nothing is left. */
+export function cleanLabel(label) {
+  return [...label.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 200).join('').trim();
 }
 
 /** What input.py gets of a validated action: everything but the label, which is only for the overlay. */

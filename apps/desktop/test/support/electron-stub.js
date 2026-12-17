@@ -24,6 +24,7 @@ export const fake = {
 class Emitter {
   constructor() { this.listeners = new Map(); }
   on(name, listener) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]); return this; }
+  once(name, listener) { const wrapped = (...args) => { this.listeners.set(name, (this.listeners.get(name) ?? []).filter(l => l !== wrapped)); listener(...args); }; return this.on(name, wrapped); }
   emit(name, ...args) { for (const listener of this.listeners.get(name) ?? []) listener(...args); }
 }
 
