@@ -47,7 +47,14 @@ def action_text(action: WidgetAction, widget: Widget) -> str | None:
 
 def activity_label(name: str, args: Mapping[str, Any]) -> str:
     if name == "computer":
-        return {"observe": "Looking at your screen", "click": "Clicking on your screen", "type": "Typing", "key": "Pressing keys", "scroll": "Scrolling"}.get(str(args.get("action")), "Using computer support")
+        action = str(args.get("action"))
+        target = str(args.get("target") or "").strip()
+        if action == "key":
+            target = target or "+".join(str(key) for key in args.get("keys") or [])
+        elif action == "type" and not target:
+            target = f"“{str(args.get('text') or '')[:40]}”"
+        label = {"observe": "Looking at your screen", "click": "Clicking", "type": "Typing", "key": "Pressing", "scroll": "Scrolling", "wait": "Waiting for the screen"}.get(action, "Using your computer")
+        return f"{label} · {target}" if target and action != "observe" else label
     if name == "web_search":
         return f"Searching the web · {args.get('query', '')}"
     if name == "browser_open":

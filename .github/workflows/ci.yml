@@ -68,8 +68,8 @@ jobs:
         run: .venv/bin/mypy
       - name: Unit and integration tests
         run: .venv/bin/python -m pytest -q --ignore=tests/test_agent_notes_calendar.py
-      - name: Simulated background agent sessions (notes and calendar)
-        run: .venv/bin/python -m pytest -v tests/test_agent_notes_calendar.py
+      - name: Simulated background agent sessions (notes, calendar and the voice-to-screen demo)
+        run: .venv/bin/python -m pytest -v tests/test_agent_notes_calendar.py tests/test_desktop.py -k "notes or calendar or demo"
 
   landing:
     name: Landing site

@@ -48,7 +48,6 @@ from symphony_server.agent.approvals import (
     ApprovalPayload,
     ApprovalResolvedPayload,
 )
-from symphony_server.agent.computer import RUN_DESKTOP, DesktopSession
 from symphony_server.music.tools import OSMO_MUSIC
 from symphony_server.protocol import (
     ApprovalRequest,
@@ -448,14 +447,13 @@ class VoiceToolCalls:
         broker: ApprovalBroker,
         approval_tools: frozenset[str],
         session_id: str,
-        desktop: DesktopSession,
         sink: EventSink,
         emit: Emit,
         set_state: SetState,
     ) -> None:
         self.tools = {tool.name: tool for tool in tools}
         self.approvals = ApprovalAddon(broker, session_id, approval_tools, VOICE_APPROVAL_TIMEOUT_S)
-        self.desktop, self.sink, self.emit, self.set_state = desktop, sink, emit, set_state
+        self.sink, self.emit, self.set_state = sink, emit, set_state
 
     async def run(self, call: ToolCall) -> str:
         """Run one call and return its result (or `{"error": ...}`) for the model."""
@@ -473,21 +471,17 @@ class VoiceToolCalls:
         refused = await self.approvals.before_tool(tool_name=call.name, arguments=args, emit=self.approval_event)
         if refused is not None:
             return json.dumps({"error": refused})
-        token = RUN_DESKTOP.set(self.desktop)
-        try:
-            with observability.tool_call(call.name, args) as observation:
-                try:
-                    result = tool_output(await tool.execute(sink=self.sink, args=args))
-                except Exception as exc:  # a tool failure is the model's to explain, as in a harness run
-                    log.warning("voice tool %s failed: %s", call.name, exc)
-                    result = json.dumps({"error": str(exc) or type(exc).__name__})
-                    if observation is not None:
-                        observation.update(level="ERROR", status_message=type(exc).__name__)
+        with observability.tool_call(call.name, args) as observation:
+            try:
+                result = tool_output(await tool.execute(sink=self.sink, args=args))
+            except Exception as exc:  # a tool failure is the model's to explain, as in a harness run
+                log.warning("voice tool %s failed: %s", call.name, exc)
+                result = json.dumps({"error": str(exc) or type(exc).__name__})
                 if observation is not None:
-                    observation.update(output=result[:TRACE_OUTPUT_MAX])
-                return result
-        finally:
-            RUN_DESKTOP.reset(token)
+                    observation.update(level="ERROR", status_message=type(exc).__name__)
+            if observation is not None:
+                observation.update(output=result[:TRACE_OUTPUT_MAX])
+            return result
 
     async def approval_event(self, kind: str, payload: dict[str, Any]) -> None:
         """A voice tool's approval, as the same feed card an agent run's approval gets."""

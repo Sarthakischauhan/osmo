@@ -14,7 +14,7 @@ cd apps/symphony-server
 uv pip install -p .venv 'pyautogui>=0.9.54,<1'
 cd ../..
 make build
-OSMO_DESKTOP_VISION_MODEL=openai:gpt-4.1 bun run desktop
+bun run desktop
 ```
 
 The app starts a loopback Python server, serves the built web UI, and stops its server on quit.
@@ -25,15 +25,16 @@ token: the windows get it as an HttpOnly, SameSite=Strict session cookie set bef
 socket as a WebSocket subprotocol and its tray requests as the `X-Osmo-Desktop-Token` header. So neither a web
 page, a page in the agent's browser nor a script the agent runs can call the API. With `OSMO_DESKTOP_URL` the
 app uses `OSMO_DESKTOP_TOKEN` if you set it for both.
-Connect the voice and vision providers through the existing Providers UI. No keys go into Electron.
-`openai:gpt-4.1` is an example image-capable text model; any compatible connected core_ai model can
-be selected. A realtime voice model is not a vision model.
+Connect the voice and agent providers through the existing Providers UI. No keys go into Electron.
+The agent reads screenshots with its own model when that model takes images (the default Grok, GPT and
+Claude models do). Set `OSMO_DESKTOP_VISION_MODEL` (for example `openai:gpt-4.1`) to use another connected
+image-capable model. A realtime voice model is not a vision model.
 
 For hot reload, run the backend separately with desktop tools enabled, then:
 
 ```sh
 # Terminal 1 (from repository root)
-OSMO_TOOLS=search,osmo,vault,calendar,music,desktop OSMO_DESKTOP_VISION_MODEL=openai:gpt-4.1 make dev-server
+OSMO_TOOLS=search,osmo,vault,calendar,music,desktop make dev-server
 # Terminal 2
 bun run dev:desktop
 ```
@@ -93,14 +94,17 @@ stays flat in Electron.
 2. Click **Computer support**, then approve the native dialog.
 3. Ask, for example, “Look at my screen and help me find the browser settings.”
 4. Stop with **Stop computer support**, the Osmo menu, or **Ctrl/Cmd+Shift+Escape** globally.
-   Ending the voice session, disconnecting, reloading, or closing the window also revokes control.
+   Ending the voice session in the app, disconnecting, reloading, or closing the window also revokes control,
+   so keep the session open while the agent works on the screen.
 
-`computer.observe` takes a fresh screenshot and asks the configured vision model a specific
-question. Only its textual observation is passed back to the model. Images are sent to the
+`computer` with `observe` takes a fresh screenshot and asks the vision model (`OSMO_DESKTOP_VISION_MODEL`, or the
+run's own model) a specific question. Every click, type, key and scroll comes back with such a look at the result
+unless the agent passes `observe: false` to chain steps. Only the textual observation is passed back to the model. Images are sent to the
 vision provider and are not added to conversation history by this tool. The `computer` tool belongs to
 the background agent: the voice model hands screen work to it with run_agent, and the agent observes,
-clicks, types, presses keys and scrolls. A run receives only its originating desktop session's capability; disconnecting or
-revoking consent stops pending native work without granting another thread control.
+clicks, types, presses keys and scrolls. A run acts only through the desktop app that has its thread open with computer support on (looked up on
+every action, so a reconnect or a server restart does not strand a run); disconnecting or revoking consent stops
+pending native work without granting another thread control.
 
 The app rejects requests unless native consent is active, validates each input, serializes native
 operations, rejects iframe IPC, and invalidates in-flight operations when control stops. The stop
