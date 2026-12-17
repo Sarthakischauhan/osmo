@@ -34,7 +34,8 @@ dependencies = [
 symphony-server = "symphony_server.__main__:main"
 
 [project.optional-dependencies]
-desktop = ["pyautogui>=0.9.54,<1"]
+# pyautogui drives input; ApplicationServices reads the front app's controls (macOS Accessibility) for computer use.
+desktop = ["pyautogui>=0.9.54,<1", "pyobjc-framework-ApplicationServices>=10; sys_platform == 'darwin'"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",

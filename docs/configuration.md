@@ -77,7 +77,18 @@ See [desktop setup](../apps/desktop/README.md) for desktop tools and vision-mode
 
 The voice model handles quick answers, notes, the calendar, music and voice changes. It delegates work with `run_agent`, which returns a run ID immediately; `agent_status` and `cancel_agent` follow or cancel it. Talking over Osmo stops its speech, not the background run. See [architecture](architecture.md) for audio interruption handling.
 
-The voice model answers quick questions with `web_search`, reads and writes notes and the calendar, plays music and changes its voice; it hands longer work, anything to show on screen and anything on the computer to the background agent with `run_agent` and keeps talking while the agent works. The agent shares `web_search`, the notes and the calendar tools, and adds the widget tools (`render_widget`, `update_widget`), `computer` (with `desktop` in `OSMO_TOOLS` and computer support on in the desktop app) and, with `browser` in `OSMO_TOOLS`, the browser tools. `computer` reads screenshots with `OSMO_DESKTOP_VISION_MODEL` when it is set and otherwise with the run's own model, so an image-capable agent model (Grok, GPT, Claude) needs no extra setting. Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PATH); `OSMO_BROWSER_PATH` overrides detection.
+The voice model answers quick questions with `web_search`, reads and writes notes and the calendar, plays music and changes its voice; it hands longer work, anything to show on screen and anything on the computer to the background agent with `run_agent` and keeps talking while the agent works. The agent shares `web_search`, the notes and the calendar tools, and adds the widget tools (`render_widget`, `update_widget`), `computer` (with `desktop` in `OSMO_TOOLS` and computer support on in the desktop app) and, with `browser` in `OSMO_TOOLS`, the browser tools. `computer` reads screenshots with `OSMO_DESKTOP_VISION_MODEL` when it is set and otherwise with the run's own model, so an image-capable agent model (Grok, GPT, Claude) needs no extra setting.
+
+Computer use is layered: voice takes the request, the background agent plans it, and the agent hands each on-screen goal to `computer` `do`, which the `computer_use` package in the server drives to the end. Each step it reads the front app's controls through macOS Accessibility (about 0.1 s, no screenshot), asks its drivers for the next step in order, acts only on the app that was in front (the desktop app refuses input once another app is in front, so a window switch never gets an old click), and waits for the screen to settle before it looks again. A step that would send, post, buy or delete stops the run and comes back as `needs_confirmation`. Drivers are pluggable (`computer_use.drivers.register`):
+
+| Variable | Purpose |
+| --- | --- |
+| `OSMO_COMPUTER_DRIVERS` | Drivers tried in order for each step; default `jev,model`. A driver that is unsure hands the step to the next. |
+| `TYPESAFE_API_KEY` | Turns on the `jev` driver: TypeSafe's Jev decision model picks each step from the controls on screen in about 0.25 s, and only types the text the agent handed over. Without a key `jev` is off. |
+| `OSMO_JEV_MODEL` | The Jev model; default `jev-1.16.0`. |
+| `OSMO_COMPUTER_MODEL` | The model the `model` driver asks (`provider:model`, for example `gemini:gemini-3.8-flash`); else `OSMO_DESKTOP_VISION_MODEL`, else the run's model. It also gets a screenshot when an app shows fewer than 8 readable controls. |
+
+Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PATH); `OSMO_BROWSER_PATH` overrides detection.
 
 | Setting | Behavior |
 | --- | --- |
