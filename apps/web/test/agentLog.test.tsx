@@ -2,7 +2,7 @@ import type { AgentRunStatus, ServerEvent } from "@osmo/osmo-composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalPrompt } from "../src/components/ApprovalPrompt";
-import { computeScrollMetrics } from "../src/components/ScrollDirectionBar";
+import { activeBar, computeScrollMetrics, SCROLL_BARS } from "../src/components/ScrollDirectionBar";
 import { CompactAgentActivity } from "../src/CompactAgentActivity";
 import { FloatingOrb } from "../src/FloatingOrb";
 import { OrbPreview } from "../src/OrbPreview";
@@ -133,6 +133,13 @@ describe("the orb's preview box", () => {
 });
 
 describe("scroll direction bar metrics", () => {
+  it("lights the bar at the scroll position, top to bottom", () => {
+    expect(activeBar(0)).toBe(0);
+    expect(activeBar(0.5)).toBe((SCROLL_BARS - 1) / 2);
+    expect(activeBar(1)).toBe(SCROLL_BARS - 1);
+    expect(activeBar(2)).toBe(SCROLL_BARS - 1);
+  });
+
   it("reports direction availability and centered ratio for scrollable containers", () => {
     expect(computeScrollMetrics(0, 200, 200).scrollable).toBe(false);
     expect(computeScrollMetrics(0, 600, 200)).toEqual({ scrollable: true, canUp: false, canDown: true, ratio: 0 });

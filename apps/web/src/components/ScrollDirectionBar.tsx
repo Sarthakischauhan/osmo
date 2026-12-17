@@ -29,9 +29,17 @@ export interface ScrollDirectionBarProps {
   label?: string;
 }
 
+/** How many bars the indicator draws, top to bottom. */
+export const SCROLL_BARS = 9;
+
+/** The bar for scroll position `ratio` (0 top .. 1 bottom). */
+export function activeBar(ratio: number, bars: number = SCROLL_BARS): number {
+  return Math.min(bars - 1, Math.max(0, Math.round(ratio * (bars - 1))));
+}
+
 /**
- * Minimal scrollbar direction indicator for `.osmo-scroll` containers (whose native bar is hidden):
- * small up/down direction chevrons at the ends, and a middle marker showing the current/selected scroll position.
+ * The scroll position of an `.osmo-scroll` container (whose native bar is hidden) as a column of thin linear bars:
+ * the bar at the current position is bright and longest, its neighbours a little brighter. A bar scrolls there.
  */
 export function ScrollDirectionBar({ target, label = "Scroll position" }: ScrollDirectionBarProps) {
   const [metrics, setMetrics] = useState<ScrollDirectionMetrics>({
@@ -66,65 +74,31 @@ export function ScrollDirectionBar({ target, label = "Scroll position" }: Scroll
     };
   }, [target, sync]);
 
-  const step = (direction: -1 | 1) => {
+  const scrollTo = (bar: number) => {
     const el = target.current;
     if (!el) return;
-    el.scrollBy({ top: direction * Math.max(80, Math.round(el.clientHeight * STEP_FRACTION)), behavior: "smooth" });
-  };
-
-  const center = () => {
-    const el = target.current;
-    if (!el) return;
-    const selected = el.querySelector<HTMLElement>('[data-active="true"], [aria-selected="true"]');
-    if (selected) {
-      selected.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
     const max = Math.max(0, el.scrollHeight - el.clientHeight);
-    el.scrollTo({ top: Math.round(max / 2), behavior: "smooth" });
+    el.scrollTo({ top: Math.round((max * bar) / (SCROLL_BARS - 1)), behavior: "smooth" });
   };
 
   if (!metrics.scrollable) return null;
+  const active = activeBar(metrics.ratio);
 
   return (
     <div className="osmo-scroll-indicator" role="group" aria-label={label}>
-      <button
-        type="button"
-        className="osmo-scroll-dir"
-        aria-label="Scroll up"
-        disabled={!metrics.canUp}
-        onClick={() => step(-1)}
-      >
-        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M2.5 6h7" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        className="osmo-scroll-track"
-        aria-label="Center selected position"
-        title="Selected position"
-        onClick={center}
-      >
-        <span className="osmo-scroll-mid" aria-hidden="true" />
-        <span
-          className="osmo-scroll-thumb"
-          data-centered={Math.abs(metrics.ratio - 0.5) <= 0.12 || undefined}
-          style={{ top: `${Math.round(metrics.ratio * 100)}%` }}
-          aria-hidden="true"
-        />
-      </button>
-      <button
-        type="button"
-        className="osmo-scroll-dir"
-        aria-label="Scroll down"
-        disabled={!metrics.canDown}
-        onClick={() => step(1)}
-      >
-        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M2.5 6h7" />
-        </svg>
-      </button>
+      {Array.from({ length: SCROLL_BARS }, (_, bar) => (
+        <button
+          key={bar}
+          type="button"
+          className="osmo-scroll-bar"
+          data-state={bar === active ? "active" : Math.abs(bar - active) === 1 ? "near" : undefined}
+          aria-label={`Scroll to ${Math.round((bar / (SCROLL_BARS - 1)) * 100)}%`}
+          aria-current={bar === active || undefined}
+          onClick={() => scrollTo(bar)}
+        >
+          <span aria-hidden="true" />
+        </button>
+      ))}
     </div>
   );
 }
