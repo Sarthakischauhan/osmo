@@ -97,6 +97,13 @@ stays flat in Electron.
    Ending the voice session in the app, disconnecting, reloading, or closing the window also revokes control,
    so keep the session open while the agent works on the screen.
 
+`computer` with `do` hands a whole goal to the server's computer-use pilot (`symphony_server.computer_use`). It
+reads the front app's controls with `observe` (`src/screen.py`: macOS Accessibility, read-only, about 0.1 s, no
+pixels), opens apps by name with `open` (NSWorkspace, never a path), and sends each click, type, key and scroll with
+`expect: {pid}`, the app it saw in front: `input.py` refuses the input when another app is in front by then, so a
+window switch never receives a click meant for the old screen. Accessibility permission is required for this; the
+`desktop` extra installs `pyobjc-framework-ApplicationServices` for it.
+
 `computer` with `observe` takes a fresh screenshot and asks the vision model (`OSMO_DESKTOP_VISION_MODEL`, or the
 run's own model) a specific question. Every click, type, key and scroll comes back with such a look at the result
 unless the agent passes `observe: false` to chain steps. Only the textual observation is passed back to the model. Images are sent to the

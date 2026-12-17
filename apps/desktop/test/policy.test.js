@@ -59,3 +59,22 @@ test('the label never reaches input', () => {
   assert.deepEqual(inputCommand({ action: 'type', text: 'hi' }), { action: 'type', text: 'hi' });
   assert.equal(action.label, 'the Send button');
 });
+test('computer use may read the controls (observe) and open an app by name, never by path', () => {
+  assert.deepEqual(validateAction({ action: 'observe' }), { action: 'observe' });
+  assert.throws(() => validateAction({ action: 'observe', x: 1 }), /Unsupported/);
+  assert.deepEqual(validateAction({ action: 'open', app: 'Notes' }), { action: 'open', app: 'Notes' });
+  for (const app of ['Visual Studio Code', 'Microsoft Word', 'Final Cut Pro', 'Zoom.us', "Rock & Roll's 2"]) assert.equal(validateAction({ action: 'open', app }).app, app);
+  for (const app of ['', '/Applications/Calculator.app', '../Notes', 'Notes;rm', '-a Notes', 'x'.repeat(81), 3]) assert.throws(() => validateAction({ action: 'open', app }), /Invalid app name|Unsupported/);
+});
+test('input may name the app it was aimed at (expect): a positive pid and nothing else', () => {
+  const click = { action: 'click', x: 0.5, y: 0.5, expect: { pid: 501 } };
+  assert.deepEqual(inputCommand(validateAction({ ...click, label: 'Send' })), click);
+  for (const action of [{ action: 'type', text: 'hi' }, { action: 'key', keys: ['enter'] }, { action: 'scroll', amount: 2 }]) {
+    assert.deepEqual(validateAction({ ...action, expect: { pid: 7 } }).expect, { pid: 7 });
+  }
+  for (const expect of [null, {}, { pid: 0 }, { pid: -1 }, { pid: 1.5 }, { pid: '7' }, { pid: 7, name: 'x' }, [7]]) {
+    assert.throws(() => validateAction({ ...click, expect }), /Invalid expected app/);
+  }
+  assert.throws(() => validateAction({ action: 'screenshot', expect: { pid: 1 } }), /Unsupported/);
+  assert.throws(() => validateAction({ action: 'open', app: 'Notes', expect: { pid: 1 } }), /Unsupported/);
+});

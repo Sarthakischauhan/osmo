@@ -109,25 +109,34 @@ export function runApp() {
         || !trustedFrame(event.senderFrame?.url, origin)) throw new Error('Untrusted desktop caller');
   }
 
-  function input(action, bounds) {
+  /** Runs one of the desktop's Python scripts (input.py acts, screen.py only reads) on `payload`; its JSON output. */
+  function runScript(name, payload) {
     return new Promise((resolve, reject) => {
-      const script = app.isPackaged ? path.join(process.resourcesPath, 'input.py') : path.join(here, 'input.py');
+      const script = app.isPackaged ? path.join(process.resourcesPath, name) : path.join(here, name);
       const child = spawn(pythonExecutable(), [script], { stdio: ['pipe', 'pipe', 'pipe'] });
       worker = child;
       let error = '';
+      let output = '';
       const timer = setTimeout(() => child.kill(), 15000);
       child.stderr.on('data', chunk => { error = (error + chunk).slice(-2000); });
-      child.stdout.resume();
+      // A screen read is at most a few hundred elements; anything far larger is not ours to parse.
+      child.stdout.on('data', chunk => { output = (output + chunk).slice(0, 2_000_000); });
       child.stdin.on('error', () => {});
       child.once('error', reject);
       child.once('close', code => {
         clearTimeout(timer);
         if (worker === child) worker = undefined;
-        code === 0 ? resolve({ ok: true }) : reject(new Error(error || 'Desktop input stopped; install pyautogui and check OS permissions'));
+        if (code !== 0) {
+          reject(new Error(error.trim().split('\n').pop() || 'Desktop input stopped; install pyautogui and check OS permissions'));
+          return;
+        }
+        try { resolve(JSON.parse(output)); } catch { resolve({ ok: true }); }
       });
-      child.stdin.end(JSON.stringify({ ...action, bounds }));
+      child.stdin.end(JSON.stringify(payload));
     });
   }
+
+  const input = (action, bounds) => runScript('input.py', { ...action, bounds });
 
   /** A native action Symphony asked for (`desktop.request`): only while consent is active, one at a time. */
   async function execute(value) {
@@ -150,6 +159,9 @@ export function runApp() {
         if (!source || source.thumbnail.isEmpty()) throw new Error('Primary display capture is unavailable');
         const size = source.thumbnail.getSize();
         result = { image: source.thumbnail.toJPEG(75).toString('base64'), width: size.width, height: size.height };
+      } else if (action.action === 'observe') {
+        // The front app's controls, from Accessibility: read-only, and no pixels leave the machine.
+        result = await runScript('screen.py', {});
       } else {
         // Re-check immediately before input; revoking consent invalidates all in-flight requests.
         if (!enabled || version !== epoch) throw new Error('Computer support stopped');

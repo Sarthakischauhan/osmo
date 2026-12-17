@@ -141,3 +141,14 @@ test('the overlay comes back after a screenshot even if it was switched off or i
   assert.deepEqual(log.at(-1), ['opacity', 1]);
   assert.equal(log.filter(([kind, channel]) => kind === 'send' && channel === CHANNELS.overlayAction).length, 0);
 });
+
+test('reading the controls and opening an app draw nothing and wait for nothing', async () => {
+  const { overlay, log } = rig();
+  overlay.show();
+  log.length = 0;
+  for (const action of [{ action: 'observe' }, { action: 'open', app: 'Notes' }]) {
+    await overlay.before(action);
+    overlay.after(action);
+  }
+  assert.deepEqual(log, []);
+});

@@ -122,4 +122,4 @@ export class Notification {
   show() { fake.notifications.push(this.options); }
 }
 // The microphone is already allowed, as macOS answers once the user has.
-export const systemPreferences = { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true };
+export const systemPreferences = { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true, isTrustedAccessibilityClient: () => true };
