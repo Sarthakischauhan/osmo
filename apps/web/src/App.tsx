@@ -44,7 +44,6 @@ import { NotesView } from "@/components/NotesView";
 import type { SidebarPlace } from "@/components/ThreadSidebar";
 import { CalendarDays, ListTodo, NotebookPen } from "lucide-react";
 import { CalendarView } from "@/components/CalendarView";
-import { MusicMini } from "@/components/MusicMini";
 import { musicPlayer } from "@/music/player";
 import { agentActivity } from "./compact";
 import { liveThought, orbBubbleVisible } from "./orbActivity";
@@ -307,7 +306,6 @@ function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => v
         onOpenSettings={() => setAgentModelOpen(true)}
         onOpenUsage={() => setUsageOpen(true)}
         places={places}
-        player={(collapsed) => <MusicMini player={musicPlayer} collapsed={collapsed} />}
       />
       <SidebarInset className="app" data-home={home}>
         {home && <VoiceField mode={mode} inputLevel={session.inputLevel} outputLevel={session.outputLevel} />}
