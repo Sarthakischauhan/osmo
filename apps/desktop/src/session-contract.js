@@ -1,5 +1,6 @@
 // The one IPC contract between Electron main (which owns the voice session) and its renderers: the workspace and the
-// orb window, which ask for the session, and the hidden audio renderer, which is main's microphone and speakers. Channel
+// orb window, which ask for the session, the hidden audio renderer, which is main's microphone and speakers, and the
+// click-through overlay window, which draws what the agent does on the screen and only listens. Channel
 // names, and what main accepts from a renderer: nothing else crosses, and main validates every payload, so a window can
 // ask for a session but never reach the socket, the mic or the computer-support bridge.
 // The preloads are sandboxed and cannot import this file, so they repeat the names; test/preload.test.js keeps them equal.
@@ -32,6 +33,10 @@ export const CHANNELS = Object.freeze({
   audioFlush: 'audio:flush',
   // Whether the workspace's music player is playing (its echo guard keeps music from opening turns).
   audioMusic: 'audio:music',
+  // main -> overlay window (send): an action the agent is about to take on the screen, and "the agent stopped".
+  // The overlay only listens; it sends nothing back.
+  overlayAction: 'overlay:action',
+  overlayClear: 'overlay:clear',
 });
 
 /**

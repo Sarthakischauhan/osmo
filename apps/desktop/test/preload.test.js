@@ -100,3 +100,22 @@ test('what main asks of the audio renderer arrives on the contract channels, and
   for (const drop of drops) drop();
   assert.equal(listening.size, 0);
 });
+
+test('the overlay window gets its own object, and it can only listen', () => {
+  const { api, exposed, invoked } = load('overlay-preload.cjs', 'osmoOverlay');
+  assert.deepEqual(Object.keys(exposed), ['osmoOverlay']);
+  assert.deepEqual(Object.keys(api).sort(), ['onAction', 'onClear']);
+  assert.deepEqual(invoked, []);
+});
+
+test('what main shows on the overlay arrives on the contract channels, and each subscription can be dropped', () => {
+  const { api, listening } = load('overlay-preload.cjs', 'osmoOverlay');
+  const seen = [];
+  const drops = [api.onAction(payload => seen.push(['action', payload])), api.onClear((...args) => seen.push(['clear', args.length]))];
+  const payload = { action: { action: 'click', x: 0.5, y: 0.5, label: 'Send' }, pointer: { x: 0.1, y: 0.2 } };
+  listening.get(CHANNELS.overlayAction)({}, payload);
+  listening.get(CHANNELS.overlayClear)({}, 'ignored');
+  assert.deepEqual(seen, [['action', payload], ['clear', 0]]);
+  for (const drop of drops) drop();
+  assert.equal(listening.size, 0);
+});

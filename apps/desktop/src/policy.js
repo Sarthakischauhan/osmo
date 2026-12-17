@@ -36,11 +36,14 @@ export function allowMediaKeys(webContents, workspace, permission, requestingOri
 export function validateAction(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid desktop action');
   const action = value.action;
+  // `label` is the agent's own name for what it acts on ("the Send button"): the overlay shows it, input never sees it.
   const allowed = {
-    screenshot: ['action'], click: ['action', 'x', 'y', 'button'],
-    type: ['action', 'text'], key: ['action', 'keys'], scroll: ['action', 'amount'],
+    screenshot: ['action'], click: ['action', 'x', 'y', 'button', 'label'],
+    type: ['action', 'text', 'label'], key: ['action', 'keys', 'label'], scroll: ['action', 'amount', 'label'],
   }[action];
   if (!allowed || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('Unsupported desktop action');
+  if (value.label !== undefined && (typeof value.label !== 'string' || !value.label.length || value.label.length > 200
+      || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value.label))) throw new Error('A label is 1..200 characters without control characters');
   if (action === 'click' && (![value.x, value.y].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)
       || (value.button !== undefined && !['left', 'right'].includes(value.button)))) throw new Error('Click coordinates must be in 0..1');
   if (action === 'type' && (typeof value.text !== 'string' || !value.text.length || value.text.length > 2000 || /[^\x20-\x7e\n\t]/.test(value.text))) {
@@ -50,4 +53,10 @@ export function validateAction(value) {
   if (action === 'key' && (!Array.isArray(value.keys) || value.keys.length < 1 || value.keys.length > 4 || value.keys.some(k => !keys.has(k)))) throw new Error('Invalid key combination');
   if (action === 'scroll' && (!Number.isInteger(value.amount) || Math.abs(value.amount) > 10 || value.amount === 0)) throw new Error('Scroll must be a nonzero integer in -10..10');
   return value;
+}
+
+/** What input.py gets of a validated action: everything but the label, which is only for the overlay. */
+export function inputCommand(action) {
+  const { label: _label, ...command } = action;
+  return command;
 }

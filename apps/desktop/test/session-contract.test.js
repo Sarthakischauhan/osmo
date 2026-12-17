@@ -8,7 +8,7 @@ test('every channel is unique, and renderer channels are separate from the ones 
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual(Object.keys(CHANNELS).sort(), [
     'audioBargeIn', 'audioFlush', 'audioFrame', 'audioMusic', 'audioPlay', 'audioReady', 'audioStart', 'audioStarted', 'audioStop',
-    'box', 'end', 'event', 'interrupt', 'move', 'openThread', 'send', 'showFull', 'snapshot', 'start', 'status',
+    'box', 'end', 'event', 'interrupt', 'move', 'openThread', 'overlayAction', 'overlayClear', 'send', 'showFull', 'snapshot', 'start', 'status',
   ]);
 });
 

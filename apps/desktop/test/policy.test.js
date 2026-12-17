@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPOTIFY_PLAYER_ORIGIN, allowMediaKeys, allowMicrophone, localAppUrl, trustedFrame, validateAction } from '../src/policy.js';
+import { SPOTIFY_PLAYER_ORIGIN, allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, trustedFrame, validateAction } from '../src/policy.js';
 test('native bridge accepts only loopback HTTP origins', () => {
   assert.equal(localAppUrl(), 'http://127.0.0.1:8787');
   for (const url of ['https://example.com', 'file:///tmp/app.html', 'http://localhost.evil', 'http://user:pass@localhost', 'http://localhost/path']) assert.throws(() => localAppUrl(url));
@@ -34,4 +34,22 @@ test('Widevine is allowed only for the workspace window: the Osmo page and the S
 test('input validates bounds and rejects unknown commands, text and key injection', () => {
   assert.deepEqual(validateAction({ action: 'click', x: 0.5, y: 0.2 }), { action: 'click', x: 0.5, y: 0.2 });
   for (const action of [{action:'exec',command:'ls'}, {action:'click',x:NaN,y:0}, {action:'click',x:1.1,y:0}, {action:'type',text:'x'.repeat(2001)}, {action:'type',text:'\u0001'}, {action:'key',keys:['enter;rm']}, {action:'scroll',amount:100}, {action:'screenshot',command:'ls'}]) assert.throws(() => validateAction(action));
+});
+test('click, type, key and scroll may name their target with a short label; a screenshot may not', () => {
+  assert.deepEqual(validateAction({ action: 'click', x: 0.5, y: 0.2, label: 'the Send button' }), { action: 'click', x: 0.5, y: 0.2, label: 'the Send button' });
+  for (const action of [
+    { action: 'type', text: 'hi', label: 'the search field' }, { action: 'key', keys: ['enter'], label: 'Submit' },
+    { action: 'scroll', amount: -3, label: 'the results list' }, { action: 'click', x: 0, y: 1, label: 'x'.repeat(200) },
+    { action: 'click', x: 0, y: 0, label: 'Réglages — « Envoyer »' },
+  ]) assert.deepEqual(validateAction(action), action);
+  for (const label of ['', 'x'.repeat(201), 'two\nlines', 'tab\there', 'bell\u0007', 'del\u007f', 'c1\u0085', 'line\u2028sep', 42, null, ['Send']]) {
+    assert.throws(() => validateAction({ action: 'click', x: 0.5, y: 0.5, label }), undefined, JSON.stringify(label));
+  }
+  assert.throws(() => validateAction({ action: 'screenshot', label: 'the screen' }), /Unsupported/);
+});
+test('the label never reaches input', () => {
+  const action = validateAction({ action: 'click', x: 0.5, y: 0.2, button: 'right', label: 'the Send button' });
+  assert.deepEqual(inputCommand(action), { action: 'click', x: 0.5, y: 0.2, button: 'right' });
+  assert.deepEqual(inputCommand({ action: 'type', text: 'hi' }), { action: 'type', text: 'hi' });
+  assert.equal(action.label, 'the Send button');
 });

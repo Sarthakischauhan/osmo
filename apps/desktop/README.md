@@ -106,6 +106,19 @@ clicks, types, presses keys and scrolls. A run acts only through the desktop app
 every action, so a reconnect or a server restart does not strand a run); disconnecting or revoking consent stops
 pending native work without granting another thread control.
 
+**Seeing what the agent does.** While computer support is on, a transparent, click-through overlay window
+(`/#overlay` of the same page, drawn by `@osmo/action-overlay` with three.js) covers the primary display and shows
+each action as it happens: the agent's cursor gliding to the target and clicking, the text it types, the keys it
+presses, its scrolls, and a brief look when it takes a screenshot, with the agent's own short name for the target
+(`label`, for example "the Send button") beside it. Main tells the overlay just before each action and waits a
+moment (420 ms before a click, 120 ms before typing, keys or a scroll) so the cursor arrives before the real
+input does (`src/overlay.js`). The overlay never takes the mouse or the focus, so typing still goes where the agent
+aimed it, and it is taken off the screen for each screenshot (and excluded from captures where the OS supports
+it), so the vision model never sees it. Its preload (`src/overlay-preload.cjs`) only listens: the page cannot
+reach the session or computer support. If the overlay fails or crashes, the action runs anyway and the page
+reloads. To turn it off, uncheck **Show agent actions on screen** in the Osmo menu, or launch with
+`OSMO_ACTION_OVERLAY=0`. Without WebGL it draws nothing.
+
 The app rejects requests unless native consent is active, validates each input, serializes native
 operations, rejects iframe IPC, and invalidates in-flight operations when control stops. The stop
 shortcut also kills a running input subprocess. Moving the pointer to a screen corner triggers
@@ -147,7 +160,8 @@ automatic updates are still follow-up release work.
 `.github/workflows/desktop.yml` builds the production DMG on a macOS (Apple silicon) runner for every
 push to `main` and every pull request, installs `Osmo.app` from it and runs
 `node scripts/smoke-packaged.js <Osmo.app/Contents/MacOS/Osmo>`: the bundled server must start and
-prove the launch's token, and the workspace, orb and audio windows must render the web app. The DMG is
+prove the launch's token, and the workspace, orb, audio and overlay windows must render the web app (the
+overlay with WebGL or, on a runner without a GPU, without it; the log says which). The DMG is
 kept as a run artifact for 7 days. CI has no signing secrets, so its build is unsigned
 (`CSC_IDENTITY_AUTO_DISCOVERY=false`) and not VMP-signed (`OSMO_VMP_SIGN=skip`). A signed release would
 need a Developer ID certificate (`CSC_LINK`, `CSC_KEY_PASSWORD`), notarization credentials

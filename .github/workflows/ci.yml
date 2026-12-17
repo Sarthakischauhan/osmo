@@ -40,6 +40,50 @@ jobs:
       - name: Build the web app
         run: make build
 
+  overlay-shots:
+    name: Overlay screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.2
+      # The screenshot script runs TypeScript directly with Node's type stripping.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Cache Bun packages and the Electron download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/electron
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # The package's own vite: workspaces install isolated, so a bare `bunx vite` at the root would fetch one from npm.
+      - name: Build the overlay demo
+        working-directory: packages/action-overlay
+        run: ./node_modules/.bin/vite build --config vite.demo.config.ts
+      - name: Serve the demo
+        working-directory: packages/action-overlay
+        run: |
+          nohup ./node_modules/.bin/vite preview --config vite.demo.config.ts --port 4174 --strictPort > /tmp/overlay-preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4174/ > /dev/null && exit 0; sleep 1; done
+          cat /tmp/overlay-preview.log
+          exit 1
+      - name: Screenshot every scene (Chrome, WebGL in software)
+        run: node --experimental-strip-types apps/web/e2e/action-overlay-shots.ts action-overlay-shots
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: action-overlay-shots
+          path: action-overlay-shots/
+          retention-days: 7
+          if-no-files-found: warn
+
   server:
     name: Server (mypy, tests, simulated agent sessions)
     runs-on: ubuntu-latest

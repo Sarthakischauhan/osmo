@@ -15,7 +15,7 @@ from core_ai.types import Message, StreamEvent
 from fastapi.testclient import TestClient
 
 from conftest import FakeGrok, make_client, xai_key_store
-from symphony_server.agent.computer import NOT_ENABLED, ComputerTool, Desktops, DesktopSession
+from symphony_server.agent.computer import LABEL_MAX, NOT_ENABLED, ComputerTool, Desktops, DesktopSession, label
 from symphony_server.agent.link import RUN_MODEL, RUN_THREAD
 from symphony_server.protocol import DesktopRequest, DesktopResult
 from symphony_server.settings import Settings
@@ -223,14 +223,43 @@ async def test_every_action_comes_back_with_a_look_at_the_screen(linked: tuple[D
     assert clicked == {"done": "click", "screen": "Safari opened; its address bar is at (0.5, 0.08).", "width": 1440, "height": 900}
     assert typed == {"done": "type"}
     assert waited["done"] == "wait" and "screen" in waited
-    # Only what the desktop app accepts is sent: no target, question or observe flag.
+    # Only what the desktop app accepts is sent: the target as the label it shows, no question or observe flag.
     assert desktop.asked == [
-        {"action": "click", "x": 0.52, "y": 0.96, "button": "left"},
+        {"action": "click", "x": 0.52, "y": 0.96, "button": "left", "label": "the Safari icon"},
         {"action": "screenshot"},
         {"action": "type", "text": "apple.com"},
         {"action": "screenshot"},
     ]
     assert [c["messages"][1].content[0]["text"] for c in registry.calls] == ["Did Safari open?", AFTER_ACTION]
+
+
+async def test_the_target_goes_to_the_desktop_as_the_label_beside_its_cursor(linked: tuple[Desktops, FakeDesktop]) -> None:
+    desktops, desktop = linked
+    tool = ComputerTool(Access(Registry()), desktops)  # type: ignore[arg-type]
+
+    await act(tool, action="click", x=0.5, y=0.5, target="  Send\tbutton  ", observe=False)
+    await act(tool, action="type", text="hi", target="the\x00 search\nfield\x7f", observe=False)
+    await act(tool, action="key", keys=["enter"], target="", observe=False)
+    await act(tool, action="scroll", amount=-3, target=" \t\n ", observe=False)
+    await act(tool, action="observe", question="Is it sent?")
+
+    assert desktop.asked == [
+        {"action": "click", "x": 0.5, "y": 0.5, "button": "left", "label": "Send button"},
+        {"action": "type", "text": "hi", "label": "the search field"},
+        # No target, or only whitespace: no label at all.
+        {"action": "key", "keys": ["enter"]},
+        {"action": "scroll", "amount": -3},
+        # A screenshot never carries a label.
+        {"action": "screenshot"},
+    ]
+
+
+async def test_a_label_has_no_control_characters_and_at_most_its_maximum_length() -> None:
+    assert label("a\x00b\x1bc\x85d\u200be") == "a b c d\u200be"
+    assert label("\r\n") == ""
+    long = label("x" * (LABEL_MAX - 1) + " " + "y" * 50)
+    assert len(long) == LABEL_MAX - 1 and long == "x" * (LABEL_MAX - 1)
+    assert len(label("z" * 500)) == LABEL_MAX
 
 
 async def test_a_failed_look_after_an_action_still_says_the_action_happened(linked: tuple[Desktops, FakeDesktop]) -> None:
@@ -285,7 +314,7 @@ def test_an_agent_run_operates_the_desktop_of_its_thread_until_revoked(grok: Fak
         assert started["status"] == "running"
 
         request = next_event(ws, "desktop.request")
-        assert request["action"] == {"action": "click", "x": 0.8, "y": 0.2, "button": "left"}
+        assert request["action"] == {"action": "click", "x": 0.8, "y": 0.2, "button": "left", "label": "Settings"}
         # Only the socket the request went to can answer it.
         with client.websocket_connect("/ws") as other:
             other.send_json({"type": "desktop.result", "requestId": request["requestId"], "result": {"ok": "wrong socket"}})
