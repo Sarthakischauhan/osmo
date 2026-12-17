@@ -1,7 +1,7 @@
 """The agent browser: one CDP browser session per Osmo thread, driven by Osmo's browser tools and by the user.
 
 `BrowserSessions` owns the sessions, keyed by thread id (the agent runs of a thread pass it to the tools through
-`BrowserRunLink`). A thread's first browser tool call launches a headless Chrome on a throwaway profile, shows an
+`RUN_BROWSER`, set per run by agent.link.RunLink). A thread's first browser tool call launches a headless Chrome on a throwaway profile, shows an
 `agent browser` widget on the thread's canvas and starts a CDP screencast: every frame Chrome sends becomes a
 `widget.update` for that widget. The session outlives the run that opened it: later runs of the thread reuse
 it and the widget keeps streaming between runs. It closes only on an explicit close (`BrowserSessions.close`, from
@@ -34,12 +34,10 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from core_harness import Addon
-
+from symphony_server.agent.link import RUN_THREAD
 from symphony_server.browser.cdp import BrowserError
 from symphony_server.browser.chrome import BrowserUnavailable
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
@@ -49,8 +47,6 @@ from symphony_server.widgets import BrowserProps, BrowserWidget, WidgetBoard, re
 
 log = logging.getLogger("symphony.browser")
 
-# The key of RunContext.metadata that carries the thread an agent run belongs to (the key of its browser).
-THREAD_ID = "thread_id"
 # A browser nobody has used (no tool call, no user input, no thread opened) for this long is closed.
 IDLE_CLOSE_SECONDS = 30 * 60
 # How often `watch_idle` looks for idle browsers.
@@ -221,18 +217,5 @@ async def discard(thread_id: str, event: ServerEvent) -> None:
     del thread_id, event
 
 
-# The thread whose agent run's tools are running; set per run by BrowserRunLink, as DesktopRunLink does for the desktop.
-RUN_BROWSER: ContextVar[str | None] = ContextVar("osmo_browser", default=None)
-
-
-class BrowserRunLink(Addon):
-    """Tells the browser tools of an agent run which thread's browser they act on."""
-
-    name = "osmo_browser_link"
-
-    def __init__(self, thread_id: str | None) -> None:
-        self.thread_id = thread_id
-
-    async def before_run(self, **payload: Any) -> None:
-        """Point the run's browser tools at this thread's browser."""
-        RUN_BROWSER.set(self.thread_id)
+# The thread whose agent run's tools are running (agent.link.RunLink sets it per run); the key of its browser.
+RUN_BROWSER = RUN_THREAD

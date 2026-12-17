@@ -44,9 +44,10 @@ from symphony_server.agent.approvals import (
     ApprovalPayload,
     ApprovalResolvedPayload,
 )
-from symphony_server.agent.computer import DesktopSession
+from symphony_server.agent.computer import Desktops, DesktopSession
 from symphony_server.agent.durable import RUN_RESUMED, DurableRunBackend
-from symphony_server.browser.sessions import THREAD_ID, BrowserSessions
+from symphony_server.agent.link import MODEL_ID, THREAD_ID
+from symphony_server.browser.sessions import BrowserSessions
 from symphony_server.observability import AgentUsagePayload, agent_usage
 from symphony_server.protocol import (
     AgentUpdate,
@@ -107,12 +108,13 @@ class CompletedPayload(BaseModel):
 class AgentRuns:
     """Every agent run of this server, by run id; observers by thread id."""
 
-    def __init__(self, backend: DurableRunBackend, storage: Storage, broker: ApprovalBroker, access: ModelAccess, model_id: str, browsers: BrowserSessions, *, desktops: dict[str, DesktopSession] | None = None, auto_model: bool = False) -> None:
+    def __init__(self, backend: DurableRunBackend, storage: Storage, broker: ApprovalBroker, access: ModelAccess, model_id: str, browsers: BrowserSessions, *, desktops: Desktops | None = None, auto_model: bool = False) -> None:
         self.backend, self.storage, self.broker, self.access, self.model_id = backend, storage, broker, access, model_id
         self.auto_model = auto_model
         # The model chosen in the app (agent/runs.py); it wins over OSMO_AGENT_MODEL and automatic selection.
         self.chosen_model: str | None = storage.setting(AGENT_MODEL_SETTING)
-        self.desktops = desktops if desktops is not None else {}
+        # The desktop each thread's open voice socket offers its runs (computer support).
+        self.desktops = desktops if desktops is not None else Desktops()
         self.browsers = browsers
         # A thread's browser session shows its widget on the thread (whoever observes it).
         self.browsers.show = self.show
@@ -150,12 +152,17 @@ class AgentRuns:
         self.storage.interrupt_unfinished(INTERRUPTED, keep=frozenset(adopted))
         return adopted
 
-    def observe(self, thread_id: str, observer: AgentObserver) -> None:
+    def observe(self, thread_id: str, observer: AgentObserver, desktop: DesktopSession | None = None) -> None:
+        """`observer` follows `thread_id`'s runs from now on, and its runs use `desktop` for the computer."""
         self.observers[thread_id] = observer
+        if desktop is not None:
+            self.desktops.attach(thread_id, desktop)
 
-    def unobserve(self, thread_id: str, observer: AgentObserver) -> None:
+    def unobserve(self, thread_id: str, observer: AgentObserver, desktop: DesktopSession | None = None) -> None:
         if self.observers.get(thread_id) is observer:
             del self.observers[thread_id]
+        if desktop is not None:
+            self.desktops.detach(thread_id, desktop)
 
     def choose_model(self, model_id: str | None) -> None:
         """Run agents on `model_id` from now on; None goes back to OSMO_AGENT_MODEL or automatic selection."""
@@ -198,7 +205,7 @@ class AgentRuns:
             return candidates[0]
         return next((model for model in candidates if model.split(":", 1)[1] in available), None)
 
-    async def start(self, thread_id: str, task: str, *, desktop: DesktopSession | None = None) -> AgentRunRecord | str:
+    async def start(self, thread_id: str, task: str) -> AgentRunRecord | str:
         """Submit `task` for `thread_id`; the record, or why it could not start."""
         model_id = await self.select_model()
         provider = model_id.split(":", 1)[0]
@@ -206,13 +213,10 @@ class AgentRuns:
             label = PROVIDERS[provider].label if provider in PROVIDERS else model_id
             return f"the agent model ({model_id}) needs {label} connected"
         session_id = f"agent-{secrets.token_hex(8)}"
-        if desktop is not None:
-            self.desktops[session_id] = desktop
         request = RunRequest(message=task[:TASK_MAX], session_id=session_id, model_id=model_id)
         try:
-            state = await self.backend.submit(RunSubmission(RunContext(session_id=session_id, metadata={THREAD_ID: thread_id}), request))
+            state = await self.backend.submit(RunSubmission(RunContext(session_id=session_id, metadata={THREAD_ID: thread_id, MODEL_ID: model_id}), request))
         except RunCapacityError as exc:
-            self.desktops.pop(session_id, None)
             return f"the server is busy: {exc}"
         now = time.time()
         record = AgentRunRecord(runId=state.run_id, threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
@@ -285,9 +289,6 @@ class AgentRuns:
     async def on_event(self, run_id: str, event: ControlPlaneEvent) -> None:
         record = self.runs[run_id]
         kind = event.event_type
-        if kind in ("run_completed", "run_failed", "run_limit_exceeded", "run_cancelled"):
-            session_id = self.sessions.get(run_id, "")
-            self.desktops.pop(session_id, None)
         if kind == "tool_execution_started":
             started = ToolStartedPayload.model_validate(event.payload)
             phase = activity_label(started.tool_name, started.arguments)
@@ -422,7 +423,6 @@ class AgentDesk:
 
     runs: AgentRuns
     thread_id: str = ""
-    desktop: DesktopSession | None = None
 
     def mine(self, run_id: str) -> AgentRunRecord | None:
         record = self.runs.get(run_id)
@@ -438,8 +438,10 @@ class RunAgentTool(Tool):
         super().__init__(
             name="run_agent",
             description=(
-                "Start a background agent for multi-step work (research, comparisons, drafting, browsing). "
-                "Returns a run_id at once; keep talking. You will be told when it needs approval, fails or is done."
+                "Hand a task to the background agent: research, comparisons, drafting, browsing, widgets on screen, "
+                "notes and calendar work, and anything on the user's computer. Write the task in full and self-contained "
+                "(the agent cannot hear the user). Returns a run_id at once; keep talking. You will be told when it "
+                "needs approval, fails or is done."
             ),
             parameters=RUN_AGENT_PARAMETERS,
         )
@@ -450,7 +452,7 @@ class RunAgentTool(Tool):
         task = str(args.get("task", "")).strip()
         if not task:
             return json.dumps({"error": "task must say what to do"})
-        started = await self.desk.runs.start(self.desk.thread_id, task, desktop=self.desk.desktop)
+        started = await self.desk.runs.start(self.desk.thread_id, task)
         if isinstance(started, str):
             return json.dumps({"error": started})
         return json.dumps({"run_id": started.runId, "status": started.status, "say": "If you have not said so yet, say in one line that you started on it."})

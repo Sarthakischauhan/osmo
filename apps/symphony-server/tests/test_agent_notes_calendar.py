@@ -167,8 +167,8 @@ def test_the_agent_reads_the_calendar_and_notes_then_writes_a_prep_note(tmp_path
         answer(grok, "On it.", "r1-ack")
         run, asked = settle(client, run_id)
 
-    assert {"vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"} <= agent.offered
-    assert "web_search" not in agent.offered
+    assert {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"} <= agent.offered
+    assert not {"set_voice", "music_play"} & agent.offered
     # It saw the meeting in the calendar and the client note's text.
     [day] = agent.results["calendar_events"]
     assert [(e["title"], e["start"]) for e in day["events"]] == [("Acme renewal", "2030-01-08T10:00:00-08:00")]

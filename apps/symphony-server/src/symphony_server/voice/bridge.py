@@ -117,7 +117,7 @@ class VoiceBridge:
         self.desktop = DesktopSession(self.emit)
         self.agents, self.storage, self.access, self.board = agents, storage, access, board
         self.previews = SessionPreviews(access, previews)
-        self.desk = AgentDesk(agents, desktop=self.desktop)
+        self.desk = AgentDesk(agents)
         self.transcript = Transcript(storage, instructions)
         self.switch = VoiceSwitch(self)
         sink = VoiceToolSink(self.emit, self.transcript, self.switch.configure)
@@ -128,7 +128,6 @@ class VoiceBridge:
             broker=broker,
             approval_tools=approval_tools,
             session_id=f"voice-{secrets.token_hex(6)}",
-            desktop=self.desktop,
             sink=sink,
             emit=self.emit,
             set_state=self.set_state,
@@ -166,8 +165,10 @@ class VoiceBridge:
             for task in tuple(self.tasks):
                 task.cancel()
             if self.thread is not None:
-                self.agents.unobserve(self.thread.id, self)
+                self.agents.unobserve(self.thread.id, self, self.desktop)
             self.broker.deny_session(self.calls.approvals.session_id)
+            # Computer support belongs to the socket: it ends with it, not with a voice session.
+            self.desktop.configure(False)
             await self.close_voice()
 
     def spawn(self, work: Coroutine[Any, Any, None]) -> None:
@@ -250,11 +251,12 @@ class VoiceBridge:
         if thread is None:
             thread = self.storage.create_thread()
         if self.thread is not None:
-            self.agents.unobserve(self.thread.id, self)
+            self.agents.unobserve(self.thread.id, self, self.desktop)
         self.thread = thread
         self.transcript.thread_id = thread.id
         self.desk.thread_id = thread.id
-        self.agents.observe(thread.id, self)
+        # The thread's runs use this socket's desktop (computer support), also those started before it connected.
+        self.agents.observe(thread.id, self, self.desktop)
         await self.emit(ThreadEvent(thread=thread))
         # A browser the thread already has (a reconnect, a reload) is shown again, with the page it is on.
         session = self.agents.browsers.sessions.get(thread.id)
@@ -342,8 +344,7 @@ class VoiceBridge:
             await voice.add_message("assistant" if message.role == "assistant" else "user", message.text)
 
     async def close_voice(self) -> None:
-        """Close the voice session, storing the answers still held."""
-        self.desktop.configure(False)
+        """Close the voice session, storing the answers still held. Computer support stays on: runs still use it."""
         voice, self.voice = self.voice, None
         self.turns.idle.set()
         # Transcripts still owed will not come now; keep the answers anyway.
