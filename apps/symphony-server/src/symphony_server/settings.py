@@ -18,8 +18,6 @@ from symphony_server.notes.index import Vault, parse_vaults
 
 DEFAULT_CREDENTIALS_FILE = "~/.config/osmo/credentials.enc"
 DEFAULT_DATABASE_FILE = "~/.config/osmo/osmo.db"
-# Turn budget of one background agent run: browsing tasks need dozens of steps.
-DEFAULT_AGENT_MAX_TURNS = 60
 # The vault Osmo uses when OSMO_VAULTS is unset, and where its search index lives (rebuilt from the notes).
 DEFAULT_VAULT_DIR = "~/Osmo/Notes"
 DEFAULT_MUSIC_DIR = "~/Music"
@@ -150,7 +148,6 @@ class Settings:
     exa_api_key: str | None = None
     # SQLite file for threads, messages, agent runs, usage and settings; None keeps them in memory.
     database_file: Path | None = None
-    agent_max_turns: int = DEFAULT_AGENT_MAX_TURNS
     agent_model: str = DEFAULT_AGENT_MODEL
     # When no explicit model is configured, prefer a connected subscription for agent runs.
     agent_model_auto: bool = False
@@ -194,7 +191,6 @@ class Settings:
             browser_rules=DomainRules.parse(os.getenv("OSMO_BROWSER_RULES")),
             exa_api_key=os.getenv("EXA_API_KEY") or None,
             database_file=Path(os.getenv("OSMO_DATABASE_FILE") or DEFAULT_DATABASE_FILE).expanduser(),
-            agent_max_turns=int(os.getenv("OSMO_AGENT_MAX_TURNS") or DEFAULT_AGENT_MAX_TURNS),
             agent_model=os.getenv("OSMO_AGENT_MODEL") or DEFAULT_AGENT_MODEL,
             agent_model_auto=not bool(os.getenv("OSMO_AGENT_MODEL")),
             approval_tools=approval_tools(os.getenv("OSMO_APPROVAL_TOOLS")),

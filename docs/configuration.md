@@ -68,7 +68,6 @@ OpenRouter uses its documented PKCE key exchange. Vercel uses Sign in with Verce
 | `OSMO_TOOLS` | Comma-separated categories: `search`, `osmo`, `vault`, `calendar`, `music`, `browser`, `desktop`. All except `browser` and `desktop` are enabled by default (the desktop app adds `desktop` when it starts its own server). |
 | `EXA_API_KEY` | Lifts Exa's shared rate limit for web search. |
 | `OSMO_AGENT_MODEL` | Explicit background-agent model; when unset, uses the connected-provider selection above. |
-| `OSMO_AGENT_MAX_TURNS` | Maximum turns per run; default `60`. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional tracing of each spoken turn to Langfuse. |
 | `LANGFUSE_BASE_URL` | Langfuse URL for a non-EU host. |
 

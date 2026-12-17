@@ -156,7 +156,7 @@ def osmo_core_config(
         # The run's thread (its browser and desktop) and model (what reads the screen unless a vision model is set).
         return RunLink(context.metadata.get(THREAD_ID), context.metadata.get(MODEL_ID))
 
-    return build_config(
+    config = build_config(
         registry=access.registry,
         model_id=settings.agent_model,
         system_prompt=AGENT_INSTRUCTIONS,
@@ -164,8 +164,12 @@ def osmo_core_config(
         persistence=persistence or SQLitePersistence(SQLiteDatabase()),
         context_limits=dict(context_limits),
         addon_factories=[approvals, run_link],
-        max_turns=settings.agent_max_turns,
+        tool_result_max_chars=None,
     )
+    # Runs are not capped: no turn, tool-call, runtime or token limit, and tool results are not cut. core_server
+    # types max_turns as a positive int, but the harness reads None as no limit.
+    config.max_turns = None  # type: ignore[assignment]
+    return config
 
 
 AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant hands you one task while it keeps talking with the user. Do the task with your tools, then finish with the result, which the voice assistant reads out.
