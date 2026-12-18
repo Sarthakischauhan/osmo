@@ -1,6 +1,7 @@
 // Timing for everything the overlay draws. Pure math, no three.js: every animation is a function of the time since
 // its action started, so a frame at time t always looks the same however often (or rarely) frames were drawn.
 
+import { ARROW_HEADING } from "./cursorShape";
 import type { Point } from "./types";
 
 /** The desktop app shows a click, waits this long, then really clicks. The cursor's press must land by then. */
@@ -100,6 +101,8 @@ export interface Motion {
   to: Point;
   start: number;
   duration: number;
+  /** A point's flight (no click waits on it): the cursor turns to face where it goes and swoops up in scale. */
+  flight?: boolean;
 }
 
 export function planMotion(from: Point, to: Point, start: number, reducedMotion = false): Motion {
@@ -345,3 +348,107 @@ export const ANNOTATION_HOLD_MS = {
 } as const;
 /** An annotation fades out over this long after its hold. */
 export const ANNOTATION_FADE_MS = 420;
+
+// ---------------------------------------------------------------------------------------------- point (flight)
+
+/** A point flies the cursor somewhere without clicking, so nothing caps it by the click lead: it takes a longer,
+ * smoother arc than a click's travel, Clicky-style. */
+export const FLIGHT_MIN_MS = 450;
+export const FLIGHT_MAX_MS = 900;
+export const REDUCED_FLIGHT_MS = 200;
+/** How much bigger the cursor gets at the middle of a long flight (the swoop). */
+export const SWOOP_SCALE = 1.26;
+/** A flight shorter than this swoops less, in proportion. */
+const SWOOP_FULL_DISTANCE = 420;
+/** The flight's arc never peaks closer than this to the top of the screen. */
+const FLIGHT_TOP_MARGIN = 10;
+/** The direction the resting pointer points, from its body to its tip, radians on the screen (y down): up and a
+ * little left, like a system arrow. The cursor turns away from it in flight and back to it on arrival. */
+export const POINTER_HEADING = ARROW_HEADING;
+
+/** How long a point's flight over `distance` CSS px takes: grows with the square root of the distance, 450 to 900 ms. */
+export function flightDuration(distance: number, reducedMotion = false): number {
+  if (!(distance > 0.5)) return 0;
+  if (reducedMotion) return REDUCED_FLIGHT_MS;
+  return clamp(300 + 13 * Math.sqrt(distance), FLIGHT_MIN_MS, FLIGHT_MAX_MS);
+}
+
+/** The control point of a flight's arc: like a click's travel it bows upward (the up-facing perpendicular), but much
+ * more, and the midpoint is also lifted straight up, so even a vertical flight loops a little. The arc's peak is kept on
+ * screen. With reduced motion: the midpoint, a straight line. */
+export function flightControl(from: Point, to: Point, reducedMotion = false, viewport?: { width: number; height: number }): Point {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  if (reducedMotion || dist < 1) return mid;
+  const bend = Math.min(dist * 0.24, 160);
+  const lift = Math.min(dist * 0.14, 90);
+  let nx = -dy / dist;
+  let ny = dx / dist;
+  if (ny > 0 || (ny === 0 && nx < 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const c = { x: mid.x + nx * bend, y: mid.y + ny * bend - lift };
+  // The quadratic's middle is (from + 2c + to) / 4: keep it below the top margin, and inside the sides when known.
+  c.y = Math.max(c.y, 2 * FLIGHT_TOP_MARGIN - mid.y);
+  if (viewport) c.x = clamp(c.x, 2 * FLIGHT_TOP_MARGIN - mid.x, 2 * (viewport.width - FLIGHT_TOP_MARGIN) - mid.x);
+  return c;
+}
+
+export function planFlight(from: Point, to: Point, start: number, reducedMotion = false, viewport?: { width: number; height: number }): Motion {
+  const duration = flightDuration(Math.hypot(to.x - from.x, to.y - from.y), reducedMotion);
+  return { from, to, start, duration, control: flightControl(from, to, reducedMotion, viewport), flight: true };
+}
+
+/** The direction of travel at curve parameter `u`, radians on the screen (atan2 with y down). */
+export function headingAt(m: Pick<Motion, "from" | "control" | "to">, u: number): number {
+  const k = clamp01(u);
+  let tx = 2 * (1 - k) * (m.control.x - m.from.x) + 2 * k * (m.to.x - m.control.x);
+  let ty = 2 * (1 - k) * (m.control.y - m.from.y) + 2 * k * (m.to.y - m.control.y);
+  // A straight curve's tangent vanishes at an end only when the control sits on it; fall back to the chord.
+  if (Math.hypot(tx, ty) < 1e-9) {
+    tx = m.to.x - m.from.x;
+    ty = m.to.y - m.from.y;
+  }
+  return Math.atan2(ty, tx);
+}
+
+/** An angle brought into -π..π. */
+export function wrapAngle(a: number): number {
+  const t = (((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return t - Math.PI;
+}
+
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const k = clamp01((x - edge0) / (edge1 - edge0));
+  return k * k * (3 - 2 * k);
+}
+
+/** How far the cursor is turned from its resting angle during a flight, radians on the screen (clockwise positive):
+ * it turns to face its direction of travel over the first part of the flight, follows the arc, and eases back to the
+ * resting angle as it lands, so the tip is upright on the target. 0 for a click's travel and with reduced motion.
+ * Unwrapped from the start of the flight (a quadratic's tangent turns less than half a turn), so it never jumps. */
+export function flightSpin(m: Motion, time: number, reducedMotion = false): number {
+  if (!m.flight || reducedMotion || m.duration <= 0) return 0;
+  const k = (time - m.start) / m.duration;
+  if (k <= 0 || k >= 1) return 0;
+  const h0 = headingAt(m, 0);
+  const facing = wrapAngle(h0 - POINTER_HEADING) + wrapAngle(headingAt(m, motionProgress(m, time)) - h0);
+  const weight = smoothstep(0, 0.2, k) * (1 - smoothstep(0.6, 1, k));
+  return facing * weight;
+}
+
+/** The swoop: the cursor's scale during a flight, 1 at both ends and up to SWOOP_SCALE in the middle of a long one. */
+export function swoopScale(m: Motion, time: number, reducedMotion = false): number {
+  if (!m.flight || reducedMotion || m.duration <= 0) return 1;
+  const k = (time - m.start) / m.duration;
+  if (k <= 0 || k >= 1) return 1;
+  const reach = clamp01(Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y) / SWOOP_FULL_DISTANCE);
+  return 1 + (SWOOP_SCALE - 1) * reach * Math.pow(Math.sin(Math.PI * k), 2);
+}
+
+/** The speech bubble of a point floats in this long after the cursor lands, and fades over this long after its hold. */
+export const BUBBLE_DELAY_MS = 40;
+export const BUBBLE_FADE_OUT_MS = 300;

@@ -11,10 +11,13 @@ import {
   arrivalTime,
   clamp,
   clamp01,
+  flightSpin,
   motionPoint,
   motionVelocity,
+  planFlight,
   planMotion,
   pressDepth,
+  swoopScale,
   type Motion,
 } from "./timeline";
 
@@ -29,6 +32,11 @@ export interface CursorFrame {
   tiltY: number;
   /** Speed in px/ms, for the shadow and glow. */
   speed: number;
+  /** Turn from the resting angle about the tip, radians on the screen (clockwise positive): a point's flight faces
+   * where it goes. 0 at rest and for a click's travel. */
+  spin: number;
+  /** Scale about the tip: above 1 mid-flight (the swoop). */
+  scale: number;
 }
 
 /** The cursor's lean follows its velocity through a damped spring, so it tips into a move and wobbles to rest after. */
@@ -76,6 +84,7 @@ export class CursorTrack {
   private activeUntil = -Infinity;
   private clearAt: number | null = null;
   private presses: number[] = [];
+  private reduced = false;
   private spring: Spring = { time: 0, x: 0, y: 0, vx: 0, vy: 0 };
 
   /** Whether the cursor has ever had a position. */
@@ -108,6 +117,16 @@ export class CursorTrack {
 
   /** Starts a move to `to` at `time`, from wherever the cursor is at that moment, and returns the arrival time. */
   moveTo(to: Point, time: number, opts: MoveOptions = {}): number {
+    return this.go(to, time, opts, false);
+  }
+
+  /** Starts a point's flight to `to` (a longer arc, turning to face where it goes, with a swoop) and returns the
+   * arrival time. No click waits on it, so it is not bound by the click lead. */
+  flyTo(to: Point, time: number, opts: MoveOptions = {}): number {
+    return this.go(to, time, opts, true);
+  }
+
+  private go(to: Point, time: number, opts: MoveOptions, flight: boolean): number {
     const reduced = opts.reducedMotion ?? false;
     const onScreen = this.visible(time);
     let from: Point;
@@ -118,7 +137,8 @@ export class CursorTrack {
     else from = opts.viewport ? entryPoint(to, opts.viewport) : to;
 
     this.spring = this.springAt(time);
-    this.motion = planMotion(from, to, time, reduced);
+    this.motion = flight ? planFlight(from, to, time, reduced, opts.viewport) : planMotion(from, to, time, reduced);
+    this.reduced = reduced;
     this.wake(time, onScreen);
     const arrival = arrivalTime(this.motion);
     this.keepAlive(arrival);
@@ -177,6 +197,8 @@ export class CursorTrack {
       tiltX: s.y,
       tiltY: s.x,
       speed: Math.hypot(v.x, v.y),
+      spin: this.motion ? flightSpin(this.motion, time, this.reduced) : 0,
+      scale: this.motion ? swoopScale(this.motion, time, this.reduced) : 1,
     };
   }
 

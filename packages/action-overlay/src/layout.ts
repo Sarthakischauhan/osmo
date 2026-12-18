@@ -49,3 +49,35 @@ export function placeBox(anchor: { x: number; y: number }, size: Size, viewport:
   y = Math.min(maxY, Math.max(margin, y));
   return { x, y, flippedX, flippedY };
 }
+
+export interface BubblePlacement {
+  /** Top-left corner of the bubble's body, CSS px. */
+  x: number;
+  y: number;
+  /** Which side of the body the tail comes out of, toward the cursor. */
+  tailSide: "left" | "right";
+  /** Where the tail meets the body, px down from its top. */
+  tailY: number;
+}
+
+/** The tail is this far from the body's corners at least. */
+export const BUBBLE_TAIL_INSET = 12;
+
+/** Places a point's speech bubble beside the cursor resting at `tip` (its body hangs down and right of the tip): to the
+ * right of the cursor, vertically centered on its body, or to the left of the tip when the right has no room. It is
+ * clamped on screen, and its tail points back at the cursor's body. */
+export function placeBubble(tip: { x: number; y: number }, size: Size, viewport: Size, margin = 12): BubblePlacement {
+  // The cursor's body is about 19 x 30 px down and right of its tip; the bubble keeps a short gap for its tail.
+  const bodyCenterY = tip.y + 13;
+  let x = tip.x + 34;
+  let tailSide: "left" | "right" = "left";
+  if (x + size.width > viewport.width - margin) {
+    x = tip.x - 16 - size.width;
+    tailSide = "right";
+  }
+  x = Math.min(Math.max(margin, viewport.width - margin - size.width), Math.max(margin, x));
+  let y = bodyCenterY - size.height / 2;
+  y = Math.min(Math.max(margin, viewport.height - margin - size.height), Math.max(margin, y));
+  const tailY = Math.min(size.height - BUBBLE_TAIL_INSET, Math.max(BUBBLE_TAIL_INSET, bodyCenterY - y));
+  return { x, y, tailSide, tailY };
+}

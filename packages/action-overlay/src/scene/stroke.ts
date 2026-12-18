@@ -17,6 +17,10 @@ export interface StrokeOptions {
   z?: number;
   renderOrder: number;
   opacity?: number;
+  /** Draw each pixel of the line once. A line's segments overlap at every joint (each has round caps), so a
+   * translucent line shows darker beads there; with this, the line writes depth at its own height and a fragment at
+   * the same height is rejected, so overlaps blend once. Things nearer the camera (the cursor) still draw over it. */
+  blendOnce?: boolean;
 }
 
 export class Stroke {
@@ -44,8 +48,9 @@ export class Stroke {
       linewidth: opts.width ?? 3,
       transparent: true,
       opacity: opts.opacity ?? 1,
-      depthTest: false,
-      depthWrite: false,
+      depthTest: opts.blendOnce ?? false,
+      depthWrite: opts.blendOnce ?? false,
+      depthFunc: THREE.LessDepth,
       toneMapped: false,
       worldUnits: false,
     });

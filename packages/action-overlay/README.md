@@ -4,6 +4,10 @@ Draws what Osmo's background agent does on the user's screen — its cursor trav
 presses, scrolls and screenshots — in 3D with three.js, on a transparent, click-through, full-screen canvas. In the
 spirit of Clicks and Skydive: the user should never wonder what the agent just did.
 
+It also lets the agent explain without touching anything, like Clicky's buddy cursor: it flies to a thing and says what
+it is, rings a region, frames a window, draws an arrow or a sketch, traces an SVG, or lays a diagram or a chart over
+the page.
+
 ## Use
 
 ```ts
@@ -16,6 +20,9 @@ overlay.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
 const action = fromDesktopAction({ action: "click", x: 0.62, y: 0.4, label: "the Send button" }, pointer);
 if (action) overlay.play(action);
 
+// Explaining, not acting: the agent's annotate tool.
+overlay.play(fromDesktopAction({ action: "annotate", annotation: { kind: "point", x: 0.62, y: 0.4, label: "Send is here" } })!);
+
 overlay.clear();   // the agent stopped: fade everything out
 overlay.dispose(); // stop drawing and free the GPU resources
 ```
@@ -23,14 +30,37 @@ overlay.dispose(); // stop drawing and free the GPU resources
 | | |
 |---|---|
 | `createActionOverlay(canvas, options?)` | Never throws. Without WebGL 2 it returns an overlay with `supported: false` whose methods do nothing. |
-| `play(action)` | Starts drawing an `OverlayAction` (`click`, `type`, `key`, `scroll`, `look`). A new action takes over from wherever the last one is. |
+| `play(action)` | Starts drawing an `OverlayAction`: an action (`click`, `type`, `key`, `scroll`, `look`) or an annotation (`point`, `highlight`, `arrow`, `sketch`, `svg`, `diagram`, `chart`). A new action takes over from wherever the last one is. |
 | `clear()` | Fades everything out over 300 ms. |
 | `resize(width, height, pixelRatio?)` | CSS px; the pixel ratio is capped at 2. |
 | `renderAt(time)` | Draws the frame at `time` on the overlay's clock. With `autoRender: false` it is the only way anything draws. |
-| `fromDesktopAction(action, pointer?)` | Maps the desktop app's `{action: 'click' \| 'type' \| 'key' \| 'scroll' \| 'screenshot', ...}` to an `OverlayAction`, clamping coordinates to 0..1, or returns `null` for anything malformed. |
+| `fromDesktopAction(action, pointer?)` | Maps the desktop app's `{action: 'click' \| 'type' \| 'key' \| 'scroll' \| 'screenshot' \| 'annotate', ...}` to an `OverlayAction`, clamping coordinates to 0..1, or returns `null` for anything malformed. |
+| `parseAnnotation(value)` | Validates an annotation the agent asked for: coordinates clamped, text trimmed and capped, long chart series thinned, `holdMs` clamped to 1..30 s; `null` for anything malformed or over the limits. Never throws. |
 
-Options: `theme` (`"dark"` default, or `"light"`), `reducedMotion`, `autoRender` (default `true`) and `now` (the clock,
-default `performance.now`).
+Options: `theme` (`"dark"` default, or `"light"`), `reducedMotion`, `autoRender` (default `true`), `now` (the clock,
+default `performance.now`) and `cursorStyle` (`"arrow"` default, or `"buddy"`).
+
+## Annotations
+
+All coordinates are 0..1 of the screen, like clicks. Each one draws itself on, stays `holdMs` once fully drawn (a
+default per kind: 2.6 s for a point, 4 s for a highlight or arrow, 5 s for a sketch or SVG, 9 s for a diagram or
+chart), then fades over 420 ms. `clear()` fades them all.
+
+| Kind | What it draws | Timing |
+|---|---|---|
+| `point` `{x, y, label?}` | The cursor flies there without clicking and a speech bubble beside it says `label`. | Flight 450–900 ms by distance; bubble 40 ms after landing; the cursor stays as long as the bubble. |
+| `highlight` `{rect, shape?, label?, accent?}` | `box` (hand-drawn rounded rect, the default), `circle` (a ring that goes round a little more than once), `underline` (a slight smile under it), or `window`: an exact frame round a window or widget with a soft glow and a title chip on its top edge carrying `label`, for "this browser window" or "this widget". A faint fill comes in after the trace; the label (not for windows) floats in below. | Trace 0.3–0.95 s (a window frame 0.38–0.76 s). |
+| `arrow` `{from, to, label?, accent?}` | A curve that always bows upward, like the cursor's moves, then the two strokes of its head; the label sits behind the tail. | Shaft 0.26–0.76 s, then the head in 190 ms. |
+| `sketch` `{strokes, label?, accent?}` | Freehand strokes, traced in order. | Each in time with its length; all in at most 1.6 s. |
+| `svg` `{paths: [{d, fill?, accent?}], viewBox?, rect?, label?}` | SVG path data fitted into `rect` (default: a centered square 40% of the screen's height) like `xMidYMid meet`, traced on path by path; `fill` paths fill in at 26% once drawn, holes kept open. | Staggered, all in at most 2 s. |
+| `diagram` `{nodes, edges, direction?, title?, rect?}` | A layered flow diagram on a translucent board, drawn node by node with edges traced after their nodes. | See `scene/diagram.ts`. |
+| `chart` `{chart: bar \| line \| pie, series, title?, unit?, rect?}` | 3D bars rising, lines tracing on, or a donut sweeping round, with axis labels. | See `scene/chart.ts`. |
+
+Accents: `indigo` (Osmo's, the default), `amber`, `green`, `red`, `white` (chalk on dark, ink on light).
+
+Rings, arrows, sketches and SVG drawings stack, up to 8: a ninth fades out the oldest. A diagram or a chart takes the
+board, so a new one replaces the last. A point's bubble is replaced by the next point, and goes when the cursor moves
+away for a click or for input somewhere else.
 
 ## The lead-time contract
 
@@ -44,11 +74,15 @@ desktop app hard-codes the same numbers (its tests read this file to check):
 
 ## How it is built
 
-- **Pure logic, no three.js** — `timeline.ts` (durations, easing, travel curve, every effect's state at time t),
-  `track.ts` (the cursor: position, visibility, press and a lean spring), `text.ts`, `keys.ts`, `layout.ts`,
-  `cursorShape.ts`, `desktop.ts`. All unit-tested in node.
+- **Pure logic, no three.js** — `timeline.ts` (durations, easing, travel and flight curves, every effect's state at
+  time t), `track.ts` (the cursor: position, visibility, press, a lean spring, a flight's turn and swoop), `annotate.ts`
+  (annotation shapes, trace schedules, label placement), `svgPath.ts` (SVG path data to polylines), `vector.ts`,
+  `text.ts`, `keys.ts`, `layout.ts`, `cursorShape.ts`, `desktop.ts`, plus the diagram layout and chart geometry. All
+  unit-tested in node.
 - **Scene** — `overlay.ts` owns the renderer and dispatches actions; `scene/` has one module per effect (`cursor`,
-  `ripple`, `pill`, `typing`, `keycaps`, `scroll`, `edges`); `textures.ts` draws the flat parts with a 2D canvas.
+  `ripple`, `pill`, `typing`, `keycaps`, `scroll`, `edges`, `bubble`, `highlight`, `arrow`, `sketch`, `svg`, `diagram`,
+  `chart`); `trace.ts` is what the traced annotations share and `stroke.ts` their fat, drawn-on line; `textures.ts`
+  draws the flat parts with a 2D canvas.
 - **Deterministic frames** — every animation is a function of time since its action started, never of frame deltas,
   so `renderAt(t)` gives the same picture for the same `play()` calls however frames were drawn before. That is what
   makes screenshots and tests reliable.
@@ -71,11 +105,30 @@ desktop app hard-codes the same numbers (its tests read this file to check):
   behind "…", and draws newlines as ↵ and tabs as ⇥. Keys are real keycaps with Mac legends (⌘ ⇧ ⌥ ⌃ ↵ ⇥ ⌫ …),
   pressed in order and released together.
 - A screenshot shows a thin indigo glow on the screen edges with one highlight sweeping round, about half a second.
-- `reducedMotion` replaces the curve with a short straight move, the ripple with a single ring, and shortens the rest.
+- A point flies like Clicky's buddy: a long arc (450–900 ms, its middle lifted well up the screen and kept on it),
+  turning about the tip to face the direction of travel, growing to about 1.26x at mid-flight and rising off the
+  screen so its shadow spreads (the swoop), then easing back to its resting angle and size so the tip lands upright on
+  the target. Its speech bubble wraps to 3 lines about 280 px wide, sits right of the cursor (left near the right edge)
+  with its tail pointing back at it, and pops out of the tail.
+- `cursorStyle: "buddy"` swaps the arrow for a glossy, rounded indigo triangle with a pale rim, the same clearcoat
+  material; its rounded tip is moved onto the exact target pixel, like the arrow's.
+- Annotation strokes are three's fat lines, revealed a segment at a time like stroke-dashoffset, eased like a hand
+  (slow off and on), each over a wide, faint copy of itself so it reads on any wallpaper. Hand-drawn shapes waver a
+  little, the same way every time (seeded by the region), and a box runs a short way past its start.
+- `reducedMotion` replaces the curve with a short straight move, the ripple with a single ring, and shortens the rest;
+  a point's flight is a 200 ms straight move with no turn or swoop, arrows are straight, and annotations fade in whole
+  instead of being traced.
 
 ## Develop
 
 ```sh
 bunx tsc -p tsconfig.json
 bunx vitest run
+./node_modules/.bin/vite build --config vite.demo.config.ts && ./node_modules/.bin/vite preview --config vite.demo.config.ts
 ```
+
+The demo (`demo/`) is a fake desktop with the overlay on top: `?scene=` one of `click`, `right-click`, `type`, `key`,
+`scroll`, `look`, `sequence`, `point`, `buddy`, `highlight`, `window`, `arrow`, `sketch`, `svg`, `diagram`,
+`chart-bar`, `chart-line`, `chart-pie` or `teach` (point, ring, arrow, then a diagram, as Clicky would explain
+something), with `?at=ms` to freeze a frame, `?theme=light`, `?reduced=1` and `?cursor=buddy`. CI screenshots every
+scene's named frames with `apps/web/e2e/action-overlay-shots.ts`.

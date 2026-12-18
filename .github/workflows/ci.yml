@@ -43,7 +43,8 @@ jobs:
   overlay-shots:
     name: Overlay screenshots
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # About 60 frames (the agent's actions and its annotations), each rendered in software WebGL.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2

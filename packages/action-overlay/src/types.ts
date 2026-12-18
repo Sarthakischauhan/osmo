@@ -85,6 +85,9 @@ export interface OverlayOptions {
   autoRender?: boolean;
   /** The clock animations run on, ms. Defaults to performance.now. */
   now?: () => number;
+  /** The agent's cursor: a 3D arrow pointer ("arrow", default) or a glossy rounded indigo triangle ("buddy", like
+   * Clicky's companion cursor). Both keep the tip on the exact target pixel. */
+  cursorStyle?: "arrow" | "buddy";
 }
 
 export interface ActionOverlay {

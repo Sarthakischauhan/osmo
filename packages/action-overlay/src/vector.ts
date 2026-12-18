@@ -75,14 +75,18 @@ export function cubic(p0: Point, p1: Point, p2: Point, p3: Point, segments = 24)
   });
 }
 
+/** The radii of an ellipse that rings a `w` x `h` box without cutting its corners: the box's half sizes times √2 (the
+ * smallest such ellipse of the box's own proportions), plus a little room. */
+export function ringRadii(w: number, h: number): { rx: number; ry: number } {
+  return { rx: (w / 2) * Math.SQRT2 + 6, ry: (h / 2) * Math.SQRT2 + 6 };
+}
+
 /** An ellipse round the box (x, y, w, h), drawn the way a hand rings something: it starts at the top left, goes round
  * a little more than once and ends just past where it began. `wobble` (0..1) breaks the perfect curve. */
 export function handRing(x: number, y: number, w: number, h: number, wobble = 0.35, segments = 72): Point[] {
   const cx = x + w / 2;
   const cy = y + h / 2;
-  // Room round the box so the ring does not cut through what it rings.
-  const rx = w / 2 + Math.max(10, w * 0.08);
-  const ry = h / 2 + Math.max(10, h * 0.12);
+  const { rx, ry } = ringRadii(w, h);
   const start = Math.PI * 1.15;
   const sweep = Math.PI * 2 * 1.08;
   return Array.from({ length: segments + 1 }, (_, i) => {

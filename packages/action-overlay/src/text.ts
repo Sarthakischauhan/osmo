@@ -72,3 +72,51 @@ export function labelText(action: OverlayAction, max = LABEL_DISPLAY_CHARS): str
   if (!label) return null;
   return `${actionVerb(action)} · ${truncate(label, max)}`;
 }
+
+/** The agent's own words for a speech bubble or an annotation's label: whitespace collapsed, or null when empty. */
+export function plainLabel(label: string | undefined): string | null {
+  const s = label?.replace(/\s+/g, " ").trim();
+  return s ? s : null;
+}
+
+/** Greedy word wrap of `text` into lines no wider than `maxWidth` (as `measure` says), at most `maxLines` of them;
+ * a word too long for a line is broken between characters, and text that does not fit ends the last line with "…". */
+export function wrapText(text: string, maxWidth: number, measure: (s: string) => number, maxLines = 3): string[] {
+  const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  let overflow = false;
+  const push = (l: string): boolean => {
+    if (lines.length >= maxLines) {
+      overflow = true;
+      return false;
+    }
+    lines.push(l);
+    return true;
+  };
+  outer: for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (measure(candidate) <= maxWidth) {
+      line = candidate;
+      continue;
+    }
+    if (line && !push(line)) break;
+    line = "";
+    // The word alone: break it if it is too wide for a line of its own.
+    let rest = Array.from(word);
+    while (rest.length > 0 && measure(rest.join("")) > maxWidth) {
+      let n = rest.length - 1;
+      while (n > 1 && measure(rest.slice(0, n).join("")) > maxWidth) n--;
+      if (!push(rest.slice(0, n).join(""))) break outer;
+      rest = rest.slice(n);
+    }
+    line = rest.join("");
+  }
+  if (line && !overflow) push(line);
+  if (overflow && lines.length > 0) {
+    let last = Array.from(lines[lines.length - 1]!);
+    while (last.length > 0 && measure(last.join("").trimEnd() + ELLIPSIS) > maxWidth) last = last.slice(0, -1);
+    lines[lines.length - 1] = last.join("").trimEnd() + ELLIPSIS;
+  }
+  return lines;
+}

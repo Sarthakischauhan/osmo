@@ -22,6 +22,8 @@ export interface PillOptions {
   /** Gap from the anchor, px (to the right and below, flipping near edges). */
   offsetX?: number;
   offsetY?: number;
+  /** Puts the pill's top-left (CSS px) exactly, given its size, instead of beside the anchor (annotation labels). */
+  place?: (size: { width: number; height: number }) => Point;
 }
 
 export class PillEffect extends Effect {
@@ -50,10 +52,10 @@ export class PillEffect extends Effect {
     this.mesh = mesh;
     this.holdUntil = opts.holdUntil;
 
-    const place = placeBox(anchor, { width: w, height: HEIGHT }, stage, {
-      offsetX: opts.offsetX ?? 24,
-      offsetY: opts.offsetY ?? 22,
-    });
+    const size = { width: w, height: HEIGHT };
+    const place = opts.place
+      ? { ...opts.place(size), flippedX: false }
+      : placeBox(anchor, size, stage, { offsetX: opts.offsetX ?? 24, offsetY: opts.offsetY ?? 22 });
     // Plane is centered; the panel's center is the placement's center.
     toWorld(stage, place.x + w / 2, place.y + HEIGHT / 2, 4, this.base);
     this.tiltSign = place.flippedX ? -1 : 1;

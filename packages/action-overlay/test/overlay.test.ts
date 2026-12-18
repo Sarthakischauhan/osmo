@@ -12,6 +12,9 @@ describe("createActionOverlay without WebGL", () => {
       overlay.play({ kind: "click", x: 0.5, y: 0.5, label: "the Send button" });
       overlay.play({ kind: "look" });
       overlay.play(fromDesktopAction({ action: "type", text: "hi" })!);
+      overlay.play({ kind: "point", x: 0.5, y: 0.5, label: "Send is here" });
+      overlay.play({ kind: "highlight", rect: { x: 0.1, y: 0.1, w: 0.3, h: 0.2 }, shape: "window", label: "Safari" });
+      overlay.play({ kind: "chart", chart: "bar", series: [{ name: "a", points: [{ x: "Mon", y: 3 }] }] });
       overlay.clear();
       overlay.resize(1440, 900, 2);
       overlay.renderAt(100);

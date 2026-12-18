@@ -78,3 +78,83 @@ export function offsetPolygon(points: readonly Point[], d: number, miterLimit = 
     return { x: p.x + (mx / mlen) * k, y: p.y + (my / mlen) * k };
   });
 }
+
+/** A polygon with its corners rounded to `radius` (one for all corners, or one per corner; each corner an arc of
+ * `segments` + 1 points), clockwise or not. */
+export function roundedPolygon(points: readonly Point[], radius: number | readonly number[], segments = 6): Point[] {
+  const n = points.length;
+  const out: Point[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n]!;
+    const p = points[i]!;
+    const next = points[(i + 1) % n]!;
+    const ax = prev.x - p.x;
+    const ay = prev.y - p.y;
+    const bx = next.x - p.x;
+    const by = next.y - p.y;
+    const la = Math.hypot(ax, ay) || 1;
+    const lb = Math.hypot(bx, by) || 1;
+    const ua = { x: ax / la, y: ay / la };
+    const ub = { x: bx / lb, y: by / lb };
+    const half = Math.acos(Math.max(-1, Math.min(1, ua.x * ub.x + ua.y * ub.y))) / 2;
+    // Distance along each edge where the arc meets it, kept within half of each edge.
+    const rad = typeof radius === "number" ? radius : (radius[i] ?? 0);
+    const t = Math.min(rad / Math.tan(half), la / 2, lb / 2);
+    const r = t * Math.tan(half);
+    const a = { x: p.x + ua.x * t, y: p.y + ua.y * t };
+    const b = { x: p.x + ub.x * t, y: p.y + ub.y * t };
+    // The arc's center is along the bisector, r / sin(half) from the corner.
+    const bis = { x: ua.x + ub.x, y: ua.y + ub.y };
+    const bl = Math.hypot(bis.x, bis.y) || 1;
+    const c = { x: p.x + (bis.x / bl) * (r / Math.sin(half)), y: p.y + (bis.y / bl) * (r / Math.sin(half)) };
+    const a0 = Math.atan2(a.y - c.y, a.x - c.x);
+    let sweep = Math.atan2(b.y - c.y, b.x - c.x) - a0;
+    while (sweep > Math.PI) sweep -= 2 * Math.PI;
+    while (sweep < -Math.PI) sweep += 2 * Math.PI;
+    for (let k = 0; k <= segments; k++) {
+      const ang = a0 + (sweep * k) / segments;
+      out.push({ x: c.x + Math.cos(ang) * r, y: c.y + Math.sin(ang) * r });
+    }
+  }
+  return out;
+}
+
+/** The point of `points` furthest along the direction `heading` (radians, y down). */
+export function extremePoint(points: readonly Point[], heading: number): Point {
+  const dx = Math.cos(heading);
+  const dy = Math.sin(heading);
+  let best = points[0]!;
+  let bestDot = -Infinity;
+  for (const p of points) {
+    const d = p.x * dx + p.y * dy;
+    if (d > bestDot) {
+      bestDot = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** The direction the resting arrow points, from the middle of its body to its tip, radians with y down. */
+export const ARROW_HEADING = Math.atan2(-polygonCentroid(ARROW).y, -polygonCentroid(ARROW).x);
+
+/**
+ * The "buddy" cursor (Clicky-style): a rounded, slightly slim triangle about 30 px long, pointing the same way as the
+ * arrow at rest. Built pointing straight up, turned to the arrow's heading, then moved so its rounded tip (its furthest
+ * point that way) sits on (0, 0), the target pixel.
+ */
+export const BUDDY: readonly Point[] = (() => {
+  const up: Point[] = [
+    { x: 0, y: 0 },
+    { x: 11.5, y: 27 },
+    { x: -11.5, y: 27 },
+  ];
+  // A softly rounded tip that still reads as a point, and rounder back corners.
+  const rounded = roundedPolygon(up, [2.6, 4.6, 4.6], 7);
+  const turn = ARROW_HEADING + Math.PI / 2; // up (-π/2) to the arrow's heading
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const turned = rounded.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+  const tip = extremePoint(turned, ARROW_HEADING);
+  return turned.map((p) => ({ x: p.x - tip.x, y: p.y - tip.y }));
+})();
