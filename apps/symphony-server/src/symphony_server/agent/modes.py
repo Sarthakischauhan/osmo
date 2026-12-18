@@ -5,8 +5,9 @@ The voice model starts every background run with `run_agent`; its `mode` picks t
 - `default`: the full agent (research, browsing, widgets, notes, calendar). It does not operate the screen itself:
   the on-screen part of a mixed task goes to a computer subagent (`spawn_agent`), the same preset as a computer run,
   running inside the default run. So screen work is always done by one prompt and one tool, whichever way it came.
-- `computer`: a run that only operates the user's screen. It gets the computer tool alone and a short prompt, so a
-  pure on-screen task ("open Notes and paste this") skips planning with tools it will never use.
+- `computer`: a run that only operates the user's screen. It gets the computer tool, screen_draw (to point at and
+  explain what is there) and a short prompt, so a pure on-screen task ("open Notes and paste this", "where is the
+  Wi-Fi setting?") skips planning with tools it will never use.
 
 Both are ordinary core_server runs: the same status, cancellation, approvals and Tasks card. Only the harness preset
 differs. The mode is in the run's metadata (`MODE`); a run without one is a `default` run.
@@ -57,23 +58,25 @@ class ModeExecutor(RunExecutor):
 
 
 class ToolAddon(Addon):
-    """Gives a harness one tool its parent does not have (a child's tools are otherwise picked from the parent's)."""
+    """Gives a harness tools its parent does not have (a child's tools are otherwise picked from the parent's). One
+    add-on for all of them: a harness takes each add-on name once."""
 
     name = "osmo_tool"
 
-    def __init__(self, tool: Tool) -> None:
-        self.tool = tool
+    def __init__(self, *tools: Tool) -> None:
+        self.tools = tools
 
     def attach(self, harness: Any) -> None:
-        harness.register_tool(self.tool)
+        for tool in self.tools:
+            harness.register_tool(tool)
 
 
-def computer_subagent(computer: Tool, system_prompt: str, addons: Callable[[], Sequence[Addon]]) -> SubagentAddon:
-    """A default run's `spawn_agent`: every child is the computer preset (its prompt and the computer tool alone),
-    with `addons()` (the parent run's approvals and run link)."""
+def computer_subagent(tools: Sequence[Tool], system_prompt: str, addons: Callable[[], Sequence[Addon]]) -> SubagentAddon:
+    """A default run's `spawn_agent`: every child is the computer preset (its prompt and its tools alone: the computer
+    tool and screen_draw), with `addons()` (the parent run's approvals and run link)."""
 
     def configure(**_: Any) -> ChildConfig:
-        # No parent tools (tool_names is empty): the computer tool comes by its add-on, so the parent need not have it.
-        return ChildConfig(system_prompt=system_prompt, tool_names=(), addons=[ToolAddon(computer), *addons()])
+        # No parent tools (tool_names is empty): the preset's tools come by add-on, so the parent need not have them.
+        return ChildConfig(system_prompt=system_prompt, tool_names=(), addons=[ToolAddon(*tools), *addons()])
 
     return SubagentAddon(configure=configure)

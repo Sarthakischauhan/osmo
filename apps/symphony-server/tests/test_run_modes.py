@@ -91,7 +91,7 @@ def test_a_computer_run_gets_the_screen_preset(grok: FakeGrok) -> None:
         assert tool_output(grok)["status"] == "running"
         screenshot(ws, next_event(ws, "desktop.request"))
         assert finished(ws)["result"] == "Finder is in front."
-    assert agent.tools[0] == ["computer"]
+    assert agent.tools[0] == ["computer", "screen_draw"]
     assert agent.prompts[0].startswith("You are Osmo's computer agent.")
     assert SCREEN in agent.seen[-1]
 
@@ -104,7 +104,8 @@ def test_a_default_run_hands_the_screen_to_a_subagent(grok: FakeGrok) -> None:
         call(grok, "run_agent", {"task": "Look up the weather"}, "delegate")
         assert tool_output(grok)["status"] == "running"
         assert finished(ws)["result"] == "Done."
-    assert {"spawn_agent", "web_search"} <= set(agent.tools[0]) and "computer" not in agent.tools[0]
+    # It draws on the screen (screen_draw) but does not operate it.
+    assert {"spawn_agent", "web_search", "screen_draw"} <= set(agent.tools[0]) and "computer" not in agent.tools[0]
     assert agent.prompts[0].startswith("You are Osmo's background agent.")
 
 

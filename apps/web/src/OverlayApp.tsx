@@ -55,7 +55,8 @@ const browserHost: OverlayHost = {
 
 /**
  * The Electron app's overlay window (`#overlay`): transparent and click-through over the primary display while computer
- * support is on, it draws the agent's cursor, clicks, typing, key presses and scrolls as main reports them. Each mount
+ * support is on, it draws the agent's cursor, clicks, typing, key presses and scrolls as main reports them, and what the
+ * agent draws to explain something (pointing, rings, arrows, diagrams, charts). Each mount
  * gets a canvas of its own, so a remount (StrictMode, a reload) never reuses a disposed WebGL context.
  */
 export function OverlayApp({ bridge }: { bridge: OverlayBridge }) {

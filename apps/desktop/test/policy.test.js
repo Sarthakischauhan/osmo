@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPOTIFY_PLAYER_ORIGIN, allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, trustedFrame, validateAction } from '../src/policy.js';
+import { readFileSync } from 'node:fs';
+import { ANNOTATION_KINDS, ANNOTATION_MAX_BYTES, SPOTIFY_PLAYER_ORIGIN, allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, trustedFrame, validateAction } from '../src/policy.js';
 test('native bridge accepts only loopback HTTP origins', () => {
   assert.equal(localAppUrl(), 'http://127.0.0.1:8787');
   for (const url of ['https://example.com', 'file:///tmp/app.html', 'http://localhost.evil', 'http://user:pass@localhost', 'http://localhost/path']) assert.throws(() => localAppUrl(url));
@@ -77,4 +78,27 @@ test('input may name the app it was aimed at (expect): a positive pid and nothin
   }
   assert.throws(() => validateAction({ action: 'screenshot', expect: { pid: 1 } }), /Unsupported/);
   assert.throws(() => validateAction({ action: 'open', app: 'Notes', expect: { pid: 1 } }), /Unsupported/);
+});
+test('the agent may draw on the screen (annotate): a plain object of a known kind, of a bounded size, and nothing else', () => {
+  for (const annotation of [
+    { kind: 'point', x: 0.5, y: 0.5, label: 'Wi-Fi' }, { kind: 'highlight', rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 } },
+    { kind: 'arrow', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }, { kind: 'sketch', strokes: [] }, { kind: 'svg', paths: [] },
+    { kind: 'diagram', nodes: [] }, { kind: 'chart', chart: 'bar', series: [] },
+  ]) assert.deepEqual(validateAction({ action: 'annotate', annotation }), { action: 'annotate', annotation });
+  // The overlay package's own kinds (main cannot import its TypeScript).
+  const source = readFileSync(new URL('../../../packages/action-overlay/src/desktop.ts', import.meta.url), 'utf8');
+  assert.deepEqual(ANNOTATION_KINDS, [...source.match(/ANNOTATION_KINDS = \[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map(match => match[1]));
+  // The rest is the overlay's to parse: here only the shape, since nothing it holds reaches input.
+  for (const annotation of [undefined, null, 'point', [{ kind: 'point' }], {}, { kind: 'exec' }, { kind: 'Point' }, new Date(), Object.create({ kind: 'point' })]) {
+    assert.throws(() => validateAction({ action: 'annotate', annotation }), /Invalid annotation/, String(annotation));
+  }
+  const cyclic = { kind: 'sketch' };
+  cyclic.self = cyclic;
+  assert.throws(() => validateAction({ action: 'annotate', annotation: cyclic }), /Invalid annotation/);
+  const big = { kind: 'svg', paths: [{ d: 'M0 0'.repeat(ANNOTATION_MAX_BYTES / 4) }] };
+  assert.throws(() => validateAction({ action: 'annotate', annotation: big }), /too large/);
+  assert.doesNotThrow(() => validateAction({ action: 'annotate', annotation: { kind: 'svg', paths: [{ d: 'M0 0'.repeat(12_000 / 4) }] } }));
+  for (const extra of [{ label: 'x' }, { x: 0.5 }, { expect: { pid: 1 } }]) {
+    assert.throws(() => validateAction({ action: 'annotate', annotation: { kind: 'point', x: 0, y: 0 }, ...extra }), /Unsupported/);
+  }
 });

@@ -140,6 +140,12 @@ export function runApp() {
 
   /** A native action Symphony asked for (`desktop.request`): only while consent is active, one at a time. */
   async function execute(value) {
+    // A drawing (`annotate`) goes to the overlay alone: no input, no screenshot, no lead, so it neither waits for nor
+    // blocks the action running. A screenshot in flight still has the overlay off the screen until it is taken.
+    if (value?.action === 'annotate') {
+      const { annotation } = validateAction(value);
+      return enabled ? overlay.annotate(annotation) : { shown: false, reason: 'computer_support_off' };
+    }
     if (!enabled) throw new Error('Computer support is disabled');
     if (busy) throw new Error('Another desktop operation is running');
     const action = validateAction(value);
