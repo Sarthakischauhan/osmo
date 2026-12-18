@@ -69,6 +69,8 @@ export function BrowserWidget({
   rule,
   control,
   agent,
+  tabs,
+  dialog,
   onInput,
   onClose,
   onTakeOver,
@@ -150,6 +152,23 @@ export function BrowserWidget({
       {status === "live" && !frame && <span className="osmo-browser-progress" aria-hidden="true" />}
     </header>
   );
+  // Tabs show once a page opens a second one (popups, links with a new window, the agent's browser_tabs).
+  const tabStrip = status === "live" && tabs && tabs.length > 1 && (
+    <ol className="osmo-browser-tabs" aria-label="Tabs">
+      {tabs.map((tab) => (
+        <li key={tab.id} aria-current={tab.active ? "page" : undefined} title={tab.url || undefined}>
+          {tab.title || addressOf(tab.url)?.host || "New tab"}
+        </li>
+      ))}
+    </ol>
+  );
+  // A confirm or prompt the page opened holds it until the agent (or the user, driving) answers.
+  const dialogBanner = status === "live" && dialog && (
+    <p className="osmo-browser-dialog" role="status">
+      <strong>{dialog.kind === "prompt" ? "The page asks for an answer" : "The page asks to confirm"}</strong>
+      <span>{dialog.message || "(no message)"}</span>
+    </p>
+  );
   const viewport = (height: number | undefined) => (
     <div
       ref={page}
@@ -161,6 +180,7 @@ export function BrowserWidget({
       onClick={driving ? click : undefined}
       onKeyDown={driving ? key : undefined}
     >
+      {dialogBanner}
       {frame ? (
         <img ref={image} src={frame} alt={url ? `The agent browser showing ${url}` : "The agent browser"} draggable={false} onLoad={loaded} />
       ) : (
@@ -177,6 +197,7 @@ export function BrowserWidget({
           <ExpandIcon />
         </button>,
       )}
+      {tabStrip}
       {!fullscreen && viewport(INLINE_HEIGHT)}
       {fullscreen &&
         createPortal(
@@ -187,6 +208,7 @@ export function BrowserWidget({
                   <CloseIcon />
                 </button>,
               )}
+              {tabStrip}
               {viewport(undefined)}
             </div>
           </div>,
@@ -316,7 +338,7 @@ export function AgentLayer({ agent, frame }: { agent: BrowserAgentAction; frame?
             <svg className="osmo-browser-cursor" viewBox="0 0 20 22" width="20" height="22" focusable="false">
               <path d="M2 1.5v17.2l4.7-4.4 3 6.6 3-1.4-3-6.5h6.6L2 1.5z" />
             </svg>
-            {kind === "click" && agent.label && (
+            {(kind === "click" || kind === "hover") && agent.label && (
               <span key={`label-${seq}`} className="osmo-browser-agent-pill osmo-browser-agent-caption" data-flip={right || undefined}>
                 {agent.label}
               </span>

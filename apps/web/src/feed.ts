@@ -1,4 +1,4 @@
-import { type AgentRunStatus, BARGE_IN, type ServerEvent } from "@osmo/osmo-composer";
+import { type AgentPlanStep, type AgentRunStatus, BARGE_IN, type ServerEvent } from "@osmo/osmo-composer";
 import { isActionableWidget } from "@osmo/osmo-widgets";
 
 /** The canvas feed: what the user said, and each assistant turn's line, tool activity and widgets. */
@@ -38,6 +38,27 @@ export interface ApprovalTurn {
   resolved?: { approved: boolean; at: number };
 }
 
+/** A background agent's question to the user (`ask_user`), answered here, by voice or on Tasks; `answer` once it is. */
+export interface QuestionTurn {
+  role: "question";
+  key: string;
+  runId: string;
+  requestId: string;
+  question: string;
+  choices: string[];
+  answer?: string;
+}
+
+/** A background agent's plan (`update_plan`), kept up to date in place; `live` while its run can still take a note. */
+export interface PlanTurn {
+  role: "plan";
+  key: string;
+  runId: string;
+  task: string;
+  steps: AgentPlanStep[];
+  live: boolean;
+}
+
 export type Turn =
   | UserTurn
   | {
@@ -52,7 +73,9 @@ export type Turn =
       widgets: CanvasWidget[];
       runs: RunCard[];
     }
-  | ApprovalTurn;
+  | ApprovalTurn
+  | QuestionTurn
+  | PlanTurn;
 
 /** `pending` while the utterance's transcript is still on its way. */
 export interface UserTurn {
@@ -124,6 +147,16 @@ function trackRun(feed: Feed, event: Extract<ServerEvent, { type: "agent.update"
   if (at !== -1) return withRun(feed, at, run);
   const last = lastAssistantIndex(feed.turns);
   return last === -1 ? withAssistant(feed, (open) => ({ ...open, runs: [run] })) : withRun(feed, last, run);
+}
+
+/** The task of a run the feed shows a card for ("" when it has none). */
+function runTask(feed: Feed, runId: string): string {
+  for (const turn of feed.turns) {
+    if (turn.role !== "assistant") continue;
+    const run = turn.runs.find((card) => card.runId === runId);
+    if (run) return run.task;
+  }
+  return "";
 }
 
 function finishActivities(turn: AssistantTurn): AssistantTurn {
@@ -204,8 +237,45 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
             : turn,
         ),
       };
-    case "agent.update":
-      return trackRun(feed, event);
+    case "agent.update": {
+      const tracked = trackRun(feed, event);
+      if (event.status === "running" || event.status === "waiting_approval") return tracked;
+      // A finished run takes no more notes and asks nothing more.
+      return {
+        ...tracked,
+        turns: tracked.turns.map((turn) =>
+          turn.role === "plan" && turn.runId === event.runId && turn.live ? { ...turn, live: false } : turn,
+        ),
+      };
+    }
+    case "agent.plan": {
+      const at = feed.turns.findIndex((turn) => turn.role === "plan" && turn.runId === event.runId);
+      if (at !== -1) {
+        return { ...feed, turns: feed.turns.map((turn, i) => (i === at && turn.role === "plan" ? { ...turn, steps: event.steps } : turn)) };
+      }
+      const task = runTask(feed, event.runId);
+      const turn: PlanTurn = { role: "plan", key: `l${feed.seq}`, runId: event.runId, task, steps: event.steps, live: true };
+      return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
+    }
+    case "agent.question": {
+      if (feed.turns.some((turn) => turn.role === "question" && turn.requestId === event.requestId)) return feed;
+      const turn: QuestionTurn = {
+        role: "question",
+        key: `q${feed.seq}`,
+        runId: event.runId,
+        requestId: event.requestId,
+        question: event.question,
+        choices: event.choices,
+      };
+      return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
+    }
+    case "agent.answered":
+      return {
+        ...feed,
+        turns: feed.turns.map((turn) =>
+          turn.role === "question" && turn.requestId === event.requestId ? { ...turn, answer: event.answer } : turn,
+        ),
+      };
     case "thread":
       // The sidebar shows these.
       return feed;
@@ -377,7 +447,7 @@ export function pendingChoice(feed: Feed, answered: ReadonlySet<string>): string
     const turn = feed.turns[t];
     if (!turn) continue;
     if (turn.role === "user") return undefined;
-    if (turn.role === "approval") continue;
+    if (turn.role !== "assistant") continue;
     for (let w = turn.widgets.length - 1; w >= 0; w--) {
       const widget = turn.widgets[w];
       if (widget && isActionableWidget(widget.type, widget.props)) {

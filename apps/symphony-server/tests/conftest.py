@@ -237,3 +237,11 @@ def xai_key_store(key: str = "test-key") -> SecretStore:
 def client(grok: FakeGrok) -> Iterator[TestClient]:
     with make_client(Settings(), secret_store=xai_key_store()) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def quick_browser_settle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Browser actions wait a moment for what they set off; the fake Chrome sets nothing off."""
+    import symphony_server.browser.session as browser_session
+
+    monkeypatch.setattr(browser_session, "SETTLE_SECONDS", 0.0)

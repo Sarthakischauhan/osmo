@@ -11,10 +11,14 @@ import json
 import logging
 import shutil
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
+
+from pydantic import ValidationError
 
 from symphony_server.browser.cdp import (
     AttachedTarget,
@@ -23,9 +27,11 @@ from symphony_server.browser.cdp import (
     BoxModelResult,
     BrowserError,
     CdpConnection,
+    CdpError,
     CreatedTarget,
     Described,
     DescribedNode,
+    DialogOpening,
     Evaluated,
     FrameMetadata,
     FrameNavigated,
@@ -36,6 +42,10 @@ from symphony_server.browser.cdp import (
     RequestPaused,
     Resolved,
     ScreencastFrame,
+    Screenshot,
+    TargetDestroyed,
+    TargetEvent,
+    TargetList,
 )
 from symphony_server.browser.chrome import OWNER_FILE, drain, kill_group, listening_url, start_chrome
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
@@ -48,7 +58,7 @@ from symphony_server.protocol import (
     WidgetRender,
     WidgetUpdate,
 )
-from symphony_server.widgets import BrowserAgent, BrowserProps, PageBox
+from symphony_server.widgets import BrowserAgent, BrowserDialog, BrowserProps, BrowserTab, PageBox
 
 log = logging.getLogger("symphony.browser")
 
@@ -60,10 +70,45 @@ WAIT_POLL_SECONDS = 0.25
 INTERCEPT_ALL = {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]}
 Show = Callable[[str, ServerEvent], Awaitable[None]]
 # What the agent does that the widget draws over the page (BrowserAgent.kind).
-AgentKind = Literal["click", "type", "scroll", "key", "open"]
+AgentKind = Literal["click", "type", "scroll", "key", "open", "hover"]
 # The longest label and typed text the widget shows of an agent action (BrowserAgent's limits).
 AGENT_LABEL_MAX = 120
 AGENT_TEXT_MAX = 200
+# How much of a page's text one browser_read returns (the rest is read with `text_offset`), and how many of its
+# controls: a long page would otherwise fill the model's context with one read (Vercel agent-browser's compact snapshot).
+TEXT_MAX = 12000
+ELEMENTS_MAX = 150
+# How long an action waits for what it set off (a click's navigation, a menu opening) before it reports the page.
+SETTLE_SECONDS = 0.3
+SETTLE_MAX_SECONDS = 5.0
+# How long answering a dialog waits for the action that opened it to finish.
+DIALOG_SETTLE_SECONDS = 5.0
+# The most elements a marked screenshot labels, and the most matches browser_find returns.
+MARKS_MAX = 60
+FIND_MAX = 30
+# The number of identical steps on an unchanged page after which the agent is told it is going round in circles.
+LOOP_REPEATS = 3
+
+
+@dataclass
+class Tab:
+    """One page (tab) of the browser: its number for the agent, its CDP target and the session attached to it."""
+
+    number: int
+    target_id: str
+    session_id: str
+    url: str = ""
+    title: str = ""
+
+
+@dataclass
+class OpenDialog:
+    """A confirm or prompt the page opened and nobody has answered yet."""
+
+    kind: str
+    message: str
+    default: str
+    session_id: str
 
 
 class BrowserSession:
@@ -107,6 +152,22 @@ class BrowserSession:
         self.last_used = 0.0
         # The number of the agent's next action drawn on the widget (`show_agent`).
         self.agent_seq = 0
+        # The browser's tabs (the first is the page launch opened), the one the agent and the widget are on
+        # being the one whose session is `target`.
+        self.tabs: list[Tab] = [Tab(1, "", target)]
+        self.tab_numbers = 1
+        # Tabs being attached (a page opened a popup) that an action waits for before it reports what happened.
+        self.adopting: set[asyncio.Task[None]] = set()
+        # A confirm or prompt waiting for browser_dialog, the action it interrupted, and the event it opens with.
+        self.dialog: OpenDialog | None = None
+        self.pending: asyncio.Task[Any] | None = None
+        self.dialog_opened = asyncio.Event()
+        # What happened beside the agent's steps (an alert closed, a tab opened), told with its next tool result.
+        self.notices: list[str] = []
+        # The page and the refs of its controls as of the last look, to mark what is new on the next one.
+        self.seen: tuple[str, frozenset[int]] | None = None
+        # The agent's last steps on this browser (tool, arguments, page), to catch it going round in circles.
+        self.steps: deque[tuple[str, str, str]] = deque(maxlen=LOOP_REPEATS)
 
     @classmethod
     async def launch(
@@ -133,6 +194,7 @@ class BrowserSession:
                 await cdp.close()
                 raise
             session = cls(process, profile, cdp, attached.sessionId, widget_id, show, keep_profile, rules, guard)
+            session.tabs[0].target_id = target
             session.drain = asyncio.create_task(drain(process))
             return session
         except BaseException:
@@ -184,6 +246,7 @@ class BrowserSession:
         """Start relaying the page's frames and address to the widget."""
         self.cdp.on("Page.screencastFrame", self.on_frame)
         self.cdp.on("Page.frameNavigated", self.on_navigated)
+        await self.watch_tabs()
         await self.page("Page.enable")
         await self.page("Page.startScreencast")
 
@@ -200,7 +263,7 @@ class BrowserSession:
         frame = ScreencastFrame.model_validate(params)
         if frame.metadata.deviceWidth is not None and frame.metadata.deviceHeight is not None:
             self.viewport = frame.metadata
-        self.spawn(self.relay(frame))
+        self.spawn(self.relay(frame, session_id))
 
     def spawn(self, work: Coroutine[Any, Any, None]) -> None:
         """Run a relay beside the CDP reader, keeping it until it ends."""
@@ -216,20 +279,28 @@ class BrowserSession:
 
     async def patch(self, props: dict[str, Any]) -> None:
         """Change the widget's props and send the change to the thread."""
-        self.props = self.props.model_copy(update=props)
+        update = dict(props)
+        if update.get("tabs") is not None:
+            update["tabs"] = [BrowserTab.model_validate(tab) for tab in update["tabs"]]
+        if update.get("dialog") is not None:
+            update["dialog"] = BrowserDialog.model_validate(update["dialog"])
+        self.props = self.props.model_copy(update=update)
         await self.show(WidgetUpdate(id=self.widget_id, patch=props))
 
-    async def relay(self, frame: ScreencastFrame) -> None:
-        """Show one frame, then ack it: Chrome sends the next frame only after the ack."""
+    async def relay(self, frame: ScreencastFrame, session_id: str | None) -> None:
+        """Show one frame, then ack it (on the tab that sent it): Chrome sends the next frame only after the ack."""
         try:
             await self.patch({"frame": frame_data_url(frame.data)})
         finally:
             if not self.closed:
-                await self.page("Page.screencastFrameAck", {"sessionId": frame.sessionId})
+                await self.cdp.call("Page.screencastFrameAck", {"sessionId": frame.sessionId}, session_id=session_id)
 
     def on_navigated(self, params: dict[str, Any], session_id: str | None) -> None:
         """Show the main frame's new address and the rule for its site on the widget."""
         navigated = FrameNavigated.model_validate(params).frame
+        tab = self.tab_of(session_id)
+        if tab is not None and navigated.parentId is None:
+            tab.url = navigated.url
         if session_id == self.target and navigated.parentId is None:
             host = site_of(navigated.url)
             if self.taken_over and host is not None:
@@ -259,31 +330,110 @@ class BrowserSession:
             raise BrowserError(f"could not read the page: {evaluated.exceptionDetails.get('text', 'script error')}")
         return PageText.model_validate(evaluated.result.value)
 
-    async def read(self) -> dict[str, Any]:
+    async def read(self, text_offset: int = 0) -> dict[str, Any]:
         """The page's text and controls. Nothing typed into a field is included (not even its AX value), and secret
-        fields are marked `sensitive` so the model knows to leave them to the user."""
+        fields are marked `sensitive` so the model knows to leave them to the user.
+
+        Compact, after Vercel's agent-browser snapshot: the text is tidied and capped at `TEXT_MAX` characters
+        (`text_offset` reads on), at most `ELEMENTS_MAX` controls are listed (browser_find looks for others), a
+        control's `state` (disabled, checked, expanded...) is given, and a control that was not there on the last
+        look at the same page is marked `new` (a menu, a dialog or a result that just appeared)."""
         page = await self.read_page()
+        text = tidy_text(page.text)
+        elements = self.mark_new(page.url, await self.elements())
+        result: dict[str, Any] = {"url": page.url, "title": page.title, "text": text[text_offset : text_offset + TEXT_MAX]}
+        if text_offset:
+            result["text_offset"] = text_offset
+        rest = len(text) - text_offset - TEXT_MAX
+        if rest > 0:
+            result["more_text"] = f"{rest} more characters: browser_read with text_offset={text_offset + TEXT_MAX}, or browser_find to look for something"
+        result["elements"] = elements[:ELEMENTS_MAX]
+        if len(elements) > ELEMENTS_MAX:
+            result["more_elements"] = f"{len(elements) - ELEMENTS_MAX} more controls not listed: use browser_find to look for one by its name"
+        return result
+
+    async def elements(self) -> list[dict[str, Any]]:
+        """The controls of the page the agent can act on, from its accessibility tree: each with a ref, its role and
+        name, its state when it has one and `sensitive` for a secret field."""
         tree = AxTree.model_validate(await self.page("Accessibility.getFullAXTree"))
         elements: list[dict[str, Any]] = []
         for node in tree.nodes:
-            if node.ignored or node.backendDOMNodeId is None or not is_focusable(node) or role_of(node) == "RootWebArea":
+            role = role_of(node)
+            if node.ignored or node.backendDOMNodeId is None or role == "RootWebArea":
                 continue
-            element: dict[str, Any] = {"ref": node.backendDOMNodeId, "role": role_of(node), "name": node.name.value if node.name else ""}
-            kind = await self.sensitive(node.backendDOMNodeId) if role_of(node) in TEXT_ROLES else None
+            state = states_of(node)
+            # A disabled control cannot take focus, but the agent should still see that it is there and why it fails.
+            if not is_focusable(node) and not ("disabled" in state and role in CONTROL_ROLES):
+                continue
+            element: dict[str, Any] = {"ref": node.backendDOMNodeId, "role": role, "name": node.name.value if node.name else ""}
+            if state:
+                element["state"] = state
+            kind = await self.sensitive(node.backendDOMNodeId) if role in TEXT_ROLES else None
             if kind is not None:
                 element["sensitive"] = kind
             elements.append(element)
-        return {"url": page.url, "title": page.title, "text": page.text, "elements": elements}
+        return elements
+
+    def mark_new(self, url: str, elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Mark the controls that were not there on the last look at the same page `new`, and remember this look."""
+        refs = frozenset(element["ref"] for element in elements)
+        if self.seen is not None and self.seen[0] == url and refs != self.seen[1]:
+            for element in elements:
+                if element["ref"] not in self.seen[1]:
+                    element["new"] = True
+        self.seen = (url, refs)
+        return elements
+
+    async def find(self, query: str) -> dict[str, Any]:
+        """The controls whose name (or role) holds every word of `query`, and the lines of the page's text that do
+        (Vercel agent-browser's `find`, Stagehand's `observe`): a quick look-up without reading the whole page."""
+        words = query.lower().split()
+        page = await self.read_page()
+        elements = [element for element in await self.elements() if all(word in f"{element['name']} {element['role']}".lower() for word in words)]
+        lines = [shorten(line.strip(), 300) for line in tidy_text(page.text).splitlines() if line.strip() and all(word in line.lower() for word in words)]
+        result: dict[str, Any] = {"url": page.url, "elements": elements[:FIND_MAX], "lines": lines[:FIND_MAX]}
+        if len(elements) > FIND_MAX or len(lines) > FIND_MAX:
+            result["more"] = "more matches than shown: use more words"
+        if not elements and not lines:
+            result["found"] = f"nothing on this page matches {query!r}: scroll, open another page or try other words"
+        return result
 
     async def sensitive(self, ref: int) -> str | None:
         """What secret the element `ref` holds, or None."""
         return sensitive_kind(Described.model_validate(await self.page("DOM.describeNode", {"backendNodeId": ref})).node)
 
     async def center_of(self, ref: int) -> tuple[float, float]:
-        """The middle of the element `ref`, scrolled into view."""
-        await self.page("DOM.scrollIntoViewIfNeeded", {"backendNodeId": ref})
-        quad = BoxModelResult.model_validate(await self.page("DOM.getBoxModel", {"backendNodeId": ref})).model.content
+        """The middle of the element `ref`, scrolled into view; a BrowserError the agent can act on when the ref is
+        stale (the page changed) or the element has no box (hidden)."""
+        try:
+            await self.page("DOM.scrollIntoViewIfNeeded", {"backendNodeId": ref})
+            quad = BoxModelResult.model_validate(await self.page("DOM.getBoxModel", {"backendNodeId": ref})).model.content
+        except CdpError as exc:
+            raise BrowserError(element_problem(ref, str(exc))) from exc
         return sum(quad[0::2]) / 4, sum(quad[1::2]) / 4
+
+    async def check_actionable(self, ref: int, force: bool = False) -> None:
+        """Fail with the reason, as Vercel's agent-browser does, when the element `ref` is disabled, hidden or covered
+        by something else (a cookie banner, a modal): a click there would do nothing or hit the wrong thing.
+        `force` skips the hidden and covered checks. Pages the check cannot run on are let through."""
+        try:
+            resolved = Resolved.model_validate(await self.page("DOM.resolveNode", {"backendNodeId": ref}))
+        except CdpError as exc:
+            raise BrowserError(element_problem(ref, str(exc))) from exc
+        except ValidationError:
+            return
+        called = await self.page(
+            "Runtime.callFunctionOn",
+            {"objectId": resolved.object.objectId, "functionDeclaration": ACTIONABLE_FUNCTION, "arguments": [{"value": force}], "returnByValue": True},
+        )
+        value = called.get("result", {}).get("value")
+        if isinstance(value, dict) and isinstance(value.get("problem"), str):
+            raise BrowserError(value["problem"])
+
+    async def evaluate_value(self, expression: str) -> Any:
+        """The value of `expression` on the page, or None when it has none (or failed)."""
+        evaluated = await self.page("Runtime.evaluate", {"expression": expression, "returnByValue": True})
+        return None if "exceptionDetails" in evaluated else evaluated.get("result", {}).get("value")
 
     async def box_of(self, ref: int) -> tuple[float, float, float, float] | None:
         """The left, top, width and height of the element `ref` in viewport CSS pixels; None when it has no box."""
@@ -294,11 +444,18 @@ class BrowserSession:
         xs, ys = quad[0::2], quad[1::2]
         return min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
 
-    async def click(self, ref: int, target: str | None = None) -> None:
+    async def click(self, ref: int, target: str | None = None, force: bool = False) -> None:
         """Click the middle of the element `ref` (the agent's click: the widget shows it, as `target`)."""
         x, y = await self.center_of(ref)
+        await self.check_actionable(ref, force)
         await self.show_agent("click", at=(x, y), label=target)
         await self.tap(x, y)
+
+    async def hover(self, ref: int, target: str | None = None) -> None:
+        """Move the pointer over the element `ref` (opens hover menus and tooltips)."""
+        x, y = await self.center_of(ref)
+        await self.show_agent("hover", at=(x, y), label=target)
+        await self.page("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
 
     async def tap(self, x: float, y: float) -> None:
         """Press and release the left button at (x, y)."""
@@ -313,7 +470,11 @@ class BrowserSession:
             raise BrowserError(
                 f"that is a {kind} field: Osmo never types secrets. Ask the user to take over the browser and enter it themselves"
             )
-        await self.page("DOM.focus", {"backendNodeId": ref})
+        await self.check_actionable(ref)
+        try:
+            await self.page("DOM.focus", {"backendNodeId": ref})
+        except CdpError as exc:
+            raise BrowserError(element_problem(ref, str(exc))) from exc
         await self.show_agent("type", box=await self.box_of(ref), label=target, text=text)
         await self.page("Input.insertText", {"text": text})
         if submit:
@@ -377,6 +538,281 @@ class BrowserSession:
         await self.show_agent("scroll", label=direction)
         sign = "" if direction == "down" else "-"
         await self.page("Runtime.evaluate", {"expression": f"window.scrollBy(0, {sign}window.innerHeight)"})
+
+    async def scroll_to_text(self, text: str) -> bool:
+        """Scroll the first place the page shows `text` (any case) into the middle of the view (browser-use's
+        scroll_to_text); whether it was found."""
+        await self.show_agent("scroll", label="down")
+        return await self.evaluate_value(SCROLL_TO_TEXT_EXPRESSION % json.dumps(text)) is True
+
+    # ------------------------------------------------------------ after an action
+
+    async def perform(self, action: Coroutine[Any, Any, Any], before: str) -> dict[str, Any]:
+        """Run an action, then report what it did to the page (browser-use's state after each action, agent-browser's
+        diff): where the page is now, whether it navigated, controls that appeared, a tab or dialog it opened. When a
+        confirm or prompt opens, the action is left waiting for browser_dialog (the page is stuck until it is answered)."""
+        self.dialog_opened.clear()
+        task = asyncio.create_task(action)
+        opened = asyncio.create_task(self.dialog_opened.wait())
+        try:
+            await asyncio.wait({task, opened}, return_when=asyncio.FIRST_COMPLETED)
+        except BaseException:
+            task.cancel()
+            raise
+        finally:
+            opened.cancel()
+        if not task.done() and self.dialog is not None:
+            self.pending = task
+            return self.dialog_report()
+        await task
+        return await self.observe(before)
+
+    async def observe(self, before: str) -> dict[str, Any]:
+        """What the page is like once what an action set off has settled."""
+        await asyncio.sleep(SETTLE_SECONDS)
+        if self.adopting:
+            await asyncio.gather(*tuple(self.adopting), return_exceptions=True)
+        if self.dialog is not None:
+            return self.dialog_report()
+        deadline = time.monotonic() + SETTLE_MAX_SECONDS
+        while await self.evaluate_value("document.readyState") in ("loading", "interactive") and time.monotonic() < deadline:
+            await asyncio.sleep(WAIT_POLL_SECONDS)
+        page = await self.read_page()
+        outcome: dict[str, Any] = {"url": page.url, "title": page.title}
+        if page.url != before:
+            outcome["navigated"] = True
+        elif self.seen is not None and self.seen[0] == page.url:
+            fresh = [element for element in self.mark_new(page.url, await self.elements()) if element.get("new")]
+            if fresh:
+                outcome["new_elements"] = fresh[:20]
+        return outcome
+
+    def dialog_report(self) -> dict[str, Any]:
+        """The open dialog, as a tool result."""
+        dialog = self.dialog
+        assert dialog is not None
+        report: dict[str, Any] = {"kind": dialog.kind, "message": shorten(dialog.message, 500)}
+        if dialog.kind == "prompt":
+            report["default"] = dialog.default
+        return {"dialog": report, "next": "the page is waiting for an answer: use browser_dialog to accept or dismiss it"}
+
+    def take_notices(self) -> list[str]:
+        """What happened beside the agent's steps since it last heard (an alert closed, a tab opened)."""
+        notices, self.notices = self.notices, []
+        return notices
+
+    # ------------------------------------------------------------ dialogs
+
+    def on_dialog(self, params: dict[str, Any], session_id: str | None) -> None:
+        """A page opened an alert, confirm, prompt or leave-page warning. Alerts and leave-page warnings are closed
+        at once (they only tell); a confirm or prompt waits for the agent's browser_dialog, shown on the widget."""
+        if session_id is None or self.tab_of(session_id) is None:
+            return
+        opening = DialogOpening.model_validate(params)
+        if opening.type in ("alert", "beforeunload"):
+            what = "an alert" if opening.type == "alert" else "a leave-page warning"
+            self.notices.append(f"the page showed {what} ({shorten(opening.message, 300)}); Osmo closed it")
+            self.spawn(self.close_dialog(session_id))
+            return
+        self.dialog = OpenDialog(opening.type, opening.message, opening.defaultPrompt, session_id)
+        self.dialog_opened.set()
+        self.spawn(self.patch({"dialog": {"kind": opening.type, "message": shorten(opening.message, 300)}}))
+
+    async def close_dialog(self, session_id: str) -> None:
+        await self.cdp.call("Page.handleJavaScriptDialog", {"accept": True}, session_id=session_id)
+
+    def on_dialog_closed(self, params: dict[str, Any], session_id: str | None) -> None:
+        """A dialog went away (answered here, by the user, or by the page navigating)."""
+        del params
+        if self.dialog is not None and self.dialog.session_id == session_id:
+            self.dialog = None
+            self.spawn(self.patch({"dialog": None}))
+
+    async def answer_dialog(self, accept: bool, text: str | None) -> dict[str, Any]:
+        """Accept or dismiss the open confirm or prompt (typing `text` into a prompt), let the action that opened it
+        finish, and report the page."""
+        dialog = self.dialog
+        if dialog is None:
+            raise BrowserError("no dialog is open")
+        params: dict[str, Any] = {"accept": accept}
+        if text is not None and dialog.kind == "prompt":
+            params["promptText"] = text
+        before = self.tab_url()
+        await self.cdp.call("Page.handleJavaScriptDialog", params, session_id=dialog.session_id)
+        self.dialog = None
+        await self.patch({"dialog": None})
+        pending, self.pending = self.pending, None
+        if pending is not None:
+            with contextlib.suppress(TimeoutError, BrowserError):
+                async with asyncio.timeout(DIALOG_SETTLE_SECONDS):
+                    await pending
+            pending.cancel()
+        return {"answered": "accepted" if accept else "dismissed", **await self.observe(before)}
+
+    # ------------------------------------------------------------ tabs
+
+    def tab_of(self, session_id: str | None) -> Tab | None:
+        return next((tab for tab in self.tabs if tab.session_id == session_id), None)
+
+    @property
+    def active_tab(self) -> Tab:
+        return self.tab_of(self.target) or self.tabs[0]
+
+    def tab_url(self) -> str:
+        return self.active_tab.url or self.props.url or ""
+
+    async def watch_tabs(self) -> None:
+        """Follow the browser's tabs (a page opening a popup or a target=_blank link) and its JavaScript dialogs."""
+        self.cdp.on("Target.targetCreated", self.on_target_created)
+        self.cdp.on("Target.targetInfoChanged", self.on_target_changed)
+        self.cdp.on("Target.targetDestroyed", self.on_target_destroyed)
+        self.cdp.on("Page.javascriptDialogOpening", self.on_dialog)
+        self.cdp.on("Page.javascriptDialogClosed", self.on_dialog_closed)
+        await self.cdp.call("Target.setDiscoverTargets", {"discover": True})
+
+    def on_target_created(self, params: dict[str, Any], session_id: str | None) -> None:
+        """A page one of the tabs opened: take it in as a tab and move to it (the agent is told)."""
+        del session_id
+        info = TargetEvent.model_validate(params).targetInfo
+        known = {tab.target_id for tab in self.tabs}
+        if info.type != "page" or info.targetId in known or info.openerId not in known:
+            return
+        adopt = asyncio.create_task(self.adopt(info.targetId, info.url))
+        self.adopting.add(adopt)
+        adopt.add_done_callback(self.adopting.discard)
+
+    async def adopt(self, target_id: str, url: str) -> None:
+        attached = AttachedTarget.model_validate(await self.cdp.call("Target.attachToTarget", {"targetId": target_id, "flatten": True}))
+        self.tab_numbers += 1
+        tab = Tab(self.tab_numbers, target_id, attached.sessionId, url)
+        self.tabs.append(tab)
+        await self.switch(tab)
+        self.notices.append(f"the page opened a new tab (tab {tab.number}{', ' + url if url and url != 'about:blank' else ''}): you are on it now")
+
+    def on_target_changed(self, params: dict[str, Any], session_id: str | None) -> None:
+        """A tab's title or address changed: keep the widget's tab strip up to date."""
+        del session_id
+        info = TargetEvent.model_validate(params).targetInfo
+        tab = next((tab for tab in self.tabs if tab.target_id == info.targetId), None)
+        if tab is None or (tab.url, tab.title) == (info.url, info.title):
+            return
+        tab.url, tab.title = info.url, info.title
+        if len(self.tabs) > 1:
+            self.spawn(self.patch({"tabs": self.tab_list()}))
+
+    def on_target_destroyed(self, params: dict[str, Any], session_id: str | None) -> None:
+        """A tab closed by itself (window.close()): drop it, moving to another one if it was the agent's."""
+        del session_id
+        target_id = TargetDestroyed.model_validate(params).targetId
+        tab = next((tab for tab in self.tabs if tab.target_id == target_id), None)
+        if tab is None or len(self.tabs) == 1:
+            return
+        self.tabs.remove(tab)
+        self.notices.append(f"tab {tab.number} closed itself")
+        if tab.session_id == self.target:
+            self.spawn(self.switch(self.tabs[-1]))
+        else:
+            self.spawn(self.patch({"tabs": self.tab_list()}))
+
+    def tab_list(self) -> list[dict[str, Any]] | None:
+        """The tabs as the widget shows them (none while there is only one)."""
+        if len(self.tabs) < 2:
+            return None
+        return [
+            {"id": tab.number, "title": shorten(tab.title or tab.url or "New tab", 80), "url": tab.url, "active": tab.session_id == self.target}
+            for tab in self.tabs
+        ]
+
+    async def refresh_tabs(self) -> None:
+        """Take each tab's title and address from Chrome: its change events can stop before a page sets its title."""
+        with contextlib.suppress(CdpError, ValidationError):
+            listed = TargetList.model_validate(await self.cdp.call("Target.getTargets"))
+            by_id = {info.targetId: info for info in listed.targetInfos}
+            for tab in self.tabs:
+                info = by_id.get(tab.target_id)
+                if info is not None:
+                    tab.url, tab.title = info.url, info.title
+
+    async def current_tabs(self) -> list[dict[str, Any]]:
+        """The tabs as the agent sees them, fresh from Chrome (the widget's strip updated with them)."""
+        await self.refresh_tabs()
+        if len(self.tabs) > 1:
+            await self.patch({"tabs": self.tab_list()})
+        return self.tabs_report()
+
+    def tabs_report(self) -> list[dict[str, Any]]:
+        """The tabs as the agent sees them."""
+        return [{"tab": tab.number, "url": tab.url, "title": tab.title, **({"current": True} if tab.session_id == self.target else {})} for tab in self.tabs]
+
+    def tab_numbered(self, number: int) -> Tab:
+        tab = next((tab for tab in self.tabs if tab.number == number), None)
+        if tab is None:
+            raise BrowserError(f"there is no tab {number}: the tabs are {', '.join(str(tab.number) for tab in self.tabs)}")
+        return tab
+
+    async def switch(self, tab: Tab) -> None:
+        """Make `tab` the one the agent acts on and the widget shows."""
+        if tab.session_id != self.target:
+            with contextlib.suppress(BrowserError):
+                await self.page("Page.stopScreencast")
+            self.target = tab.session_id
+            self.seen = None
+            await self.cdp.call("Target.activateTarget", {"targetId": tab.target_id})
+            await self.page("Page.enable")
+            await self.page("Page.startScreencast")
+        patch: dict[str, Any] = {"tabs": self.tab_list()}
+        if tab.url:
+            patch.update({"url": tab.url, "rule": self.rules.decide(tab.url)})
+        await self.patch(patch)
+
+    async def open_tab(self, url: str) -> str:
+        """Open `url` in a new tab and move to it."""
+        created = CreatedTarget.model_validate(await self.cdp.call("Target.createTarget", {"url": "about:blank"}))
+        attached = AttachedTarget.model_validate(await self.cdp.call("Target.attachToTarget", {"targetId": created.targetId, "flatten": True}))
+        self.tab_numbers += 1
+        tab = Tab(self.tab_numbers, created.targetId, attached.sessionId, "about:blank")
+        self.tabs.append(tab)
+        await self.switch(tab)
+        return await self.navigate(url)
+
+    async def close_tab(self, number: int) -> None:
+        """Close a tab (never the last one), moving to another one if it was the agent's."""
+        tab = self.tab_numbered(number)
+        if len(self.tabs) == 1:
+            raise BrowserError("that is the only tab: it stays open")
+        self.tabs.remove(tab)
+        await self.cdp.call("Target.closeTarget", {"targetId": tab.target_id})
+        if tab.session_id == self.target:
+            await self.switch(self.tabs[-1])
+        else:
+            await self.patch({"tabs": self.tab_list()})
+
+    # ------------------------------------------------------------ screenshots
+
+    async def screenshot(self, marks: bool) -> tuple[str, list[dict[str, Any]]]:
+        """A JPEG of what the page shows now (base64), and with `marks` each visible control outlined and labelled
+        with its ref (set-of-marks, as browser-use and Vercel's agent-browser annotate): the legend lists them."""
+        legend: list[dict[str, Any]] = []
+        size = await self.css_viewport() if marks else None
+        if size is not None:
+            boxes: list[dict[str, Any]] = []
+            for element in await self.elements():
+                box = await self.box_of(element["ref"])
+                if box is None or box[2] < 2 or box[3] < 2 or box[0] + box[2] <= 0 or box[1] + box[3] <= 0 or box[0] >= size[0] or box[1] >= size[1]:
+                    continue
+                boxes.append({"ref": element["ref"], "x": box[0], "y": box[1], "w": box[2], "h": box[3]})
+                legend.append(element)
+                if len(boxes) >= MARKS_MAX:
+                    break
+            await self.evaluate_value(MARKS_EXPRESSION % json.dumps(boxes))
+        try:
+            shot = Screenshot.model_validate(await self.page("Page.captureScreenshot", {"format": "jpeg", "quality": 70}))
+        except ValidationError as exc:
+            raise BrowserError("the browser could not take a screenshot") from exc
+        finally:
+            if size is not None:
+                await self.evaluate_value(UNMARK_EXPRESSION)
+        return shot.data, legend
 
     # ------------------------------------------------------------ what the agent does, drawn on the widget
 
@@ -566,3 +1002,96 @@ def role_of(node: AxNode) -> str:
 def is_focusable(node: AxNode) -> bool:
     """Whether an accessibility node can take focus (a control the agent may act on)."""
     return any(prop.name == "focusable" and prop.value.value is True for prop in node.properties)
+
+
+# Roles of controls listed even while disabled (they cannot take focus then, but the agent should see them).
+CONTROL_ROLES = frozenset({"button", "link", "checkbox", "radio", "switch", "menuitem", "tab", "option", *TEXT_ROLES, "listbox", "slider"})
+# Accessibility states worth telling the agent, by the AX property that carries them.
+AX_STATES = ("disabled", "required", "focused", "selected")
+
+
+def states_of(node: AxNode) -> list[str]:
+    """What state a control is in (disabled, checked, expanded or collapsed, ...): what a click would change."""
+    state: list[str] = []
+    for prop in node.properties:
+        value = prop.value.value
+        if prop.name in AX_STATES and value is True:
+            state.append(prop.name)
+        elif prop.name in ("checked", "pressed") and value in (True, "true", "mixed"):
+            state.append("mixed" if value == "mixed" else prop.name)
+        elif prop.name == "expanded" and isinstance(value, bool):
+            state.append("expanded" if value else "collapsed")
+    return state
+
+
+def tidy_text(text: str) -> str:
+    """A page's text without trailing spaces and runs of blank lines (they cost the model tokens and say nothing)."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        line = line.rstrip()
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    return "\n".join(lines).strip("\n")
+
+
+def element_problem(ref: int, error: str) -> str:
+    """What a failed CDP call on the element `ref` means for the agent."""
+    if "No node" in error or "not found" in error or "Could not find node" in error:
+        return f"element {ref} is no longer on the page (it changed): browser_read again for fresh refs"
+    if "box model" in error:
+        return f"element {ref} is not visible on the page (hidden, or in a closed menu): browser_read again, or open what holds it first"
+    return f"could not reach element {ref}: {error}"
+
+
+ACTIONABLE_FUNCTION = """function (force) {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return {};
+  if (el.disabled === true || el.getAttribute('aria-disabled') === 'true')
+    return {problem: 'that element is disabled: something else on the page probably has to be done first (browser_read again to see what)'};
+  if (force) return {};
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0)
+    return {problem: 'that element is not visible (it has no size): it may be in a closed menu or a hidden section; open that first, or pass force'};
+  const view = el.ownerDocument.defaultView;
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x > view.innerWidth || y > view.innerHeight) return {};
+  const root = el.getRootNode();
+  const top = (root.elementFromPoint ? root : el.ownerDocument).elementFromPoint(x, y);
+  if (!top || top === el || el.contains(top) || top.contains(el)) return {};
+  const label = top.closest('label');
+  if (label && el.labels && Array.from(el.labels).includes(label)) return {};
+  const what = (top.getAttribute('aria-label') || top.innerText || top.tagName.toLowerCase()).trim().replace(/\\s+/g, ' ').slice(0, 80);
+  return {problem: 'that element is covered by another one ("' + what + '"): a popup, cookie banner or overlay is in the way. Close it first (or browser_press Escape), or pass force to click anyway'};
+}"""
+SCROLL_TO_TEXT_EXPRESSION = """(() => {
+  const wanted = %s.toLowerCase();
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (!el || !node.textContent.toLowerCase().includes(wanted)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    el.scrollIntoView({block: 'center'});
+    return true;
+  }
+  return false;
+})()"""
+# The set-of-marks overlay a marked screenshot is taken with, and removed right after.
+MARKS_EXPRESSION = """(() => {
+  document.getElementById('__osmo_marks')?.remove();
+  const layer = document.createElement('div');
+  layer.id = '__osmo_marks';
+  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+  for (const m of %s) {
+    const box = document.createElement('div');
+    box.style.cssText = `position:fixed;left:${m.x}px;top:${m.y}px;width:${m.w}px;height:${m.h}px;outline:2px solid #4f46e5;outline-offset:-1px;border-radius:3px`;
+    const tag = document.createElement('span');
+    tag.textContent = String(m.ref);
+    tag.style.cssText = 'position:absolute;left:-2px;top:-16px;font:600 11px/14px system-ui,sans-serif;color:#fff;background:#4f46e5;padding:0 4px;border-radius:3px';
+    box.appendChild(tag);
+    layer.appendChild(box);
+  }
+  document.documentElement.appendChild(layer);
+  return true;
+})()"""
+UNMARK_EXPRESSION = "(() => { document.getElementById('__osmo_marks')?.remove(); return true; })()"

@@ -31,7 +31,7 @@ DEFAULT_AGENT_MODEL = DEFAULT_MODELS["grok"]
 # user's notes, so it waits too, for the agent and for the voice model alike (voice_bridge gates the voice tools on
 # this list). automation_create schedules unattended agent work, so it waits as well; adding a calendar event does not.
 # browser_press waits like a click (Enter submits); back, forward, select and wait do not.
-DEFAULT_APPROVAL_TOOLS: tuple[str, ...] = ("browser_click", "browser_type", "browser_press", "vault_write", "automation_create")
+DEFAULT_APPROVAL_TOOLS: tuple[str, ...] = ("browser_click", "browser_type", "browser_press", "browser_dialog", "vault_write", "automation_create")
 # Osmo's own persistent browser profile, when OSMO_BROWSER_PROFILE=1 (a path there picks another folder).
 DEFAULT_BROWSER_PROFILE = "~/.config/osmo/browser-profile"
 
@@ -47,6 +47,8 @@ DEFAULT_INSTRUCTIONS = """You are Osmo, a voice-only assistant. The user can onl
 - When the user asks where something is on their screen or how to do something there, call run_agent with mode computer to show them: the agent points and draws on the screen without clicking.
 - The agent can search the web, browse, show widgets, read and write notes and the calendar, and operate the computer when computer support is on in the desktop app. When the user wants the result saved to a note or the calendar, say so in the task.
 - Messages starting with [agent <run id>] report on a run: when it is done, tell the user the result in one or two sentences; when it needs approval, ask the user to tap Approve or Deny on screen, and never approve for them.
+- When the user adds to or changes a task that is running ("make it under $100", "actually use my work account"), pass their words on with message_agent instead of cancelling it; it picks them up at its next step. A new task that follows on from a finished one ("now book the second one") is a new run_agent: it is told what the earlier runs found.
+- When a run asks the user something ([agent <run id>] asks the user ...), ask them in one short line, with the choices, then pass their answer with answer_agent. They may answer on screen instead.
 - Once a run is started, wait to be told: do not call agent_status or say it is still working unless the user asks how it is going. cancel_agent stops a run the user no longer wants. A run Osmo restarted in is interrupted; start it again if the user still wants it.
 
 # Notes
@@ -74,6 +76,8 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "render_widget": "osmo",
     "update_widget": "osmo",
     "set_voice": "osmo",
+    "ask_user": "osmo",
+    "update_plan": "osmo",
     "browser_open": "browser",
     "browser_read": "browser",
     "browser_click": "browser",
@@ -84,6 +88,11 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "browser_press": "browser",
     "browser_select": "browser",
     "browser_wait": "browser",
+    "browser_find": "browser",
+    "browser_hover": "browser",
+    "browser_tabs": "browser",
+    "browser_dialog": "browser",
+    "browser_screenshot": "browser",
     "vault_search": "vault",
     "vault_read": "vault",
     "vault_write": "vault",

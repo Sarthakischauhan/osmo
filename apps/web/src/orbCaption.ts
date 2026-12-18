@@ -53,6 +53,11 @@ export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
       steps.push({ key: turn.key, label: turn.summary, status });
       continue;
     }
+    if (turn.role === "question") {
+      steps.push({ key: turn.key, label: turn.answer === undefined ? `Asks: ${turn.question}` : `You said: ${turn.answer}`, status: turn.answer === undefined ? "waiting" : "done" });
+      continue;
+    }
+    if (turn.role === "plan") continue;
     if (turn.thinking === true) steps.push({ key: `${turn.key}:thinking`, label: "Thinking it through", status: "active" });
     turn.activities.forEach((activity, i) => steps.push({ key: `${turn.key}:tool${i}`, label: activity.label, status: activity.done ? "done" : "active" }));
     for (const widget of turn.widgets) steps.push({ key: `${turn.key}:widget:${widget.id}`, label: widgetStep(widget), status: "done" });

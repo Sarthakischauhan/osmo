@@ -21,7 +21,6 @@ import httpx
 from core_ai import ModelRegistry
 from core_harness import Addon, Tool
 from core_server import (
-    InProcessRunBackend,
     RunContext,
     ServerConfig,
     build_config,
@@ -41,6 +40,7 @@ from symphony_server.agent.modes import ModeExecutor, computer_subagent
 from symphony_server.agent.runs import AgentRuns, create_agent_model_router, create_run_router
 from symphony_server.browser.chrome import reap_stale
 from symphony_server.browser.sessions import BrowserSessions
+from symphony_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
 from symphony_server.browser.tools import BROWSER_TOOL_NAMES, BrowserApprovalPolicy, browser_tools
 from symphony_server.calendar.api import CALENDAR_TOOL_NAMES, calendar_tools, create_calendar_router
 from symphony_server.calendar.scheduler import Scheduler
@@ -92,7 +92,8 @@ VOICE_TOOLS = frozenset({"web_search", "set_voice", *VAULT_TOOL_NAMES, *CALENDAR
 # (screen_draw: a diagram or chart over the page, which never touches it); pointing at things there takes the screen
 # reading of its computer subagent.
 SHARED_TOOLS = frozenset({"web_search", *VAULT_TOOL_NAMES, *CALENDAR_TOOL_NAMES})
-AGENT_TOOLS = frozenset({"render_widget", "update_widget", "screen_draw", *BROWSER_TOOL_NAMES, *SHARED_TOOLS})
+# ask_user and update_plan let a run work with the user while it goes (agent/collab.py).
+AGENT_TOOLS = frozenset({"render_widget", "update_widget", "screen_draw", *COLLAB_TOOL_NAMES, *BROWSER_TOOL_NAMES, *SHARED_TOOLS})
 # The user's screen is operated only by the computer preset (agent/modes.py): a computer-mode run (run_agent
 # mode="computer"), or the computer subagent a default run spawns for the on-screen part of its task. It also draws
 # there, to point at and explain what it sees.
@@ -112,6 +113,7 @@ def osmo_tools(
         RenderWidgetTool(board),
         UpdateWidgetTool(board),
         SetVoiceTool(access),
+        *collab_tools(),
         *browser_tools(browsers),
         *vault_tools(vaults),
         *calendar_tools(calendar, scheduler, board, settings.timezone),
@@ -189,7 +191,9 @@ def osmo_core_config(
 AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant hands you one task while it keeps talking with the user. Do the task with your tools, then finish with the result, which the voice assistant reads out.
 
 # How to work
-- Start right away. Do not ask the user questions: you cannot hear them. Make a reasonable choice, and name it in your result.
+- Start right away. For a task of several steps, call update_plan first with the steps (short, in the user's words), then again as each one is done; the user follows it on screen.
+- Make reasonable choices yourself and name them in your result. Use ask_user only when a choice is the user's and a wrong guess would waste the work (which account, a budget, a date, which of a few close options); ask once, with choices, and go on with what does not depend on the answer.
+- The user can send you a note while you work (it arrives as a new user message). Follow it from that step on: it may correct the task, add a detail or tell you to stop.
 - Use the quickest tool that does the job: web_search for facts, prices, places and news; the browser tools (when you have them) for pages you must read closely or act on; spawn_agent only for things on the user's own screen (their apps, windows and files). Read only what the task needs.
 - Show what you found when it has structure (several options, numbers, a comparison): put it on screen with render_widget, then keep the spoken result short.
 - If a step fails, try another way once. If it still fails, stop and say what did not work and what the user can do.
@@ -210,7 +214,10 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - Keep labels to a few words, and say the point in your result; do not describe the drawing.
 
 # Browser
-- The browser tools drive Osmo's own browser, which the user sees live. Read the page before clicking; click and type only what the task needs. Fields marked sensitive (passwords, codes, cards) are the user's: when a page needs a login or payment, finish and ask the user to take over the browser. If a tool says the user has taken over, stop browsing.
+- The browser tools drive Osmo's own browser, which the user sees live. browser_read gives a compact list of the page's controls with refs and states (disabled, checked...), marking what is new since your last read; browser_find looks for one control or text by words. Click and type only what the task needs.
+- Each action reports what changed (the address, a new tab, new elements, a dialog), so you rarely need to read the whole page again. If an action says an element is covered, hidden or disabled, deal with that first (close the popup, scroll, fill the earlier field).
+- Popups and links that open a new tab switch you to it; browser_tabs lists, opens, switches and closes tabs. A confirm or prompt dialog blocks the page until you answer it with browser_dialog. browser_screenshot shows you the page with its controls numbered when the text is not enough (charts, images, layout).
+- If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's: when a page needs a login or payment, finish and ask the user to take over the browser. If a tool says the user has taken over, stop browsing.
 
 # Notes
 - vault_search finds the user's markdown notes and vault_read opens one; vault_write creates a note, appends to one or replaces its text, and the user approves every write. Keep the markdown form (headings, lists, `- [ ]` checklists, quotes, links). Read only the notes the task needs and name the ones you used.
@@ -303,7 +310,7 @@ def create_app(
     )
     previews = PreviewCache(access, settings.preview_cache_dir)
     preview_limiter = KeyedRateLimiter(PREVIEW_RATE_LIMIT, PREVIEW_RATE_WINDOW_S, PREVIEW_CLIENTS_MAX)
-    backend = InProcessRunBackend(ModeExecutor({"default": core_config, "computer": computer_config}))
+    backend = SteerableRunBackend(ModeExecutor({"default": core_config, "computer": computer_config}))
     agents = AgentRuns(backend, storage, broker, access, settings.agent_model, browsers, desktops=desktops, auto_model=settings.agent_model_auto)
 
     scheduler.agent = agents

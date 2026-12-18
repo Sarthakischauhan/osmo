@@ -117,7 +117,7 @@ class BrowserAgent(_Strict):
     of the element typed into), what (`label`) and what was typed (`text`; never a secret, which the agent cannot
     type). `seq` counts the browser's actions, so a new one replays its click ripple."""
 
-    kind: Literal["click", "type", "scroll", "key", "open"]
+    kind: Literal["click", "type", "scroll", "key", "open", "hover"]
     seq: int = Field(ge=0)
     x: Fraction | None = None
     y: Fraction | None = None
@@ -126,10 +126,27 @@ class BrowserAgent(_Strict):
     text: str | None = Field(default=None, max_length=200)
 
 
+class BrowserTab(_Strict):
+    """One of the agent browser's tabs, for the widget's tab strip (`active`: the one it shows)."""
+
+    id: int = Field(ge=1)
+    title: str = Field(max_length=80)
+    url: str
+    active: bool
+
+
+class BrowserDialog(_Strict):
+    """A confirm or prompt the page opened that waits for the agent (or the user)."""
+
+    kind: Literal["confirm", "prompt"]
+    message: str = Field(max_length=300)
+
+
 class BrowserProps(_Strict):
     """The agent browser: `frame` is the latest screencast frame, `url` the page it shows, `rule` the user's
-    site rule for that page (allow, ask or deny), `control` who drives it (the user after Take over) and `agent`
-    the agent's last action on the page."""
+    site rule for that page (allow, ask or deny), `control` who drives it (the user after Take over), `agent`
+    the agent's last action on the page, `tabs` its tabs when it has more than one, and `dialog` a confirm or
+    prompt the page is waiting on."""
 
     status: Literal["live", "ended"]
     url: str | None = None
@@ -137,6 +154,8 @@ class BrowserProps(_Strict):
     rule: Literal["allow", "ask", "deny"] | None = None
     control: Literal["agent", "user"] | None = None
     agent: BrowserAgent | None = None
+    tabs: list[BrowserTab] | None = None
+    dialog: BrowserDialog | None = None
 
 
 class AgendaItem(_Strict):

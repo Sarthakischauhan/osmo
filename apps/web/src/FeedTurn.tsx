@@ -1,5 +1,6 @@
 import { toWidgetPart } from "@osmo/osmo-widgets";
 import { MessageContent } from "@sarchauhan/chat";
+import { AgentNote, AgentPlan, AgentQuestion } from "@/components/AgentPrompts";
 import { ApprovalPrompt } from "@/components/ApprovalPrompt";
 import type { DecideApproval } from "./compact";
 import type { Turn } from "./feed";
@@ -34,6 +35,18 @@ export function FeedTurn({ turn, step, onDecide, compact = false }: FeedTurnProp
       );
     case "approval":
       return <ApprovalPrompt turn={turn} step={step} onDecide={(approved) => void onDecide(turn.approvalId, turn.runId, approved)} />;
+    case "question":
+      if (compact) return null;
+      return <AgentQuestion runId={turn.runId} question={turn.question} choices={turn.choices} {...(turn.answer !== undefined ? { answer: turn.answer } : {})} />;
+    case "plan":
+      if (compact) return null;
+      return (
+        <div className="osmo-agent-plan-card" aria-label={turn.task ? `Plan for ${turn.task}` : "Plan"}>
+          {turn.task && <p className="osmo-agent-plan-task">{turn.task}</p>}
+          <AgentPlan steps={turn.steps} />
+          {turn.live && <AgentNote runId={turn.runId} />}
+        </div>
+      );
     case "assistant":
       // One bubble: what the assistant says. Its reasoning, tool rows and the agent's run transcript are not shown.
       if (!turn.text && (compact || turn.widgets.length === 0)) return null;
