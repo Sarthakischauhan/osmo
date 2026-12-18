@@ -66,6 +66,11 @@ describe("labels", () => {
     expect(labelText({ kind: "scroll", amount: 3, label: "the feed" })).toBe("Scroll up · the feed");
   });
 
+  it("shows an annotation's label in the agent's own words, with no verb in front", () => {
+    expect(labelText({ kind: "highlight", rect: { x: 0, y: 0, w: 0.1, h: 0.1 }, label: "They want a patio" })).toBe("They want a patio");
+    expect(labelText({ kind: "arrow", from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, label: "Reply here" })).toBe("Reply here");
+  });
+
   it("shows nothing without a label, and shortens long ones", () => {
     expect(labelText({ kind: "click", x: 0, y: 0 })).toBeNull();
     expect(labelText({ kind: "click", x: 0, y: 0, label: "   " })).toBeNull();

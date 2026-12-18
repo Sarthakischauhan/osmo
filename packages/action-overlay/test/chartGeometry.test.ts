@@ -4,6 +4,8 @@ import {
   areaQuads,
   boardFrame,
   boardRect,
+  diagramBoard,
+  DIAGRAM_FIT_MIN_H,
   categoriesOf,
   chartTiming,
   decimalsOf,
@@ -571,5 +573,22 @@ describe("ChartEffect", () => {
     expect(bb.min.z).toBe(-10);
     expect(bb.max.z).toBe(0);
     geometry.dispose();
+  });
+});
+
+describe("diagramBoard", () => {
+  it("fits the default board's height to a short drawing and keeps it centered", () => {
+    const full = boardRect(undefined, 1440, 900);
+    const fitted = diagramBoard(undefined, 1440, 900, true, () => 60);
+    expect(fitted.w).toBe(full.w);
+    expect(fitted.h).toBeLessThan(full.h);
+    expect(fitted.h).toBeGreaterThanOrEqual(DIAGRAM_FIT_MIN_H);
+    expect(fitted.y + fitted.h / 2).toBeCloseTo(full.y + full.h / 2, 5);
+  });
+
+  it("keeps the agent's own rect, and never grows past the default", () => {
+    const rect = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 };
+    expect(diagramBoard(rect, 1440, 900, false, () => 10)).toEqual(boardRect(rect, 1440, 900));
+    expect(diagramBoard(undefined, 1440, 900, false, (t) => t.h)).toEqual(boardRect(undefined, 1440, 900));
   });
 });

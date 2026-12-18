@@ -617,3 +617,32 @@ export function boardFrame(board: Box, hasTitle: boolean, legendHeight = 0): { t
   out.content = { x: inner.x, y, w: inner.w, h: Math.max(1, inner.y + inner.h - y) };
   return out;
 }
+
+/** Where a diagram draws inside its board's content area: a little in from the edges, so tiles and their shadows
+ * never touch the board. */
+export function diagramTarget(area: Box): Box {
+  return { x: area.x + 6, y: area.y + 4, w: Math.max(1, area.w - 12), h: Math.max(1, area.h - 10) };
+}
+
+/** Room kept above and below a diagram when its board is fitted to it, px. */
+export const DIAGRAM_FIT_MARGIN = 28;
+/** The smallest a fitted diagram board gets, px. */
+export const DIAGRAM_FIT_MIN_H = 180;
+
+/** The board for a diagram. When the agent gave no rect, the default board's height is fitted to the drawing (a
+ * one-row flow gets a short board, not a tall empty one), kept centered where the default board is. `drawingHeight`
+ * lays the diagram out in a target box and says how tall it came out. */
+export function diagramBoard(
+  rect: { x: number; y: number; w: number; h: number } | undefined,
+  width: number,
+  height: number,
+  hasTitle: boolean,
+  drawingHeight: (target: Box) => number,
+): Box {
+  const board = boardRect(rect, width, height);
+  if (rect) return board;
+  const target = diagramTarget(boardFrame(board, hasTitle).content);
+  const spare = target.h - drawingHeight(target);
+  const h = Math.min(board.h, Math.max(DIAGRAM_FIT_MIN_H, board.h - spare + DIAGRAM_FIT_MARGIN * 2));
+  return { x: board.x, y: board.y + (board.h - h) / 2, w: board.w, h };
+}

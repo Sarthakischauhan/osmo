@@ -7,7 +7,7 @@
 // chart (scene/chart.ts).
 
 import * as THREE from "three";
-import { boardFrame, boardRect, CHART_FONT_SIZE, layoutLegend, type LegendItem } from "../chartGeometry";
+import { boardFrame, boardRect, CHART_FONT_SIZE, diagramBoard, diagramTarget, layoutLegend, type LegendItem } from "../chartGeometry";
 import { layoutDiagram, trimEnd, type Box, type DiagramLayout, type LaidNode } from "../diagram";
 import { accentColors, INDIGO } from "../theme";
 import { ANNOTATION_FADE_MS, ANNOTATION_HOLD_MS, clamp01, easeInOutCubic, easeOutBack, easeOutCubic, envelope, floatIn } from "../timeline";
@@ -386,20 +386,26 @@ interface EdgePart {
 }
 
 export class DiagramEffect extends BoardEffect {
+  /** The board as a rect for BoardEffect: the agent's, or the default fitted to the drawing's height. */
+  private static fitRect(stage: Stage, a: Extract<Annotation, { kind: "diagram" }>): Rect | undefined {
+    if (a.rect) return a.rect;
+    const opts = DiagramEffect.layoutOptions(stage, a);
+    const box = diagramBoard(undefined, stage.width, stage.height, !!a.title, (target) => layoutDiagram(a.nodes, a.edges, target, opts).bounds.h);
+    return { x: box.x / stage.width, y: box.y / stage.height, w: box.w / stage.width, h: box.h / stage.height };
+  }
+
+  private static layoutOptions(stage: Stage, a: Extract<Annotation, { kind: "diagram" }>) {
+    return { measure: (t: string, size: number) => measureText(t, font(size)), direction: a.direction, reducedMotion: stage.reducedMotion };
+  }
+
   private readonly layout: DiagramLayout;
   private readonly nodeParts: NodePart[] = [];
   private readonly edgeParts: EdgePart[] = [];
 
   constructor(stage: Stage, annotation: Extract<Annotation, { kind: "diagram" }>, start: number) {
-    super(stage, start, { rect: annotation.rect, title: annotation.title, holdMs: annotation.holdMs ?? ANNOTATION_HOLD_MS.diagram });
-    const area = this.area;
-    // A little room inside the board so tiles and their shadows never touch its edge.
-    const target: Box = { x: area.x + 6, y: area.y + 4, w: Math.max(1, area.w - 12), h: Math.max(1, area.h - 10) };
-    const layout = layoutDiagram(annotation.nodes, annotation.edges, target, {
-      measure: (t, size) => measureText(t, font(size)),
-      direction: annotation.direction,
-      reducedMotion: stage.reducedMotion,
-    });
+    super(stage, start, { rect: DiagramEffect.fitRect(stage, annotation), title: annotation.title, holdMs: annotation.holdMs ?? ANNOTATION_HOLD_MS.diagram });
+    const target = diagramTarget(this.area);
+    const layout = layoutDiagram(annotation.nodes, annotation.edges, target, DiagramEffect.layoutOptions(stage, annotation));
     this.layout = layout;
     this.drawnMs = layout.totalMs;
     const dark = isDark(stage);

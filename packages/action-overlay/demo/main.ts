@@ -47,6 +47,7 @@ const notesTitle = $("notes-title");
 const dinnerItem = $("note-dinner");
 const patioBubble = $("bubble-patio");
 const threadHead = $("thread-head");
+const threadPane = $("thread");
 const typed = $("typed");
 const sendButton = $("send");
 const dinnerChat = $("chat-dinner");
@@ -338,7 +339,7 @@ Object.assign(scenes, {
     steps: [
       { at: 0, action: () => ({ kind: "point", ...centerOf(dinnerChat), label: "Alex and Sam are asking where to eat" }) },
       { at: TEACH_RING_AT, action: () => ({ kind: "highlight", rect: rectOf(patioBubble), shape: "circle", label: "They want a patio" }) },
-      { at: TEACH_ARROW_AT, action: () => ({ kind: "arrow", from: pointIn(patioBubble, 0.5, 1.15), to: caretOf(field), accent: "green", label: "Reply here" }) },
+      { at: TEACH_ARROW_AT, action: () => ({ kind: "arrow", from: pointIn(threadPane, 0.74, 0.5), to: pointIn(field, 0.5, 0.5), accent: "green", label: "Reply here" }) },
       { at: TEACH_DIAGRAM_AT, action: () => DIAGRAM },
     ],
     frames: {
