@@ -37,6 +37,41 @@ def test_chart_description_names_series_and_points() -> None:
     assert describe_widget(widget) == "line chart, TSLA, 2 points"
 
 
+def test_area_and_pie_charts_with_a_title_and_unit_are_described() -> None:
+    points = [{"x": "Rent", "y": 1800}, {"x": "Food", "y": 600}, {"x": "Travel", "y": 0}]
+    pie = widget_adapter.validate_python({"type": "chart", "props": {"kind": "pie", "title": "May spend", "unit": "$", "series": [{"name": "Spend", "points": points}]}})
+    assert describe_widget(pie) == 'pie chart "May spend", Spend, 3 slices'
+    area = widget_adapter.validate_python({"type": "chart", "props": {"kind": "area", "unit": "kWh", "series": [{"name": "Solar", "points": [{"x": "Mon", "y": -2.5}]}]}})
+    assert describe_widget(area) == "area chart, Solar, 1 points"
+    assert area.props.model_dump(mode="json", exclude_none=True) == {
+        "kind": "area",
+        "unit": "kWh",
+        "series": [{"name": "Solar", "points": [{"x": "Mon", "y": -2.5}]}],
+    }
+
+
+def test_the_render_tool_teaches_the_chart_kinds() -> None:
+    description = RENDER_WIDGET_PARAMETERS["properties"]["props"]["description"]
+    for token in ("'line'|'bar'|'area'|'pie'", "title?", "unit?", "parts of a whole"):
+        assert token in description
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"type": "chart", "props": {"kind": "donut", "series": [{"name": "s", "points": [{"x": "a", "y": 1}]}]}},
+        {"type": "chart", "props": {"kind": "pie", "title": "", "series": [{"name": "s", "points": [{"x": "a", "y": 1}]}]}},
+        {"type": "chart", "props": {"kind": "pie", "title": "t" * 81, "series": [{"name": "s", "points": [{"x": "a", "y": 1}]}]}},
+        {"type": "chart", "props": {"kind": "line", "unit": "u" * 13, "series": [{"name": "s", "points": [{"x": "a", "y": 1}]}]}},
+        {"type": "chart", "props": {"kind": "line", "unit": "", "series": [{"name": "s", "points": [{"x": "a", "y": 1}]}]}},
+        {"type": "chart", "props": {"kind": "line", "subtitle": "x", "series": [{"name": "s", "points": [{"x": "a", "y": 1}]}]}},
+    ],
+)
+def test_bad_chart_props_are_rejected(payload: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        widget_adapter.validate_python(payload)
+
+
 @pytest.mark.parametrize(
     "payload",
     [

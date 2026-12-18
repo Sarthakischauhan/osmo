@@ -29,6 +29,7 @@ from symphony_server.browser.cdp import (
     Evaluated,
     FrameMetadata,
     FrameNavigated,
+    LayoutMetrics,
     NavigateResult,
     NavigationHistory,
     PageText,
@@ -47,7 +48,7 @@ from symphony_server.protocol import (
     WidgetRender,
     WidgetUpdate,
 )
-from symphony_server.widgets import BrowserProps
+from symphony_server.widgets import BrowserAgent, BrowserProps, PageBox
 
 log = logging.getLogger("symphony.browser")
 
@@ -58,6 +59,11 @@ WAIT_POLL_SECONDS = 0.25
 # Every request Chrome makes, redirect hops included, is held until the guard has looked at it.
 INTERCEPT_ALL = {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]}
 Show = Callable[[str, ServerEvent], Awaitable[None]]
+# What the agent does that the widget draws over the page (BrowserAgent.kind).
+AgentKind = Literal["click", "type", "scroll", "key", "open"]
+# The longest label and typed text the widget shows of an agent action (BrowserAgent's limits).
+AGENT_LABEL_MAX = 120
+AGENT_TEXT_MAX = 200
 
 
 class BrowserSession:
@@ -99,6 +105,8 @@ class BrowserSession:
         self.input_lock = asyncio.Lock()
         # When the browser was last used, on the clock of its `BrowserSessions` (set there).
         self.last_used = 0.0
+        # The number of the agent's next action drawn on the widget (`show_agent`).
+        self.agent_seq = 0
 
     @classmethod
     async def launch(
@@ -142,7 +150,8 @@ class BrowserSession:
         return not self.closed and self.process.returncode is None and not self.cdp.reader.done()
 
     def render(self) -> WidgetRender:
-        """The widget as it is now: what a client that connects to the thread again is shown."""
+        """The widget as it is now: what a client that connects to the thread again is shown (the agent's last
+        action is not kept: it was a moment, not part of the page)."""
         return WidgetRender(widget=RenderedWidget(id=self.widget_id, type="browser", props=self.props.model_dump(mode="json", exclude_none=True)))
 
     async def guard_network(self) -> None:
@@ -276,9 +285,19 @@ class BrowserSession:
         quad = BoxModelResult.model_validate(await self.page("DOM.getBoxModel", {"backendNodeId": ref})).model.content
         return sum(quad[0::2]) / 4, sum(quad[1::2]) / 4
 
-    async def click(self, ref: int) -> None:
-        """Click the middle of the element `ref`."""
+    async def box_of(self, ref: int) -> tuple[float, float, float, float] | None:
+        """The left, top, width and height of the element `ref` in viewport CSS pixels; None when it has no box."""
+        try:
+            quad = BoxModelResult.model_validate(await self.page("DOM.getBoxModel", {"backendNodeId": ref})).model.content
+        except BrowserError:
+            return None
+        xs, ys = quad[0::2], quad[1::2]
+        return min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+
+    async def click(self, ref: int, target: str | None = None) -> None:
+        """Click the middle of the element `ref` (the agent's click: the widget shows it, as `target`)."""
         x, y = await self.center_of(ref)
+        await self.show_agent("click", at=(x, y), label=target)
         await self.tap(x, y)
 
     async def tap(self, x: float, y: float) -> None:
@@ -286,14 +305,16 @@ class BrowserSession:
         for kind in ("mousePressed", "mouseReleased"):
             await self.page("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
 
-    async def type(self, ref: int, text: str, submit: bool) -> None:
-        """Type `text` into the element `ref` (never a sensitive one), pressing Enter after when `submit`."""
+    async def type(self, ref: int, text: str, submit: bool, target: str | None = None) -> None:
+        """Type `text` into the element `ref` (never a sensitive one), pressing Enter after when `submit`. The widget
+        shows the field, as `target`, and the text: only once the field is known not to be a secret one."""
         kind = await self.sensitive(ref)
         if kind is not None:
             raise BrowserError(
                 f"that is a {kind} field: Osmo never types secrets. Ask the user to take over the browser and enter it themselves"
             )
         await self.page("DOM.focus", {"backendNodeId": ref})
+        await self.show_agent("type", box=await self.box_of(ref), label=target, text=text)
         await self.page("Input.insertText", {"text": text})
         if submit:
             await self.press("Enter", "Enter", ENTER_KEY_CODE)
@@ -352,9 +373,61 @@ class BrowserSession:
             await asyncio.sleep(WAIT_POLL_SECONDS)
 
     async def scroll(self, direction: Literal["down", "up"]) -> None:
-        """Scroll the page one screen down or up."""
+        """Scroll the page one screen down or up (the agent's scroll: the widget shows which way)."""
+        await self.show_agent("scroll", label=direction)
         sign = "" if direction == "down" else "-"
         await self.page("Runtime.evaluate", {"expression": f"window.scrollBy(0, {sign}window.innerHeight)"})
+
+    # ------------------------------------------------------------ what the agent does, drawn on the widget
+
+    async def css_viewport(self) -> tuple[float, float] | None:
+        """The page's viewport in CSS pixels (the space of box models and input events, which a screencast frame
+        shows whole): Chrome's layout metrics, else the size the last frame came with; None when neither is known."""
+        try:
+            metrics = LayoutMetrics.model_validate(await self.page("Page.getLayoutMetrics"))
+        except BrowserError:
+            metrics = LayoutMetrics()
+        viewport = metrics.cssLayoutViewport
+        if viewport is not None and viewport.clientWidth > 0 and viewport.clientHeight > 0:
+            return viewport.clientWidth, viewport.clientHeight
+        frame = self.viewport
+        if frame is not None and frame.deviceWidth and frame.deviceHeight:
+            return frame.deviceWidth, frame.deviceHeight
+        return None
+
+    async def show_agent(
+        self,
+        kind: AgentKind,
+        *,
+        at: tuple[float, float] | None = None,
+        box: tuple[float, float, float, float] | None = None,
+        label: str | None = None,
+        text: str | None = None,
+    ) -> None:
+        """Show on the widget what the agent is doing and where (`at` a point, `box` an element, in viewport CSS
+        pixels), so the user can follow it. Only the agent's tools call this (click, type and scroll here, the key
+        press and page open from theirs): the user's own input in the widget is never drawn. A failure to measure
+        the page leaves the place out; the action still runs."""
+        action: dict[str, Any] = {"kind": kind, "seq": self.agent_seq}
+        self.agent_seq += 1
+        size = await self.css_viewport() if at is not None or box is not None else None
+        if size is not None:
+            width, height = size
+            if at is not None:
+                action["x"], action["y"] = clamp(at[0] / width), clamp(at[1] / height)
+            if box is not None:
+                shown = page_box(box, width, height)
+                if shown is not None:
+                    action["box"] = shown
+                    if at is None:
+                        action["x"], action["y"] = shown.x + shown.w / 2, shown.y + shown.h / 2
+        if label:
+            action["label"] = shorten(label, AGENT_LABEL_MAX)
+        if text:
+            action["text"] = shorten(text, AGENT_TEXT_MAX)
+        agent = BrowserAgent.model_validate(action)
+        # Not kept in `props`: a client that connects later should not see an old action replayed.
+        await self.show(WidgetUpdate(id=self.widget_id, patch={"agent": agent.model_dump(mode="json", exclude_none=True)}))
 
     # ------------------------------------------------------------ what the user does in the widget
 
@@ -455,6 +528,26 @@ def sensitive_kind(node: DescribedNode) -> str | None:
         return "password"
     tokens = attributes.get("autocomplete", "").lower().split()
     return next((SENSITIVE_AUTOCOMPLETE[token] for token in tokens if token in SENSITIVE_AUTOCOMPLETE), None)
+
+
+def clamp(value: float) -> float:
+    """`value` held to 0..1."""
+    return min(1.0, max(0.0, value))
+
+
+def page_box(box: tuple[float, float, float, float], width: float, height: float) -> PageBox | None:
+    """An element's box (left, top, width, height in CSS pixels) as fractions of a `width` x `height` viewport,
+    cut to the part inside it; None when none of it is."""
+    left, top = clamp(box[0] / width), clamp(box[1] / height)
+    right, bottom = clamp((box[0] + box[2]) / width), clamp((box[1] + box[3]) / height)
+    if right <= left or bottom <= top:
+        return None
+    return PageBox(x=left, y=top, w=right - left, h=bottom - top)
+
+
+def shorten(text: str, limit: int) -> str:
+    """`text` cut to `limit` characters, the cut marked with an ellipsis."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def frame_data_url(data: str) -> str:

@@ -157,6 +157,19 @@ class FrameMetadata(CdpMessage):
     deviceHeight: float | None = None
 
 
+class LayoutViewport(CdpMessage):
+    """The page's layout viewport in CSS pixels: what a screencast frame shows, and the space of input events and box models."""
+
+    clientWidth: float
+    clientHeight: float
+
+
+class LayoutMetrics(CdpMessage):
+    """Page.getLayoutMetrics's reply (the part Osmo reads)."""
+
+    cssLayoutViewport: LayoutViewport | None = None
+
+
 class ScreencastFrame(CdpMessage):
     """A Page.screencastFrame event: one frame as base64 image data, to acknowledge by its session id."""
 

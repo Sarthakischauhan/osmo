@@ -155,6 +155,7 @@ class OpenTool(BrowserTool[OpenArgs]):
         if refusal is not None:
             raise BrowserError(refusal)
         # Each redirect hop is screened again as Chrome makes it (BrowserSession.screen), and the landing by execute.
+        await session.show_agent("open", label=urlsplit(command.url).hostname or command.url)
         return {"url": await session.navigate(command.url)}
 
 
@@ -187,7 +188,7 @@ class ClickTool(BrowserTool[ClickArgs]):
 
     async def act(self, session: BrowserSession, command: ClickArgs) -> dict[str, Any]:
         """Click the element."""
-        await session.click(command.ref)
+        await session.click(command.ref, command.target)
         return {"clicked": command.target}
 
 
@@ -199,7 +200,7 @@ class TypeTool(BrowserTool[TypeArgs]):
 
     async def act(self, session: BrowserSession, command: TypeArgs) -> dict[str, Any]:
         """Type into the element."""
-        await session.type(command.ref, command.text, command.submit)
+        await session.type(command.ref, command.text, command.submit, command.target)
         return {"typed_into": command.target}
 
 
@@ -248,6 +249,7 @@ class PressTool(BrowserTool[PressArgs]):
     async def act(self, session: BrowserSession, command: PressArgs) -> dict[str, Any]:
         """Press the key."""
         code, key_code = PRESSABLE_KEYS[command.key]
+        await session.show_agent("key", label=command.key)
         await session.press(" " if command.key == "Space" else command.key, code, key_code)
         return {"pressed": command.key}
 
