@@ -30,6 +30,8 @@ export interface RunQuestion {
   requestId: string;
   question: string;
   choices: string[];
+  /** "handoff" when the task waits for the user to do a step in the browser (a site's bot check, a sign-in). */
+  kind?: "question" | "handoff";
 }
 
 export type Runs = Record<string, RunView>;
@@ -50,8 +52,14 @@ const approvalRequestSchema = z.object({
   arguments: z.string(),
   digest: z.string().optional(),
 });
-const runQuestionSchema = z.object({ runId: z.string(), requestId: z.string(), question: z.string(), choices: z.array(z.string()).default([]) });
-const runListSchema = z.object({
+const runQuestionSchema = z.object({
+  runId: z.string(),
+  requestId: z.string(),
+  question: z.string(),
+  choices: z.array(z.string()).default([]),
+  kind: z.enum(["question", "handoff"]).default("question"),
+});
+export const runListSchema = z.object({
   runs: z.array(agentRunSchema),
   approvals: z.array(approvalRequestSchema),
   phases: z.record(z.string()).default({}),
@@ -117,7 +125,7 @@ export function mergeListed(runs: Runs, listed: Pick<RunList, "runs" | "approval
     next[run.runId] = {
       ...view,
       ...(plan ? { plan } : {}),
-      ...(question ? { question: { requestId: question.requestId, question: question.question, choices: question.choices } } : {}),
+      ...(question ? { question: { requestId: question.requestId, question: question.question, choices: question.choices, kind: question.kind } } : {}),
     };
   }
   return next;
@@ -180,7 +188,7 @@ export function reduceRuns(runs: Runs, event: ServerEvent, now: number): Runs {
     }
     case "agent.question": {
       const run = runs[event.runId];
-      const question = { requestId: event.requestId, question: event.question, choices: event.choices };
+      const question = { requestId: event.requestId, question: event.question, choices: event.choices, kind: event.kind };
       return run ? { ...runs, [event.runId]: { ...run, question } } : runs;
     }
     case "agent.answered": {

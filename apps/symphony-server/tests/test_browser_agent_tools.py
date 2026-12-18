@@ -273,7 +273,7 @@ async def test_hover_scroll_to_text_and_the_loop_warning(chrome: FakeChrome) -> 
     assert [patch["agent"]["kind"] for patch in shown.updates() if "agent" in patch][-1] == "hover"
 
     assert await use(sessions, "browser_scroll", to_text="Returns") == {"scrolled_to": "Returns", "found": True}
-    assert '"Returns"' in chrome.params("Runtime.evaluate")[-1]["expression"]
+    assert any('"Returns"' in call["expression"] for call in chrome.params("Runtime.evaluate"))
 
     # The same click on a page that does not change, three times: the agent is told it is going round in circles.
     results = [await use(sessions, "browser_click", ref=3, target="Buy now") for _ in range(3)]

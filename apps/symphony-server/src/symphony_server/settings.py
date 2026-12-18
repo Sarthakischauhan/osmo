@@ -93,6 +93,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "browser_tabs": "browser",
     "browser_dialog": "browser",
     "browser_screenshot": "browser",
+    "browser_handoff": "browser",
     "vault_search": "vault",
     "vault_read": "vault",
     "vault_write": "vault",
@@ -168,6 +169,12 @@ class Settings:
     browser_profile: Path | None = None
     browser_visible: bool = False
     browser_rules: DomainRules = field(default_factory=DomainRules)
+    # A running browser to drive instead of launching one (OSMO_BROWSER_CONNECT): `chrome` for the user's own Chrome
+    # (remote debugging on at chrome://inspect/#remote-debugging), or a DevTools ws(s):// or http(s):// address.
+    browser_connect: str | None = None
+    # Web Bot Auth request signing (both or neither): an Ed25519 key file and the https:// origin of its key directory.
+    web_bot_auth_key: str | None = None
+    web_bot_auth_agent: str | None = None
     # Optional Exa key for web_search; without one Exa answers at a low shared rate limit.
     exa_api_key: str | None = None
     # SQLite file for threads, messages, agent runs, usage and settings; None keeps them in memory.
@@ -217,6 +224,9 @@ class Settings:
             browser_profile=browser_profile(os.getenv("OSMO_BROWSER_PROFILE")),
             browser_visible=os.getenv("OSMO_BROWSER_VISIBLE", "0") == "1",
             browser_rules=DomainRules.parse(os.getenv("OSMO_BROWSER_RULES")),
+            browser_connect=os.getenv("OSMO_BROWSER_CONNECT") or None,
+            web_bot_auth_key=os.getenv("OSMO_WEB_BOT_AUTH_KEY") or None,
+            web_bot_auth_agent=os.getenv("OSMO_WEB_BOT_AUTH_AGENT") or None,
             exa_api_key=os.getenv("EXA_API_KEY") or None,
             database_file=Path(os.getenv("OSMO_DATABASE_FILE") or DEFAULT_DATABASE_FILE).expanduser(),
             agent_model=os.getenv("OSMO_AGENT_MODEL") or DEFAULT_AGENT_MODEL,

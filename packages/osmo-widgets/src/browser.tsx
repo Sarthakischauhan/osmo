@@ -71,6 +71,7 @@ export function BrowserWidget({
   agent,
   tabs,
   dialog,
+  block,
   onInput,
   onClose,
   onTakeOver,
@@ -169,6 +170,14 @@ export function BrowserWidget({
       <span>{dialog.message || "(no message)"}</span>
     </p>
   );
+  // A site's bot check: Osmo never solves one. While the agent waits, the user takes over (or uses their own Chrome).
+  const blockBanner = status === "live" && block && (
+    <p className="osmo-browser-block" data-kind={block.kind} role="status">
+      <strong>{block.kind === "blocked" ? "The site refused the browser" : block.kind === "captcha" ? "The page has a CAPTCHA" : "The site wants to check you're human"}</strong>
+      <span>{block.reason}</span>
+      {block.waiting && control !== "user" && <span>Osmo is waiting for you: Take over, get past it, then hand back.</span>}
+    </p>
+  );
   const viewport = (height: number | undefined) => (
     <div
       ref={page}
@@ -181,6 +190,7 @@ export function BrowserWidget({
       onKeyDown={driving ? key : undefined}
     >
       {dialogBanner}
+      {blockBanner}
       {frame ? (
         <img ref={image} src={frame} alt={url ? `The agent browser showing ${url}` : "The agent browser"} draggable={false} onLoad={loaded} />
       ) : (

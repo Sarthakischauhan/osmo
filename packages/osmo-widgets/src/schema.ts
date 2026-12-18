@@ -119,6 +119,12 @@ export const browserPropsSchema = z
       .nullish(),
     // A confirm or prompt the page waits on (null once it is answered).
     dialog: z.object({ kind: z.enum(["confirm", "prompt"]), message: z.string().max(300) }).strict().nullish(),
+    // A site's bot check, CAPTCHA or block page in the agent's way (null once it is gone); `waiting` while the agent
+    // waits for the user to get past it.
+    block: z
+      .object({ kind: z.enum(["challenge", "captcha", "blocked"]), by: z.string().max(60), reason: z.string().max(200), waiting: z.boolean() })
+      .strict()
+      .nullish(),
   })
   .strict();
 

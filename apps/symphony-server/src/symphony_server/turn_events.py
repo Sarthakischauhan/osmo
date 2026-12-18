@@ -100,6 +100,10 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
         return f"{'Accepting' if args.get('accept') else 'Dismissing'} the page's dialog · {args.get('target', '')}"
     if name == "browser_screenshot":
         return "Looking at the page"
+    if name == "browser_handoff":
+        return {"bot_check": "Waiting for you to get past the site's check", "sign_in": "Waiting for you to sign in"}.get(
+            str(args.get("reason", "")), "Waiting for you in the browser"
+        )
     if name == "vault_search":
         return f"Searching your notes · {args.get('query', '')}"
     if name == "vault_read":

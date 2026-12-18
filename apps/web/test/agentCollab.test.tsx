@@ -4,11 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AgentPlan, AgentQuestion } from "../src/components/AgentPrompts";
 import { emptyFeed, reduceFeed } from "../src/feed";
-import { type Runs, mergeListed, reduceRuns, replyToRun, sendNote } from "../src/lib/runs";
+import { type Runs, mergeListed, reduceRuns, replyToRun, runListSchema, sendNote } from "../src/lib/runs";
 
 const started: ServerEvent = { type: "agent.update", runId: "r1", task: "book dinner", status: "running" };
 const plan: ServerEvent = { type: "agent.plan", runId: "r1", steps: [{ text: "Find tables", status: "done" }, { text: "Book one", status: "active" }] };
-const asked: ServerEvent = { type: "agent.question", runId: "r1", requestId: "q1", question: "Which night?", choices: ["Friday", "Saturday"] };
+const asked: ServerEvent = { type: "agent.question", runId: "r1", requestId: "q1", question: "Which night?", choices: ["Friday", "Saturday"], kind: "question" };
 
 describe("a task's plan and question in the feed", () => {
   it("keeps one plan card per run, updated in place, that takes notes until the run ends", () => {
@@ -35,7 +35,7 @@ describe("a task's plan and question in the runs list", () => {
   it("follows plan, question and answer, and drops the question when the run ends", () => {
     let runs: Runs = [started, plan, asked].reduce<Runs>((all, event) => reduceRuns(all, event, 0), {});
     expect(runs.r1?.plan).toHaveLength(2);
-    expect(runs.r1?.question).toEqual({ requestId: "q1", question: "Which night?", choices: ["Friday", "Saturday"] });
+    expect(runs.r1?.question).toEqual({ requestId: "q1", question: "Which night?", choices: ["Friday", "Saturday"], kind: "question" });
     expect(reduceRuns(runs, { type: "agent.answered", runId: "r1", requestId: "q1", answer: "Friday" }, 1).r1?.question).toBeUndefined();
     runs = reduceRuns(runs, { ...started, status: "failed" } as ServerEvent, 2);
     expect(runs.r1?.question).toBeUndefined();
@@ -47,7 +47,7 @@ describe("a task's plan and question in the runs list", () => {
     const merged = mergeListed({}, {
       runs: [run],
       approvals: [],
-      questions: [{ runId: "r1", requestId: "q9", question: "Which night?", choices: [] }],
+      questions: [{ runId: "r1", requestId: "q9", question: "Which night?", choices: [], kind: "question" }],
       plans: { r1: [{ text: "Book one", status: "active" }] },
     });
     expect(merged.r1).toMatchObject({ question: { requestId: "q9" }, plan: [{ text: "Book one" }] });
@@ -92,5 +92,31 @@ describe("the prompts", () => {
     expect(html).toContain("help.example");
     expect(html).toContain("The page asks to confirm");
     expect(html).toContain("Remove this item?");
+  });
+
+  it("asks for a hand-off in the browser with Done and Skip, and no typed answer", () => {
+    const html = renderToStaticMarkup(
+      <AgentQuestion runId="r1" question="shop.example: Cloudflare wants to check that a person is using the browser." choices={["Done", "Skip it"]} kind="handoff" />,
+    );
+    expect(html).toContain("Needs you in the browser");
+    expect(html).toContain(">Skip it</button>");
+    expect(html).not.toContain("Or type an answer");
+    expect(html).toContain("carries on by itself");
+  });
+
+  it("names a site's bot check on the browser and says Osmo waits for the user", () => {
+    const block = { kind: "challenge" as const, by: "Cloudflare", reason: "Cloudflare wants to check that a person is using the browser", waiting: true };
+    const html = renderToStaticMarkup(<BrowserWidget status="live" url="https://shop.example/" frame="data:image/jpeg;base64,AA==" block={block} />);
+    expect(html).toContain("The site wants to check you&#x27;re human");
+    expect(html).toContain("Take over, get past it, then hand back");
+    expect(renderToStaticMarkup(<BrowserWidget status="live" frame="data:image/jpeg;base64,AA==" block={{ ...block, waiting: false }} />)).not.toContain("Take over, get past it");
+  });
+
+  it("carries a hand-off's kind from the event into the feed and the task list", () => {
+    const handoff: ServerEvent = { type: "agent.question", runId: "r1", requestId: "q2", question: "Get past the check?", choices: ["Done", "Skip it"], kind: "handoff" };
+    const runs = [started, handoff].reduce<Runs>((all, event) => reduceRuns(all, event, 0), {});
+    expect(runs.r1?.question?.kind).toBe("handoff");
+    const listed = runListSchema.parse({ runs: [], approvals: [], questions: [{ runId: "r1", requestId: "q2", question: "Get past the check?" }] });
+    expect(listed.questions[0]?.kind).toBe("question");
   });
 });

@@ -47,7 +47,9 @@ from symphony_server.browser.cdp import (
     TargetEvent,
     TargetList,
 )
-from symphony_server.browser.chrome import OWNER_FILE, drain, kill_group, listening_url, start_chrome
+from symphony_server.browser.blocks import PROBE_EXPRESSION, Block, Probe, classify
+from symphony_server.browser.botauth import BotAuth
+from symphony_server.browser.chrome import OWNER_FILE, BrowserUnavailable, devtools_endpoint, drain, kill_group, listening_url, start_chrome
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
 from symphony_server.protocol import (
     BrowserClick,
@@ -58,7 +60,7 @@ from symphony_server.protocol import (
     WidgetRender,
     WidgetUpdate,
 )
-from symphony_server.widgets import BrowserAgent, BrowserDialog, BrowserProps, BrowserTab, PageBox
+from symphony_server.widgets import BrowserAgent, BrowserBlock, BrowserDialog, BrowserProps, BrowserTab, PageBox
 
 log = logging.getLogger("symphony.browser")
 
@@ -88,6 +90,11 @@ MARKS_MAX = 60
 FIND_MAX = 30
 # The number of identical steps on an unchanged page after which the agent is told it is going round in circles.
 LOOP_REPEATS = 3
+# How long Osmo waits for a running browser to accept its connection (the user's Chrome asks them first).
+CONNECT_TIMEOUT_SECONDS = 60.0
+# How long browser_handoff waits for the user to get past a bot check, and how often it looks whether they have.
+HANDOFF_TIMEOUT_SECONDS = 600.0
+HANDOFF_POLL_SECONDS = 2.0
 
 
 @dataclass
@@ -116,8 +123,8 @@ class BrowserSession:
 
     def __init__(
         self,
-        process: asyncio.subprocess.Process,
-        profile: Path,
+        process: asyncio.subprocess.Process | None,
+        profile: Path | None,
         cdp: CdpConnection,
         target: str,
         widget_id: str,
@@ -137,8 +144,14 @@ class BrowserSession:
         # Sites the user browsed while they had taken the browser over: their logins may be in the profile now, so
         # an `allow` rule no longer lets the agent act there without asking.
         self.user_hosts: set[str] = set()
-        # The user took the browser over from the widget: agent tools refuse until they hand it back.
+        # The user took the browser over from the widget: agent tools refuse until they hand it back. `control`
+        # is set each time that changes (browser_handoff waits on it).
         self.taken_over = False
+        self.control = asyncio.Event()
+        # The bot check or block on the agent's page as of the last look (shown on the widget), if any.
+        self.block: Block | None = None
+        # Signs the agent's requests for Web Bot Auth, when that is set up (set by BrowserSessions before guard_network).
+        self.signer: BotAuth | None = None
         self.drain: asyncio.Task[None] | None = None
         self.relays: set[asyncio.Task[None]] = set()
         self.closed = False
@@ -206,10 +219,43 @@ class BrowserSession:
                 forget_profile(profile, keep_profile)
             raise
 
+    @classmethod
+    async def connect(
+        cls,
+        endpoint: str,
+        widget_id: str,
+        show: Callable[[ServerEvent], Awaitable[None]],
+        rules: DomainRules = DomainRules(),
+        guard: NetworkGuard | None = None,
+    ) -> BrowserSession:
+        """Drive a browser that is already running (OSMO_BROWSER_CONNECT): the agent gets a window of its own in it and
+        only ever touches the tabs it opened; closing the session closes those tabs, never the browser."""
+        url = await devtools_endpoint(endpoint)
+        try:
+            cdp = await CdpConnection.open(url, open_timeout=CONNECT_TIMEOUT_SECONDS)
+        except (OSError, TimeoutError) as exc:
+            raise BrowserUnavailable(f"could not connect to the browser ({exc}): is it running, and did you allow Osmo?") from exc
+        except Exception as exc:  # websockets' handshake errors (a refused or rejected connection)
+            raise BrowserUnavailable(f"the browser refused the connection ({exc}): allow Osmo when Chrome asks") from exc
+        try:
+            target = CreatedTarget.model_validate(await cdp.call("Target.createTarget", {"url": "about:blank", "newWindow": True})).targetId
+            attached = AttachedTarget.model_validate(await cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True}))
+        except BaseException:
+            await cdp.close()
+            raise
+        session = cls(None, None, cdp, attached.sessionId, widget_id, show, False, rules, guard)
+        session.tabs[0].target_id = target
+        return session
+
+    @property
+    def attached(self) -> bool:
+        """A browser Osmo connected to (the user's own Chrome, or another running one) rather than launched."""
+        return self.process is None
+
     @property
     def usable(self) -> bool:
-        """Chrome still runs and its DevTools connection is up."""
-        return not self.closed and self.process.returncode is None and not self.cdp.reader.done()
+        """The browser still runs and its DevTools connection is up."""
+        return not self.closed and (self.process is None or self.process.returncode is None) and not self.cdp.reader.done()
 
     def render(self) -> WidgetRender:
         """The widget as it is now: what a client that connects to the thread again is shown (the agent's last
@@ -219,9 +265,19 @@ class BrowserSession:
     async def guard_network(self) -> None:
         """Hold every request of the whole browser (pages, frames, workers, redirect hops) for `screen`.
 
-        Fetch is enabled on the browser target, not the page, so service workers and popups are covered too."""
+        Fetch is enabled on the browser target, not the page, so service workers and popups are covered too. In a
+        browser Osmo connected to, that would hold the user's own tabs as well, so there it is enabled on each of the
+        agent's tabs instead (`guard_tab`)."""
         self.cdp.on("Fetch.requestPaused", self.on_request)
-        await self.cdp.call("Fetch.enable", INTERCEPT_ALL)
+        if self.attached:
+            await self.guard_tab(self.target)
+        else:
+            await self.cdp.call("Fetch.enable", INTERCEPT_ALL)
+
+    async def guard_tab(self, session_id: str) -> None:
+        """In a browser Osmo connected to: hold the requests of one of the agent's tabs for `screen`."""
+        if self.attached:
+            await self.cdp.call("Fetch.enable", INTERCEPT_ALL, session_id=session_id)
 
     def on_request(self, params: dict[str, Any], session_id: str | None) -> None:
         """Screen one paused request beside the CDP reader."""
@@ -235,7 +291,12 @@ class BrowserSession:
         if reason is None and paused.resourceType == "Document" and not self.taken_over and self.rules.decide(url) == "deny":
             reason = f"{urlsplit(url).hostname} is blocked by the user's site rules"
         if reason is None:
-            await self.cdp.call("Fetch.continueRequest", {"requestId": paused.requestId}, session_id=session_id)
+            proceed: dict[str, Any] = {"requestId": paused.requestId}
+            if self.signer is not None and url.startswith(("http://", "https://")):
+                # Web Bot Auth: say this is Osmo's agent, with a signature sites can check (never to pass as a person).
+                headers = {**paused.request.headers, **self.signer.headers(url)}
+                proceed["headers"] = [{"name": name, "value": value} for name, value in headers.items()]
+            await self.cdp.call("Fetch.continueRequest", proceed, session_id=session_id)
             return
         if paused.resourceType == "Document":
             self.refused = reason
@@ -284,6 +345,8 @@ class BrowserSession:
             update["tabs"] = [BrowserTab.model_validate(tab) for tab in update["tabs"]]
         if update.get("dialog") is not None:
             update["dialog"] = BrowserDialog.model_validate(update["dialog"])
+        if update.get("block") is not None:
+            update["block"] = BrowserBlock.model_validate(update["block"])
         self.props = self.props.model_copy(update=update)
         await self.show(WidgetUpdate(id=self.widget_id, patch=props))
 
@@ -601,6 +664,58 @@ class BrowserSession:
         notices, self.notices = self.notices, []
         return notices
 
+    # ------------------------------------------------------------ bot checks
+
+    async def check_block(self, waiting: bool = False) -> Block | None:
+        """The bot check, CAPTCHA or block page on the agent's page now (None for an ordinary page), shown on the widget."""
+        value = await self.evaluate_value(PROBE_EXPRESSION)
+        block: Block | None = None
+        if isinstance(value, dict):
+            with contextlib.suppress(ValidationError):
+                block = classify(Probe.model_validate(value))
+        await self.show_block(block, waiting and block is not None)
+        return block
+
+    async def show_block(self, block: Block | None, waiting: bool = False) -> None:
+        """Put `block` (or nothing) on the widget, when it changed."""
+        shown = None if block is None else {"kind": block.kind, "by": block.vendor, "reason": shorten(block.reason, 200), "waiting": waiting}
+        current = self.props.block.model_dump() if self.props.block is not None else None
+        self.block = block
+        if shown != current:
+            await self.patch({"block": shown})
+
+    def set_control(self, user: bool) -> None:
+        """The user took the browser over (`user`) or handed it back: tell whoever waits on it."""
+        self.taken_over = user
+        self.control.set()
+
+    async def wait_for_user(self, block: Block | None, answered: asyncio.Future[str]) -> str:
+        """Wait (browser_handoff) until the user has done their step: the page is no longer the bot check `block`
+        (when there is one), they handed the browser back after taking it over, or they answered the question
+        (`answered`: done, or skip). How it ended: "cleared", "handed_back", "answered" or "timeout"."""
+        if block is not None:
+            await self.show_block(block, waiting=True)
+        deadline = time.monotonic() + HANDOFF_TIMEOUT_SECONDS
+        took_over = self.taken_over
+        while time.monotonic() < deadline:
+            self.control.clear()
+            changed: asyncio.Future[Any] = asyncio.ensure_future(self.control.wait())
+            watched: set[asyncio.Future[Any]] = {changed, answered}
+            try:
+                await asyncio.wait(watched, timeout=HANDOFF_POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                changed.cancel()
+            took_over = took_over or self.taken_over
+            if answered.done():
+                return "answered"
+            if took_over and not self.taken_over:
+                return "handed_back"
+            if block is not None and not self.taken_over and self.dialog is None:
+                with contextlib.suppress(BrowserError):
+                    if await self.check_block(waiting=True) is None:
+                        return "cleared"
+        return "timeout"
+
     # ------------------------------------------------------------ dialogs
 
     def on_dialog(self, params: dict[str, Any], session_id: str | None) -> None:
@@ -683,9 +798,13 @@ class BrowserSession:
 
     async def adopt(self, target_id: str, url: str) -> None:
         attached = AttachedTarget.model_validate(await self.cdp.call("Target.attachToTarget", {"targetId": target_id, "flatten": True}))
+        await self.guard_tab(attached.sessionId)
         self.tab_numbers += 1
         tab = Tab(self.tab_numbers, target_id, attached.sessionId, url)
         self.tabs.append(tab)
+        if self.attached and url.startswith(("http://", "https://")) and await self.guard.refusal(url) is not None:
+            # Opened before Osmo could hold its requests (a popup in a connected browser): leave a page it may not open.
+            await self.cdp.call("Page.navigate", {"url": "about:blank"}, session_id=attached.sessionId)
         await self.switch(tab)
         self.notices.append(f"the page opened a new tab (tab {tab.number}{', ' + url if url and url != 'about:blank' else ''}): you are on it now")
 
@@ -769,6 +888,7 @@ class BrowserSession:
         """Open `url` in a new tab and move to it."""
         created = CreatedTarget.model_validate(await self.cdp.call("Target.createTarget", {"url": "about:blank"}))
         attached = AttachedTarget.model_validate(await self.cdp.call("Target.attachToTarget", {"targetId": created.targetId, "flatten": True}))
+        await self.guard_tab(attached.sessionId)
         self.tab_numbers += 1
         tab = Tab(self.tab_numbers, created.targetId, attached.sessionId, "about:blank")
         self.tabs.append(tab)
@@ -888,7 +1008,8 @@ class BrowserSession:
     # ------------------------------------------------------------ lifetime
 
     async def close(self) -> None:
-        """Stop relaying, kill Chrome and remove its profile. Safe to call twice."""
+        """Stop relaying, kill Chrome and remove its profile (a browser Osmo connected to only loses the agent's
+        tabs). Safe to call twice."""
         if self.closed:
             return
         self.closed = True
@@ -898,10 +1019,18 @@ class BrowserSession:
         await asyncio.gather(*relays, return_exceptions=True)
         if self.drain is not None:
             self.drain.cancel()
+        if self.process is None:
+            for tab in self.tabs:
+                with contextlib.suppress(BrowserError, OSError):
+                    async with asyncio.timeout(2):
+                        await self.cdp.call("Target.closeTarget", {"targetId": tab.target_id})
+            await self.cdp.close()
+            return
         await self.cdp.close()
         kill_group(self.process)
         await self.process.wait()
-        forget_profile(self.profile, self.keep_profile)
+        if self.profile is not None:
+            forget_profile(self.profile, self.keep_profile)
 
 
 def forget_profile(profile: Path, keep: bool) -> None:

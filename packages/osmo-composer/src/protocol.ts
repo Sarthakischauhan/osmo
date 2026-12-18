@@ -234,6 +234,8 @@ export const serverEventSchema = z.discriminatedUnion("type", [
     requestId: z.string(),
     question: z.string(),
     choices: z.array(z.string()).default([]),
+    // "handoff": the run waits for the user to do a step in the browser (a site's bot check, a sign-in).
+    kind: z.enum(["question", "handoff"]).default("question"),
   }),
   z.object({ type: z.literal("agent.answered"), runId: z.string(), requestId: z.string(), answer: z.string() }),
   // A voice response or agent turn on this thread used tokens; the usage dialog ticks.

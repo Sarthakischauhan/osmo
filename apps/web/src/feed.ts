@@ -46,6 +46,8 @@ export interface QuestionTurn {
   requestId: string;
   question: string;
   choices: string[];
+  /** "handoff" when the task waits for the user to do a step in the browser. */
+  kind?: "question" | "handoff";
   answer?: string;
 }
 
@@ -266,6 +268,7 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
         requestId: event.requestId,
         question: event.question,
         choices: event.choices,
+        kind: event.kind,
       };
       return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
     }

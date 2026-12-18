@@ -57,9 +57,10 @@ class CdpConnection:
         self.reader = asyncio.create_task(self.read())
 
     @classmethod
-    async def open(cls, url: str) -> CdpConnection:
+    async def open(cls, url: str, open_timeout: float = 10.0) -> CdpConnection:
         # A screencast frame is a whole page image: websockets' default 1 MiB message cap would cut it off.
-        return cls(await connect(url, max_size=None))
+        # The user's own Chrome asks them to allow the connection before it answers, hence a longer `open_timeout` there.
+        return cls(await connect(url, max_size=None, open_timeout=open_timeout))
 
     def on(self, method: str, handler: EventHandler) -> None:
         self.handlers[method].append(handler)
@@ -298,6 +299,7 @@ class PausedRequest(CdpMessage):
     """The request of a Fetch.requestPaused event."""
 
     url: str
+    headers: dict[str, str] = {}
 
 
 class RequestPaused(CdpMessage):

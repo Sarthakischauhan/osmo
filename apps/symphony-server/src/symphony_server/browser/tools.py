@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 from collections.abc import Mapping
+from contextvars import ContextVar
 from typing import Any, Generic, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from core_harness import EventSink, Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from symphony_server.agent.collab import OSMO_SETTLED
+from symphony_server.browser.blocks import Block
 from symphony_server.browser.cdp import BrowserError
 from symphony_server.browser.guard import site_of
 from core_ai.content import image_part
@@ -63,6 +68,15 @@ class DialogArgs(BaseModel):
     accept: bool = Field(description="True presses OK, false presses Cancel.")
     text: str | None = Field(default=None, max_length=500, description="For a prompt: the text to answer with.")
     target: str = Field(min_length=1, description="What answering does, in a few words, e.g. 'confirm removing the item'. The user sees it when approving.")
+
+
+class HandoffArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Literal["bot_check", "sign_in", "other"] = Field(
+        description="bot_check: a CAPTCHA, 'verify you are human' page or block page; sign_in: the user must sign in; other: another step only they can do"
+    )
+    note: str = Field(default="", max_length=200, description="For sign_in or other: what the user should do, in a few plain words (e.g. 'sign in to your Delta account').")
 
 
 class ScreenshotArgs(BaseModel):
@@ -145,7 +159,13 @@ class BrowserTool(Tool, Generic[A]):
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> Any:
         """Run the tool on the thread's browser (opening it on first use), unless the user has taken it over or the site is denied."""
-        del sink
+        token = CURRENT_SINK.set(sink)
+        try:
+            return await self.run(args)
+        finally:
+            CURRENT_SINK.reset(token)
+
+    async def run(self, args: dict[str, Any]) -> Any:
         thread_id = RUN_BROWSER.get()
         if thread_id is None:
             return json.dumps({"error": "browser tools run inside an agent run of a thread"})
@@ -161,6 +181,11 @@ class BrowserTool(Tool, Generic[A]):
             live = session.tab_url() if session.dialog is not None else (await session.read_page()).url
             if session.rules.decide(live) == "deny":
                 raise BrowserError(f"browsing {live} is not allowed by the user's site rules")
+            if self.name in GATED_TOOLS and session.block is not None and session.block.kind != "captcha":
+                # The agent does not click or type its way through a bot check: that is the user's (browser_handoff).
+                still = await session.check_block()
+                if still is not None and still.kind != "captcha":
+                    return json.dumps({"error": f"the page is a bot check, not the site: {still.reason}", "blocked": still.report()})
             decided, session.decided_host = session.decided_host, None
             if self.name in BROWSER_ACTION_TOOLS and decided is not None and site_of(live) != decided:
                 raise BrowserError(f"the page moved to {live} after this step was approved for {decided}: read the page again before acting")
@@ -169,6 +194,12 @@ class BrowserTool(Tool, Generic[A]):
                 await self.leave_if_denied(session)
             if isinstance(result, list):
                 return result
+            if "error" not in result and session.dialog is None and self.name != "browser_handoff":
+                block: Block | None = None
+                with contextlib.suppress(BrowserError):
+                    block = await session.check_block()
+                if block is not None:
+                    result["blocked"] = block.report()
             notices = session.take_notices()
             if notices:
                 result["notices"] = notices
@@ -433,6 +464,70 @@ class DialogTool(BrowserTool[DialogArgs]):
         return await session.answer_dialog(command.accept, command.text)
 
 
+class HandoffTool(BrowserTool[HandoffArgs]):
+    """browser_handoff: hand the browser to the user for a step only they can do (a bot check, a sign-in) and wait.
+
+    Osmo's answer to sites that challenge automated browsers, after Operator and Claude in Chrome: the agent stops,
+    the user is asked (out loud and on screen) to do the step, and the agent carries on once they are through: the
+    check clears from the page, they hand the browser back, or they answer Done. It never tries to solve a check."""
+
+    def __init__(self, sessions: BrowserSessions) -> None:
+        description = (
+            "Ask the user to do a step in the browser that only they can do, and wait until they have: a bot check "
+            "(CAPTCHA, 'verify you are human', a block page: when a tool result says blocked), or signing in. Never try "
+            "to solve a CAPTCHA or get round a check yourself. Returns once they are through (then read the page and "
+            "carry on), or says they skipped it or did not get to it."
+        )
+        super().__init__(sessions, "browser_handoff", description, HandoffArgs)
+
+    async def act(self, session: BrowserSession, command: HandoffArgs, live: str) -> dict[str, Any]:
+        sink = CURRENT_SINK.get()
+        if sink is None:
+            raise BrowserError("browser_handoff runs inside an agent run")
+        block = await session.check_block()
+        if command.reason == "bot_check" and block is None:
+            return {"done": True, "url": live, "next": "the page is not a bot check (any more): read it and carry on"}
+        host = urlsplit(live).hostname or "the site"
+        where = "the Osmo window in your Chrome" if session.attached else "the browser (Take over, then hand it back)"
+        if command.reason == "bot_check" and block is not None:
+            question = f"{host}: {block.reason}. Could you get past it in {where}? I'll carry on once you're through."
+        else:
+            what = command.note.strip() or ("sign in" if command.reason == "sign_in" else "do a step only you can do")
+            question = f"On {host}, I need you to {what.rstrip('.')}. Could you do it in {where}? I'll carry on once you're done."
+        asked: dict[str, Any] = {}
+
+        async def emit(name: str, payload: dict[str, Any]) -> None:
+            asked.update(payload)
+            await sink.emit(name, payload)
+
+        answer = asyncio.ensure_future(
+            sink.interaction.request_user_input(question=question, choices=list(HANDOFF_CHOICES), kind="handoff", metadata={"site": host}, emit=emit)
+        )
+        try:
+            ended = await session.wait_for_user(block if command.reason == "bot_check" else None, answer)
+        finally:
+            if not answer.done() and isinstance(asked.get("request_id"), str):
+                # The user got through without answering: close the question for them.
+                if sink.interaction.answer(asked["request_id"], "Done"):
+                    await sink.emit(OSMO_SETTLED, {"request_id": asked["request_id"], "answer": "Done: you're through"})
+            with contextlib.suppress(asyncio.CancelledError):
+                if not answer.done():
+                    answer.cancel()
+                await answer
+        if ended == "timeout":
+            await session.show_block(session.block)
+            return {"error": "the user did not get to it in time: stop here and say in your result what is left for them"}
+        said = answer.result() if not answer.cancelled() else ""
+        if said.strip().lower().startswith("skip"):
+            await session.show_block(session.block)
+            return {"skipped": True, "next": "the user skipped this step: use another source or say what is left in your result"}
+        page = await session.read_page()
+        outcome: dict[str, Any] = {"done": True, "url": page.url, "title": page.title, "next": "read the page and carry on"}
+        if session.taken_over:
+            outcome = {"error": "the user still has the browser: stop using it, and say what is left for when they hand it back"}
+        return outcome
+
+
 class ScreenshotTool(BrowserTool[ScreenshotArgs]):
     """browser_screenshot: see the page, controls labelled with their refs."""
 
@@ -476,6 +571,7 @@ def browser_tools(sessions: BrowserSessions) -> list[Tool]:
         TabsTool(sessions),
         DialogTool(sessions),
         ScreenshotTool(sessions),
+        HandoffTool(sessions),
     ]
 
 
@@ -496,6 +592,7 @@ BROWSER_TOOL_NAMES = frozenset(
         "browser_tabs",
         "browser_dialog",
         "browser_screenshot",
+        "browser_handoff",
     }
 )
 # The steps that act on a page (and so can submit, buy or send): the ones site rules allow without asking, or make ask.
@@ -504,6 +601,11 @@ BROWSER_ACTION_TOOLS = frozenset({"browser_click", "browser_type", "browser_pres
 NAVIGATING_TOOLS = frozenset(
     {"browser_open", "browser_click", "browser_type", "browser_press", "browser_select", "browser_back", "browser_forward", "browser_tabs", "browser_dialog", "browser_hover"}
 )
+# The steps that would click or type into a bot check: refused while the page is one (the user does it, browser_handoff).
+GATED_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_select", "browser_hover"})
+HANDOFF_CHOICES = ("Done", "Skip it")
+# The run's event sink, for the tool call under way (browser_handoff asks the user through it).
+CURRENT_SINK: ContextVar[EventSink | None] = ContextVar("CURRENT_SINK", default=None)
 # The steps that can go round in circles (the same one again and again on a page that does not change).
 LOOP_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_select", "browser_scroll", "browser_hover"})
 

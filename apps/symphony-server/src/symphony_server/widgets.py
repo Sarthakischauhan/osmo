@@ -142,11 +142,21 @@ class BrowserDialog(_Strict):
     message: str = Field(max_length=300)
 
 
+class BrowserBlock(_Strict):
+    """A bot check or block the site put in the agent's way: what it is (`kind`), whose it is (`by`), a plain `reason`,
+    and whether the agent is waiting for the user to get past it (`waiting`, after browser_handoff)."""
+
+    kind: Literal["challenge", "captcha", "blocked"]
+    by: str = Field(min_length=1, max_length=60)
+    reason: str = Field(min_length=1, max_length=200)
+    waiting: bool = False
+
+
 class BrowserProps(_Strict):
     """The agent browser: `frame` is the latest screencast frame, `url` the page it shows, `rule` the user's
     site rule for that page (allow, ask or deny), `control` who drives it (the user after Take over), `agent`
     the agent's last action on the page, `tabs` its tabs when it has more than one, and `dialog` a confirm or
-    prompt the page is waiting on."""
+    prompt the page is waiting on, `block` a bot check or block page in the agent's way."""
 
     status: Literal["live", "ended"]
     url: str | None = None
@@ -156,6 +166,7 @@ class BrowserProps(_Strict):
     agent: BrowserAgent | None = None
     tabs: list[BrowserTab] | None = None
     dialog: BrowserDialog | None = None
+    block: BrowserBlock | None = None
 
 
 class AgendaItem(_Strict):

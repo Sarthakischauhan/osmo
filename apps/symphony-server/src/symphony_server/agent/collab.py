@@ -16,8 +16,10 @@ from core_harness import EventSink, Tool, UserInput
 from core_server import InProcessRunBackend
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-# Sink event carrying a run's plan (`PlanPayload`).
+# Sink event carrying a run's plan (`PlanPayload`), and one saying a question was settled without the user's answer
+# (browser_handoff: the user got past the check, so its question is closed for them).
 OSMO_PLAN = "osmo.plan"
+OSMO_SETTLED = "osmo.settled"
 # How long a question waits for the user before the agent goes on without them.
 ASK_TIMEOUT_SECONDS = 600.0
 NOTE_MAX = 2000
@@ -51,6 +53,7 @@ class QuestionPayload(BaseModel):
     request_id: str
     question: str
     choices: list[str] = []
+    kind: str = "question"
 
 
 class AskUserTool(Tool):

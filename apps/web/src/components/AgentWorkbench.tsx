@@ -111,12 +111,12 @@ function TaskRow({ run, approval, origin, phase, question, plan, onOpenThread, o
   return <article className="agent-workbench-run">
       <div className="agent-run-icon" data-status={run.status} aria-hidden="true">{run.status === "running" ? <LoaderCircle size={15} /> : run.status === "completed" ? <Check size={15} /> : <CircleAlert size={15} />}</div>
       <div className="agent-run-content">
-        <div className="agent-workbench-run-top"><span className="agent-workbench-status" data-status={run.status}>{question ? "Needs your answer" : label(run.status)}</span><time dateTime={new Date(run.createdAt * 1000).toISOString()}>{new Date(run.createdAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time></div>
+        <div className="agent-workbench-run-top"><span className="agent-workbench-status" data-status={run.status}>{question ? (question.kind === "handoff" ? "Needs you in the browser" : "Needs your answer") : label(run.status)}</span><time dateTime={new Date(run.createdAt * 1000).toISOString()}>{new Date(run.createdAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time></div>
         <h3>{origin ? taskPrompt(run.task) : run.task}</h3>
         {origin && onOpenAutomation && <button type="button" className="agent-workbench-origin" onClick={() => onOpenAutomation(origin.automationId)} title="Open the automation in Calendar"><CalendarClock size={12} aria-hidden /><span>{taskOrigin(origin)}</span></button>}
         {phase && <p role="status">{phase}</p>}
         {plan && plan.length > 0 && <AgentPlan steps={plan} />}
-        {question && <AgentQuestion key={question.requestId} runId={run.runId} question={question.question} choices={question.choices} />}
+        {question && <AgentQuestion key={question.requestId} runId={run.runId} question={question.question} choices={question.choices} kind={question.kind} />}
         {run.result && <details className="agent-run-result"><summary>View result <ChevronDown size={14} /></summary><p>{run.result}</p></details>}
         {approval && <div className="agent-workbench-approval"><strong>Approval needed</strong><p>{approval.summary}</p><button type="button" onClick={() => void onDecide(approval.approvalId, true)}>Approve</button><button type="button" onClick={() => void onDecide(approval.approvalId, false)}>Deny</button></div>}
         {active(run) && !question && <AgentNote runId={run.runId} />}

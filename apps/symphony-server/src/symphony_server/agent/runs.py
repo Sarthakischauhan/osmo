@@ -48,7 +48,7 @@ from symphony_server.agent.approvals import (
     ApprovalPayload,
     ApprovalResolvedPayload,
 )
-from symphony_server.agent.collab import OSMO_PLAN, PlanPayload, QuestionPayload, SteerableRunBackend
+from symphony_server.agent.collab import OSMO_PLAN, OSMO_SETTLED, PlanPayload, QuestionPayload, SteerableRunBackend
 from symphony_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops, DesktopSession
 from symphony_server.agent.link import MODE, MODEL_ID, THREAD_ID
 from symphony_server.agent.modes import RUN_MODES, RunMode
@@ -401,13 +401,30 @@ class AgentRuns:
             await self.notify(record, Notice(run_id, "silent", f"[agent {run_id}] the user {verdict} the step"))
         elif kind == "question_asked":
             question = QuestionPayload.model_validate(event.payload)
-            waiting = AgentQuestion(runId=run_id, requestId=question.request_id, question=question.question, choices=question.choices)
+            handoff = question.kind == "handoff"
+            waiting = AgentQuestion(
+                runId=run_id, requestId=question.request_id, question=question.question, choices=question.choices, kind="handoff" if handoff else "question"
+            )
             self.questions[run_id] = waiting
-            await self.update(record, "running", phase=f"Asking you: {cut(question.question, 100)}")
+            phase = f"Needs you in the browser: {cut(question.question, 90)}" if handoff else f"Asking you: {cut(question.question, 100)}"
+            await self.update(record, "running", phase=phase)
             await self.show(record.threadId, waiting)
             choices = f" Choices: {'; '.join(question.choices)}." if question.choices else ""
-            text = f"[agent {run_id}] asks the user: {question.question}{choices} Ask them, then pass their answer with answer_agent."
+            if handoff:
+                text = (
+                    f"[agent {run_id}] needs the user in the browser: {question.question} Tell them in one line. It carries on "
+                    "by itself once they are through; if they would rather skip it, pass 'Skip it' with answer_agent."
+                )
+            else:
+                text = f"[agent {run_id}] asks the user: {question.question}{choices} Ask them, then pass their answer with answer_agent."
             await self.notify(record, Notice(run_id, "interrupt", text))
+        elif kind == OSMO_SETTLED:
+            open_question = self.questions.get(run_id)
+            if open_question is not None and open_question.requestId == event.payload.get("request_id"):
+                self.questions.pop(run_id, None)
+                answer = str(event.payload.get("answer") or "Done")[:200]
+                await self.show(record.threadId, AgentAnswered(runId=run_id, requestId=open_question.requestId, answer=answer))
+                await self.update(record, "running", phase=f"Carrying on: {cut(answer, 80)}")
         elif kind == OSMO_PLAN:
             steps = [AgentPlanStep.model_validate(step.model_dump()) for step in PlanPayload.model_validate({"steps": event.payload.get("steps")}).steps]
             self.plans[run_id] = steps

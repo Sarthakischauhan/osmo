@@ -66,12 +66,14 @@ export interface AgentQuestionProps {
   runId: string;
   question: string;
   choices: readonly string[];
+  /** "handoff": a step the user does in the browser (the task carries on by itself once they are through). */
+  kind?: "question" | "handoff" | undefined;
   /** Set once it is answered, here or anywhere else. */
   answer?: string;
 }
 
 /** A task's question to the user (`ask_user`): tap a choice or type an answer; one line once answered. */
-export function AgentQuestion({ runId, question, choices, answer }: AgentQuestionProps) {
+export function AgentQuestion({ runId, question, choices, kind, answer }: AgentQuestionProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (answer !== undefined) {
@@ -93,7 +95,8 @@ export function AgentQuestion({ runId, question, choices, answer }: AgentQuestio
     }
   };
   return (
-    <div className="osmo-approval osmo-agent-question" role="group" aria-live="polite" aria-label="The task asks you">
+    <div className="osmo-approval osmo-agent-question" data-kind={kind ?? "question"} role="group" aria-live="polite" aria-label={kind === "handoff" ? "The task needs you in the browser" : "The task asks you"}>
+      {kind === "handoff" && <span className="osmo-agent-question-label">Needs you in the browser</span>}
       <p className="osmo-approval-title">{question}</p>
       {choices.length > 0 && (
         <div className="osmo-approval-actions">
@@ -104,9 +107,9 @@ export function AgentQuestion({ runId, question, choices, answer }: AgentQuestio
           ))}
         </div>
       )}
-      <SendLine label="Answer the task" placeholder={choices.length > 0 ? "Or type an answer…" : "Type your answer…"} onSend={(text) => replyToRun(runId, text)} />
+      {kind !== "handoff" && <SendLine label="Answer the task" placeholder={choices.length > 0 ? "Or type an answer…" : "Type your answer…"} onSend={(text) => replyToRun(runId, text)} />}
       {error && <p className="osmo-agent-send-error" role="alert">{error}</p>}
-      <span className="osmo-approval-hint">Or answer out loud</span>
+      <span className="osmo-approval-hint">{kind === "handoff" ? "The task carries on by itself once you're through." : "Or answer out loud"}</span>
     </div>
   );
 }

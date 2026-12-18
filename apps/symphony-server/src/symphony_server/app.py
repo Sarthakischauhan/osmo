@@ -38,6 +38,7 @@ from symphony_server.agent.drawing import ScreenDrawTool
 from symphony_server.agent.link import MODEL_ID, THREAD_ID, RunLink
 from symphony_server.agent.modes import ModeExecutor, computer_subagent
 from symphony_server.agent.runs import AgentRuns, create_agent_model_router, create_run_router
+from symphony_server.browser.botauth import load_bot_auth
 from symphony_server.browser.chrome import reap_stale
 from symphony_server.browser.sessions import BrowserSessions
 from symphony_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
@@ -217,7 +218,9 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - The browser tools drive Osmo's own browser, which the user sees live. browser_read gives a compact list of the page's controls with refs and states (disabled, checked...), marking what is new since your last read; browser_find looks for one control or text by words. Click and type only what the task needs.
 - Each action reports what changed (the address, a new tab, new elements, a dialog), so you rarely need to read the whole page again. If an action says an element is covered, hidden or disabled, deal with that first (close the popup, scroll, fill the earlier field).
 - Popups and links that open a new tab switch you to it; browser_tabs lists, opens, switches and closes tabs. A confirm or prompt dialog blocks the page until you answer it with browser_dialog. browser_screenshot shows you the page with its controls numbered when the text is not enough (charts, images, layout).
-- If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's: when a page needs a login or payment, finish and ask the user to take over the browser. If a tool says the user has taken over, stop browsing.
+- If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's.
+- When a result says blocked (a CAPTCHA, a "verify you are human" page, a block page), never try to solve it or get round it: call browser_handoff with reason bot_check, which asks the user and waits until they are through. When a page needs the user to sign in, call browser_handoff with reason sign_in. If they skip it or the site still refuses, say so plainly in your result (which site, and what it showed) and use another source if there is one.
+- Payments are the user's: stop before paying and say what is ready. If a tool says the user has taken over, stop browsing.
 
 # Notes
 - vault_search finds the user's markdown notes and vault_read opens one; vault_write creates a note, appends to one or replaces its text, and the user approves every write. Keep the markdown form (headings, lists, `- [ ]` checklists, quotes, links). Read only the notes the task needs and name the ones you used.
@@ -292,7 +295,8 @@ def create_app(
     broker = ApprovalBroker()
     desktops = Desktops()
     browsers = BrowserSessions(
-        settings.browser_path, board, profile=settings.browser_profile, visible=settings.browser_visible, rules=settings.browser_rules
+        settings.browser_path, board, profile=settings.browser_profile, visible=settings.browser_visible, rules=settings.browser_rules,
+        connect=settings.browser_connect, signer=load_bot_auth(settings.web_bot_auth_key, settings.web_bot_auth_agent),
     )
     vaults = VaultIndex(settings.vaults, settings.vault_index_file)
     calendar = CalendarStore(settings.database_file)
@@ -323,7 +327,8 @@ def create_app(
         if settings.browser_path is not None:
             # A server that was killed could not close its browsers: remove what it left behind.
             reap_stale(settings.browser_profile)
-        idle_watch = asyncio.create_task(browsers.watch_idle()) if settings.browser_path is not None else None
+        browsing = settings.browser_path is not None or settings.browser_connect is not None
+        idle_watch = asyncio.create_task(browsers.watch_idle()) if browsing else None
         # Runs do not outlive their server: those the previous one left live are interrupted.
         agents.interrupt_leftovers()
         # Automation tasks that ended (or were given up) while the server was down are settled on their automation.

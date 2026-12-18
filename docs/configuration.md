@@ -95,10 +95,21 @@ Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PA
 | `OSMO_BROWSER_VISIBLE=1` | Opens a real browser window as well as streaming it; otherwise headless. |
 | `OSMO_BROWSER_PROFILE=1` | Uses Osmo's persistent profile at `~/.config/osmo/browser-profile`. A folder path selects a different location. |
 | `OSMO_BROWSER_RULES` | Per-site rules, for example `github.com=allow,news.example=ask,bank.example=deny`. |
+| `OSMO_BROWSER_CONNECT=chrome` | Drives your own running Chrome instead of launching one: the agent works in a window of its own there, with your sign-ins, and closing it closes only that window. Turn on remote debugging once at `chrome://inspect/#remote-debugging` (Chrome 144+) and allow Osmo when Chrome asks. A `ws://`/`wss://` DevTools address or an `http://host:port` DevTools server (another running browser, a cloud browser) works too. |
+| `OSMO_WEB_BOT_AUTH_KEY`, `OSMO_WEB_BOT_AUTH_AGENT` | Signs the agent browser's requests with [Web Bot Auth](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) (both or neither): an Ed25519 key file and the `https://` origin that serves its key directory. See below. |
 
 Each session (thread) gets one browser, driven over CDP in its own process group and shown in a live widget. Later runs reuse the page; streaming continues between runs and the widget returns on reconnect. Tools include `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_scroll`, `browser_back`, `browser_forward`, `browser_press` (one named key), `browser_select` (a dropdown option), and `browser_wait` (up to 10 seconds for text).
 
 The browser closes on the widget's **Close** button, server shutdown, or after 30 minutes without use unless a run is active. Tool calls, fullscreen input, opening the thread, and a run ending count as use. Ending a session closes the browser after any active run finishes and stores its result; reconnecting on that thread before then keeps it open. Startup reaps browser processes left by a killed server.
+
+### When a site blocks the agent browser
+
+Sites behind Cloudflare, Akamai, DataDome, HUMAN (PerimeterX), Imperva or AWS WAF challenge browsers that look automated, and a headless Chrome on a fresh profile is the easiest to spot. Osmo does not try to hide that it is automated: no stealth patches, faked fingerprints or user agents, and no CAPTCHA-solving services. It does what Operator and Claude in Chrome do instead:
+
+- **It notices.** After each browser step Osmo checks the page for a bot check ("Just a moment...", "Press & Hold", a CAPTCHA frame) or a block page (403, 429, "Access denied"). The tool result says `blocked`, with who put it up and why, and the widget shows it. Clicking or typing into a check is refused.
+- **It hands the step to you.** `browser_handoff` asks you, out loud and on screen ("Needs you in the browser", with Done and Skip it), to get past the check or to sign in, and waits up to 10 minutes. It carries on by itself once the check is gone, you hand the browser back after Take over, or you tap Done. The agent's result says plainly when a site refused it.
+- **It can use a browser sites already know.** The fewest checks come with `OSMO_BROWSER_CONNECT=chrome` (your own Chrome and sign-ins), then `OSMO_BROWSER_VISIBLE=1` with `OSMO_BROWSER_PROFILE=1` (a real window that keeps its sign-ins), then the headless default.
+- **It can say who it is.** With Web Bot Auth set up, every request carries `Signature-Agent`, `Signature-Input` and `Signature` headers that Cloudflare, Akamai, HUMAN and Vercel can check, as ChatGPT agent and Browserbase sign theirs. Make a key with `uv run python -m symphony_server.browser.botauth keygen ~/.config/osmo/web-bot-auth.pem`, serve its key directory at `<origin>/.well-known/http-message-signatures-directory` (`BotAuth.directory_response` builds the body and its signed headers), and register the origin with Cloudflare's bot submission form. A signature only identifies the agent; a site still decides whether to let it in.
 
 ### Takeover, profiles, and site rules
 

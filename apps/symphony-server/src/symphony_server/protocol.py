@@ -294,13 +294,15 @@ class AgentPlan(_Event):
 
 
 class AgentQuestion(_Event):
-    """A background run asks the user something and waits (`POST /api/runs/{runId}/reply`, or `answer_agent`)."""
+    """A background run asks the user something and waits (`POST /api/runs/{runId}/reply`, or `answer_agent`).
+    `kind` is "handoff" when it waits for the user to do a step in the browser (a bot check, a sign-in)."""
 
     type: Literal["agent.question"] = "agent.question"
     runId: str
     requestId: str
     question: str
     choices: list[str] = []
+    kind: Literal["question", "handoff"] = "question"
 
 
 class AgentAnswered(_Event):

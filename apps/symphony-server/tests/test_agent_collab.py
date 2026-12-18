@@ -3,11 +3,17 @@ and follow-up tasks that are told what the thread's earlier runs did."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from collections.abc import AsyncGenerator
 from typing import Any
 
+import pytest
 from core_ai.types import Message, StreamEvent
+from core_harness import EventSink
+
+from symphony_server.agent.collab import OSMO_SETTLED, AskUserTool
 
 from conftest import FakeGrok
 from test_agents import ScriptedAgent, Step, agent_client, start_agent, told
@@ -125,3 +131,44 @@ def test_a_follow_up_task_is_told_what_earlier_runs_did(grok: FakeGrok) -> None:
         assert task.endswith("The task now:\nbook the second hotel")
         # The run keeps the user's task as given; only the model is told the earlier runs.
         assert sorted(run["task"] for run in client.get("/api/runs").json()["runs"]) == ["book the second hotel", "find hotels in Lisbon"]
+
+
+def test_a_hand_off_to_the_user_in_the_browser_is_told_and_closes_by_itself(grok: FakeGrok, monkeypatch: pytest.MonkeyPatch) -> None:
+    """browser_handoff's question (kind handoff) is told to the voice assistant as a step for the user, and closed for
+    them once they are through (here a stand-in tool asks it and settles it when the test lets it)."""
+    through = threading.Event()
+
+    async def hand_off(self: AskUserTool, *, sink: EventSink, args: dict[str, Any]) -> str:
+        asked: dict[str, Any] = {}
+
+        async def emit(name: str, payload: dict[str, Any]) -> None:
+            asked.update(payload)
+            await sink.emit(name, payload)
+
+        waiting = asyncio.ensure_future(sink.interaction.request_user_input(
+            question="shop.example: Cloudflare wants to check that a person is using the browser.", choices=["Done", "Skip it"], kind="handoff", emit=emit,
+        ))
+        while not through.is_set():
+            await asyncio.sleep(0.01)
+        sink.interaction.answer(asked["request_id"], "Done")
+        await sink.emit(OSMO_SETTLED, {"request_id": asked["request_id"], "answer": "Done: you're through"})
+        return json.dumps({"done": True, "answer": await waiting})
+
+    monkeypatch.setattr(AskUserTool, "execute", hand_off)
+    agent = ScriptedAgent([Step(tool="ask_user", arguments=json.dumps({"question": "x"})), Step(text="Checked out.")])
+    with agent_client(grok, agent) as client, client.websocket_connect("/ws") as ws:
+        run_id = start_agent(ws, grok, "check out my cart")
+        question = next_event(ws, "agent.question")
+        assert question["kind"] == "handoff" and question["choices"] == ["Done", "Skip it"]
+        answer(grok, "On it.", "r1-ack")
+        told_text = told(grok, f"[agent {run_id}]")
+        assert told_text.startswith(f"[agent {run_id}] needs the user in the browser: shop.example: Cloudflare wants")
+        assert "carries on by itself" in told_text
+        assert client.get("/api/runs").json()["questions"][0]["kind"] == "handoff"
+
+        through.set()
+        assert next_event(ws, "agent.answered") == {"type": "agent.answered", "runId": run_id, "requestId": question["requestId"], "answer": "Done: you're through"}
+        done = next_event(ws, "agent.update")
+        while done["status"] != "completed":
+            done = next_event(ws, "agent.update")
+        assert client.get("/api/runs").json()["questions"] == []

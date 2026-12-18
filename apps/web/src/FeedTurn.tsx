@@ -37,7 +37,7 @@ export function FeedTurn({ turn, step, onDecide, compact = false }: FeedTurnProp
       return <ApprovalPrompt turn={turn} step={step} onDecide={(approved) => void onDecide(turn.approvalId, turn.runId, approved)} />;
     case "question":
       if (compact) return null;
-      return <AgentQuestion runId={turn.runId} question={turn.question} choices={turn.choices} {...(turn.answer !== undefined ? { answer: turn.answer } : {})} />;
+      return <AgentQuestion runId={turn.runId} question={turn.question} choices={turn.choices} kind={turn.kind} {...(turn.answer !== undefined ? { answer: turn.answer } : {})} />;
     case "plan":
       if (compact) return null;
       return (

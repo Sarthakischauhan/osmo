@@ -23,6 +23,11 @@ let the approval addon skip or force approval for clicks, typing and key presses
 
 Chrome starts headless on a throwaway profile by default; `visible` shows its window too, and `profile` (Osmo's
 own persistent profile, opt-in) keeps logins between sessions for one thread at a time (others get a throwaway one).
+With `connect` (OSMO_BROWSER_CONNECT) Osmo launches nothing: it drives a browser that is already running, such as the
+user's own Chrome, in a window of the agent's own (see `BrowserSession.connect`).
+
+Sites that challenge automated browsers (a "Just a moment..." page, a CAPTCHA) are not fooled or solved here: the
+tools report the check (`browser.blocks`), and browser_handoff asks the user to get past it and waits for them.
 
 Frames and the widget's render reach the browser straight through `show` (the thread's observer),
 not as run events: core_server keeps every run event in memory for replay.
@@ -38,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from symphony_server.agent.link import RUN_THREAD
+from symphony_server.browser.botauth import BotAuth
 from symphony_server.browser.cdp import BrowserError
 from symphony_server.browser.chrome import BrowserUnavailable
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
@@ -72,8 +78,10 @@ class BrowserSessions:
         visible: bool = False,
         rules: DomainRules = DomainRules(),
         guard: NetworkGuard | None = None,
+        connect: str | None = None,
+        signer: BotAuth | None = None,
     ) -> None:
-        self.executable, self.board, self.clock = executable, board, clock
+        self.executable, self.board, self.clock, self.connect, self.signer = executable, board, clock, connect, signer
         self.profile, self.visible, self.rules = profile, visible, rules
         # One guard for every thread's browser, so its verdicts on hosts are shared.
         self.guard = guard if guard is not None else NetworkGuard()
@@ -87,7 +95,7 @@ class BrowserSessions:
 
     async def open(self, thread_id: str) -> BrowserSession:
         """The thread's browser: the one that is running, or a new one (its widget shown) on first use or after Chrome died."""
-        if self.executable is None:
+        if self.executable is None and self.connect is None:
             raise BrowserUnavailable("no Chrome or Chromium was found: install one, or set OSMO_BROWSER_PATH to its executable")
         async with self.locks.setdefault(thread_id, asyncio.Lock()):
             session = self.sessions.get(thread_id)
@@ -100,18 +108,24 @@ class BrowserSessions:
             session.last_used = self.clock()
             return session
 
-    async def start(self, thread_id: str, executable: str) -> BrowserSession:
-        """Launch Chrome for `thread_id`, show its widget and start the screencast."""
+    async def start(self, thread_id: str, executable: str | None) -> BrowserSession:
+        """Launch Chrome for `thread_id` (or open a window in the running browser `connect` names), show its widget and
+        start the screencast."""
         render = render_event(self.board, BrowserWidget(type="browser", props=BrowserProps(status="live")))
 
         async def show(event: ServerEvent) -> None:
             """Send the session's events to whoever watches the thread now."""
             await self.show(thread_id, event)
 
-        # Osmo's persistent profile serves one browser at a time (Chrome locks it); the others get a throwaway one.
-        in_use = any(session.keep_profile for session in self.sessions.values())
-        profile = self.profile if self.profile is not None and not in_use else None
-        session = await BrowserSession.launch(executable, render.widget.id, show, profile, self.visible, self.rules, self.guard)
+        if self.connect is not None:
+            session = await BrowserSession.connect(self.connect, render.widget.id, show, self.rules, self.guard)
+        else:
+            assert executable is not None
+            # Osmo's persistent profile serves one browser at a time (Chrome locks it); the others get a throwaway one.
+            in_use = any(session.keep_profile for session in self.sessions.values())
+            profile = self.profile if self.profile is not None and not in_use else None
+            session = await BrowserSession.launch(executable, render.widget.id, show, profile, self.visible, self.rules, self.guard)
+        session.signer = self.signer
         try:
             await session.guard_network()
             await show(render)
@@ -178,7 +192,7 @@ class BrowserSessions:
         """The user takes the thread's browser over (`user`) or hands it back to the agent."""
         session = self.sessions.get(thread_id)
         if session is not None and session.usable:
-            session.taken_over = user
+            session.set_control(user)
             host = site_of(session.props.url)
             if user and host is not None:
                 session.user_hosts.add(host)
