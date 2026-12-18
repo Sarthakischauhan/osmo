@@ -23,7 +23,7 @@ Osmo combines a voice-first client, a Python session server, Symphony's agent ex
 | | `credentials` (the `SecretStore` and its file store), `infisical` (the Infisical store), `storage` (SQLite state and the thread API) |
 | | `observability` (usage, cost and Langfuse traces), `web_search`, `widgets` (schemas, the board, render/update tools) |
 | `voice/` | The voice proxy: `bridge` (socket, voice switching, previews), `turns` (answers, transcript, quick tool calls), `catalog`, `compat` (core_ai session fixes) |
-| `agent/` | The background agent: `runs` (runs and the agent model choice), `durable`, `approvals`, `computer` |
+| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `durable`, `approvals`, `computer` |
 | `browser/`, `calendar/`, `notes/`, `music/` | One package per integration: its models, storage, tools and HTTP API |
 
 Model calls go through Symphony: core_ai for providers, endpoints, OAuth and voice sessions, core_harness for
@@ -91,7 +91,9 @@ Agents can pick up work described in the notes when asked, without a separate is
 
 ## Background work
 
-The voice model delegates with `run_agent` and continues the conversation. Tasks have independent status and cancellation. Approval requests, completion, and failures notify and interrupt the voice model; intermediate steps remain in the task UI and status API.
+The voice model delegates with `run_agent` and continues the conversation. Every run has a mode. `default` is the full agent. `computer` is for tasks that are only on the user's screen: the run gets the computer tool alone and a short prompt, so it skips planning with tools it will not use. Both modes are the same durable runs, with the same status, approvals, cancellation and Tasks card; the mode is kept in the run's metadata, so a resumed run keeps its preset. A mixed task (research, then the screen) runs in `default` mode, which still has the computer tool.
+
+The screen is one run's at a time. A computer run holds it from the start; any other run holds it from its first computer call. Until that run is over, a new computer run is refused and another run's computer calls fail with a message the agent reports back. Tasks have independent status and cancellation. Approval requests, completion, and failures notify and interrupt the voice model; intermediate steps remain in the task UI and status API.
 
 Durable runs checkpoint conversation and execution events to disk so recoverable work can resume after restart. Browser processes belong to a thread and can outlive individual runs. Calendar automations start ordinary durable runs rather than a separate execution system.
 

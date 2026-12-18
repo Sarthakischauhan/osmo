@@ -15,10 +15,14 @@ from core_harness import Addon
 # Keys of a run's RunContext.metadata (AgentRuns.start writes them; they are stored with the run, so a resumed run has them).
 THREAD_ID = "thread_id"
 MODEL_ID = "model_id"
+# The run's mode (agent/modes.py): which preset of prompt and tools it runs with. Runs stored before modes have none.
+MODE = "mode"
 
 # The thread whose agent run's tools are running, and the model the run runs on.
 RUN_THREAD: ContextVar[str | None] = ContextVar("osmo_run_thread", default=None)
 RUN_MODEL: ContextVar[str | None] = ContextVar("osmo_run_model", default=None)
+# The run whose tools are running (set by `ModeExecutor`): the computer tool claims the screen for it.
+RUN_ID: ContextVar[str | None] = ContextVar("osmo_run_id", default=None)
 
 
 class RunLink(Addon):

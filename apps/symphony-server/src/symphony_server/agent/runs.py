@@ -7,6 +7,10 @@ wire events for the browser, and `Notice`s for the voice model, each tagged with
 should be spoken: `interrupt` (failed, needs approval, done) or `silent` (added to the conversation
 without a response). A run's phase is never spoken: it goes to the widget and to `agent_status`.
 
+Every run has a mode (agent/modes.py): `default` for the full agent, `computer` for a run that only operates
+the user's screen. The screen is one run's at a time: a computer run is refused while another run holds it, and
+every run lets go of it when it is over.
+
 Runs are durable (agent/durable.py): when the server comes back after stopping mid-run,
 `recover` picks up each run the backend resumed and follows it from its next event.
 
@@ -44,9 +48,10 @@ from symphony_server.agent.approvals import (
     ApprovalPayload,
     ApprovalResolvedPayload,
 )
-from symphony_server.agent.computer import Desktops, DesktopSession
+from symphony_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops, DesktopSession
 from symphony_server.agent.durable import RUN_RESUMED, DurableRunBackend
-from symphony_server.agent.link import MODEL_ID, THREAD_ID
+from symphony_server.agent.link import MODE, MODEL_ID, THREAD_ID
+from symphony_server.agent.modes import RUN_MODES, RunMode, run_mode
 from symphony_server.browser.sessions import BrowserSessions
 from symphony_server.observability import AgentUsagePayload, agent_usage
 from symphony_server.protocol import (
@@ -74,7 +79,17 @@ INTERRUPTED = "Interrupted when Osmo restarted. Start it again if you still want
 
 RUN_AGENT_PARAMETERS: dict[str, Any] = {
     "type": "object",
-    "properties": {"task": {"type": "string", "description": "What the agent should do, in full, self-contained."}},
+    "properties": {
+        "task": {"type": "string", "description": "What the agent should do, in full, self-contained."},
+        "mode": {
+            "type": "string",
+            "enum": list(RUN_MODES),
+            "description": (
+                "computer: the task is only on the user's screen (open an app, click, type, find something there). "
+                "default: everything else, including tasks that need research or browsing and then the screen."
+            ),
+        },
+    },
     "required": ["task"],
 }
 RUN_ID_PARAMETERS: dict[str, Any] = {
@@ -130,6 +145,8 @@ class AgentRuns:
         self.on_key: dict[str, str] = {}
         # Told about every run that finishes (the calendar settles the automation that started it).
         self.finished: list[Callable[[AgentRunRecord], object]] = []
+        # Each live run's mode, by run id (agent/modes.py). Not persisted here: the backend keeps it in the run's metadata.
+        self.modes: dict[str, RunMode] = {}
 
     async def recover(self) -> list[str]:
         """Follow the runs the backend resumed after a restart; the ids of those it took back."""
@@ -145,6 +162,7 @@ class AgentRuns:
             record = record.model_copy(update={"status": "running", "updatedAt": time.time()})
             self.runs[record.runId] = record
             self.sessions[record.runId] = state.context.session_id
+            self.modes[record.runId] = run_mode(state.context.metadata)
             self.phases[record.runId] = RESUMED_PHASE
             self.storage.save_run(record)
             self.browsers.hold(record.threadId)
@@ -210,8 +228,18 @@ class AgentRuns:
             return candidates[0]
         return next((model for model in candidates if model.split(":", 1)[1] in available), None)
 
-    async def start(self, thread_id: str, task: str) -> AgentRunRecord | str:
-        """Submit `task` for `thread_id`; the record, or why it could not start."""
+    async def start(self, thread_id: str, task: str, mode: RunMode = "default") -> AgentRunRecord | str:
+        """Submit `task` for `thread_id` in `mode`; the record, or why it could not start."""
+        if mode == "computer":
+            # Say so now rather than start a run that can only fail at its first step.
+            if self.desktops.get(thread_id) is None:
+                return NOT_ENABLED
+            holder = self.desktops.holder
+            if holder is not None:
+                if self.live(holder):
+                    return SCREEN_BUSY.format(holder=holder)
+                # Its run is over without letting go (it cannot happen through `update`): free the screen.
+                self.desktops.release(holder)
         model_id = await self.select_model()
         provider = model_id.split(":", 1)[0]
         if provider not in TEXT_PROVIDERS or not await self.access.prepare(provider):
@@ -222,7 +250,7 @@ class AgentRuns:
         session_id = f"agent-{secrets.token_hex(8)}"
         request = RunRequest(message=task[:TASK_MAX], session_id=session_id, model_id=model_id)
         try:
-            state = await self.backend.submit(RunSubmission(RunContext(session_id=session_id, metadata={THREAD_ID: thread_id, MODEL_ID: model_id}), request))
+            state = await self.backend.submit(RunSubmission(RunContext(session_id=session_id, metadata={THREAD_ID: thread_id, MODEL_ID: model_id, MODE: mode}), request))
         except RunCapacityError as exc:
             return f"the server is busy: {exc}"
         now = time.time()
@@ -232,6 +260,10 @@ class AgentRuns:
         if provider not in self.access.tokens:
             self.on_key[record.runId] = provider
         self.sessions[record.runId] = session_id
+        self.modes[record.runId] = mode
+        if mode == "computer":
+            # The screen is this run's from the start, so a second computer run is refused before it begins.
+            self.desktops.claim(record.runId)
         self.storage.save_run(record)
         # Now, while the answer that called run_agent is the latest: the browser puts the run's card under it.
         await self.show(record.threadId, AgentUpdate(runId=record.runId, task=task, status="running"))
@@ -253,6 +285,10 @@ class AgentRuns:
 
     def get(self, run_id: str) -> AgentRunRecord | None:
         return self.runs.get(run_id) or self.storage.get_run(run_id)
+
+    def live(self, run_id: str) -> bool:
+        record = self.get(run_id)
+        return record is not None and record.status in ("running", "waiting_approval")
 
     async def cancel(self, run_id: str) -> AgentRunRecord | None:
         record = self.runs.get(run_id)
@@ -356,6 +392,8 @@ class AgentRuns:
         self.storage.save_run(changed)
         if status in ("completed", "failed", "cancelled"):
             self.on_key.pop(record.runId, None)
+            self.modes.pop(record.runId, None)
+            self.desktops.release(record.runId)
             for listener in self.finished:
                 try:
                     listener(changed)
@@ -454,8 +492,9 @@ class RunAgentTool(Tool):
             description=(
                 "Hand a task to the background agent: research, comparisons, drafting, browsing, widgets on screen, "
                 "notes and calendar work, and anything on the user's computer. Write the task in full and self-contained "
-                "(the agent cannot hear the user). Returns a run_id at once; keep talking. You will be told when it "
-                "needs approval, fails or is done."
+                "(the agent cannot hear the user). Set mode to computer when the task is only on the user's screen; it "
+                "takes over their mouse and keyboard until done, so tell them. Only one run can use the screen at a time. "
+                "Returns a run_id at once; keep talking. You will be told when it needs approval, fails or is done."
             ),
             parameters=RUN_AGENT_PARAMETERS,
         )
@@ -466,7 +505,10 @@ class RunAgentTool(Tool):
         task = str(args.get("task", "")).strip()
         if not task:
             return json.dumps({"error": "task must say what to do"})
-        started = await self.desk.runs.start(self.desk.thread_id, task)
+        mode = args.get("mode") or "default"
+        if mode not in RUN_MODES:
+            return json.dumps({"error": f"mode must be one of {', '.join(RUN_MODES)}"})
+        started = await self.desk.runs.start(self.desk.thread_id, task, mode)
         if isinstance(started, str):
             return json.dumps({"error": started})
         return json.dumps({"run_id": started.runId, "status": started.status, "say": "If you have not said so yet, say in one line that you started on it."})
