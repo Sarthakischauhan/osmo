@@ -71,7 +71,7 @@ The app holds about 8,000 files, nearly all of them data, and signing them one `
 time took 5 to 10 minutes per build. A warm `pack` now takes under a minute:
 
 - **The bundled Python is built and signed once.** `prepare-python.js` skips the rebuild while
-  `requirements.txt`, `pyproject.toml`, the vendored `core_server/pyproject.toml` and the script itself
+  `requirements.txt`, `pyproject.toml` and the script itself
   are unchanged (stamp `build/python/.osmo-inputs`). `sign-python.js` then signs only its Mach-O
   binaries (about 180) in one `codesign` run and records the identity in `build/python/.osmo-signed`.
   A rebuild deletes both stamps. Delete `apps/desktop/build/python` to force both steps.

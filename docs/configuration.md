@@ -124,7 +124,7 @@ The voice model is notified and interrupted when the agent needs approval, finis
 
 Threads, messages, agent runs, and provider connections are kept in SQLite at `OSMO_DATABASE_FILE`, default `~/.config/osmo/osmo.db`. Records survive restart. Provider keys live separately in the secret store.
 
-Durable runs store submissions, events, and conversation checkpoints after each model turn in `runs.db` beside that database. After a crash, kill, or upgrade, the next start resumes recoverable runs with the same run ID and session, asking the agent to check its work before continuing. The card shows **Resumed after Osmo restarted**. Cancelled runs do not resume; a run is abandoned after three restarts, and unrecoverable runs are marked failed. Finished runs are kept for 30 days.
+Agent runs execute inside the server process. If the server stops mid-run (a crash, kill, or upgrade), that run is lost: the next start marks it **Interrupted when Osmo restarted**, and you can start it again.
 
 Thread API: `GET/POST /api/threads`, `GET/PATCH/DELETE /api/threads/{id}`, and `POST /api/threads/{id}/fork`.
 
@@ -140,7 +140,7 @@ The Notes screen lists, searches, and edits files with CodeMirror. APIs are `GET
 
 Events and automations share the thread database. Events carry an IANA time zone and optional RRULE; recurrence expands in wall-clock time so weekly times stay consistent across DST. `OSMO_TIMEZONE` sets the tools' time zone (default: the machine's). Import and export `.ics` at `POST /api/calendar/import` and `GET /api/calendar/export.ics`.
 
-Automations fire at a time, optionally repeating, or at an event start/end plus an offset. They can start a background task, raise a notification, or append to a note. Agent tasks are durable runs on threads named after the automation. Tasks links back to the automation and event in Calendar and supports stopping runs; the automation panel lists recent tasks. The automation run stays `started` until completion, then becomes `ok` or `error`. `GET /api/automations/tasks` lists task links.
+Automations fire at a time, optionally repeating, or at an event start/end plus an offset. They can start a background task, raise a notification, or append to a note. Agent tasks are background runs on threads named after the automation. Tasks links back to the automation and event in Calendar and supports stopping runs; the automation panel lists recent tasks. The automation run stays `started` until completion, then becomes `ok` or `error`. `GET /api/automations/tasks` lists task links.
 
 The server scheduler skips jobs more than 10 minutes overdue instead of running them late. **Pause all** creates no backlog. The desktop tray shows current and upcoming work, notifies runs, and pauses/resumes automations. Closing the window leaves the app and automations running; Osmo does not add itself to login items.
 

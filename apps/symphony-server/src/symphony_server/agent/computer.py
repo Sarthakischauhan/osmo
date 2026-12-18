@@ -5,7 +5,9 @@ runs each action the server asks for (`desktop.request`): a screenshot, a click,
 
 - `DesktopSession` is one socket's side of that RPC.
 - `Desktops` finds the desktop of a thread: the newest of its open sockets with computer support on. A run looks it
-  up on every call, so it keeps working when the app reconnects, and when a server restart resumes the run.
+  up on every call, so it keeps working when the app reconnects. It also
+  keeps the screen to one run at a time: the first run that acts on it holds it until the run is over, and another
+  run's computer calls are refused meanwhile, so two runs never fight over the mouse.
 - `ComputerTool` is the agent's one tool for the screen. Its `do` action hands a whole on-screen goal to the
   computer_use package (`Pilot`), which drives it step by step from the front app's controls and comes back with
   the outcome: the agent plans, the pilot operates. The single steps (observe, click, type, key, scroll) remain for
@@ -27,7 +29,7 @@ from core_ai.types import Message
 from core_harness import Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from symphony_server.agent.link import RUN_MODEL, RUN_THREAD
+from symphony_server.agent.link import RUN_ID, RUN_MODEL, RUN_THREAD
 from symphony_server.computer_use import DriverContext, Goal, Limits, Pilot, build_drivers
 from symphony_server.protocol import DesktopRequest, DesktopResult
 from symphony_server.providers import TEXT_PROVIDERS, ModelAccess
@@ -40,6 +42,7 @@ VISION_TIMEOUT_S = 45.0
 SETTLE_S = 0.6
 SCREENSHOT_MAX = 4_000_000
 NOT_ENABLED = "Computer support is off. Ask the user to turn it on in the Osmo desktop app (Computer support), then try again."
+SCREEN_BUSY = "Another agent run ({holder}) is using the screen. Wait until it is done, or ask the user whether to cancel it."
 DEFAULT_LOOK = "Describe the screen: the app in front, its window, and the controls that matter, with click targets."
 AFTER_ACTION_LOOK = "Did the last action work? Say what changed and describe the controls that matter now, with click targets."
 VISION_PROMPT = (
@@ -96,6 +99,8 @@ class Desktops:
 
     def __init__(self) -> None:
         self.by_thread: dict[str, list[DesktopSession]] = {}
+        # The run that holds the screen (there is one screen: the user's), until it releases it.
+        self.holder: str | None = None
 
     def attach(self, thread_id: str, desktop: DesktopSession) -> None:
         offered = self.by_thread.setdefault(thread_id, [])
@@ -113,6 +118,18 @@ class Desktops:
     def get(self, thread_id: str | None) -> DesktopSession | None:
         offered = self.by_thread.get(thread_id, []) if thread_id is not None else []
         return next((desktop for desktop in reversed(offered) if desktop.enabled), None)
+
+    def claim(self, run_id: str) -> str | None:
+        """Hold the screen for `run_id`; the run that holds it instead, if another does."""
+        if self.holder is not None and self.holder != run_id:
+            return self.holder
+        self.holder = run_id
+        return None
+
+    def release(self, run_id: str) -> None:
+        """`run_id` is over: let go of the screen if it held it."""
+        if self.holder == run_id:
+            self.holder = None
 
 
 class ComputerArgs(BaseModel):
@@ -176,6 +193,9 @@ class ComputerTool(Tool):
         desktop = self.desktops.get(RUN_THREAD.get())
         if desktop is None:
             return json.dumps({"error": NOT_ENABLED})
+        # Looking is acting too: a look taken while another run moves the mouse is already out of date.
+        if (run_id := RUN_ID.get()) is not None and (holder := self.desktops.claim(run_id)) is not None:
+            return json.dumps({"error": SCREEN_BUSY.format(holder=holder)})
         if command.action == "do":
             return json.dumps(await self.do(desktop, command))
         try:

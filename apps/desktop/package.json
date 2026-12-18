@@ -58,14 +58,6 @@
         ]
       },
       {
-        "from": "../../vendor/core_server/src",
-        "to": "core-server/src",
-        "filter": [
-          "**/*",
-          "!**/.env*"
-        ]
-      },
-      {
         "from": "build/python",
         "to": "python"
       }

@@ -2,7 +2,7 @@
 //
 // Launches the app the way a user would (no OSMO_DESKTOP_URL, so it starts its bundled Python server) and passes once
 // 1. the bundled server answers /api/health and proves this launch's token (the Python runtime, the server and the
-//    vendored core_server all made it into the package), and serves the web app;
+//    core_server from PyPI all made it into the package), and serves the web app;
 // 2. the workspace, orb, audio and overlay windows have loaded that web app with their preload bridges: React has
 //    rendered the workspace and the orb, the hidden audio window (which shows nothing) has window.osmoAudio to run on,
 //    and the overlay window has booted its renderer, with WebGL or, on a runner without a GPU, without it (logged, not

@@ -16,8 +16,6 @@ From the repository root:
 make install
 ```
 
-The `--no-sources` option preserves the vendored `core_server`'s upstream workspace metadata.
-
 ## Run locally
 
 Start the Python server from the repository root with `make dev-server` (then add your xAI key under Providers). It listens on `127.0.0.1:8787` by default. In a separate terminal, start the web client with `make dev-web` (or `make dev`):
@@ -66,7 +64,7 @@ Server tests use a local fake realtime WebSocket and mocked HTTP; they do not ne
 ## Architecture notes
 
 - `apps/symphony-server` currently connects its voice session directly to the xAI Realtime API. The API key stays server-side.
-- The separate `/api` text-run API is built on the vendored `core_server`.
+- The separate `/api` text-run API is built on Symphony's `core_server` (the `symphony-server` package on PyPI).
 - `packages/osmo-composer` owns microphone capture/playback, the orb, and the browser-side session transport.
 - `packages/osmo-widgets` defines Osmo widget schemas and renderers and integrates them with the chat SDK.
 - `apps/web` composes the browser UI with the chat SDK and Osmo packages.

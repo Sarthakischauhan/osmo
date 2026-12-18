@@ -1,9 +1,9 @@
 """The automation scheduler: it keeps each automation's `nextRunAt`, sleeps until the earliest one and fires what is due.
 
 One that was due more than `MISSED_GRACE` ago (the app was not running, the machine slept) is recorded as skipped
-rather than run late. The scheduler only decides when: an agent task is a durable background agent run
-(agents.AgentRuns over agent/durable.py) on a thread of its own, so it shows in Tasks, can be stopped there, and
-picks up where it left off after a restart. Its automation run stays `started` until that agent run finishes, and then
+rather than run late. The scheduler only decides when: an agent task is a background agent run
+(agents.AgentRuns) on a thread of its own, so it shows in Tasks and can be stopped there; a run the server was
+stopped in is marked interrupted at the next start. Its automation run stays `started` until that agent run finishes, and then
 says `ok` or `error` (`Scheduler.settle`, called by AgentRuns, and `Scheduler.reconcile` at startup for runs that
 finished or were given up while the server was down). The desktop app keeps the server, and so the scheduler, alive
 from the tray when the window is closed; it never starts at login.
@@ -63,7 +63,7 @@ TASK_DETAIL_MAX = 300
 
 
 class AutomationAgent(Protocol):
-    """The durable background agent (agents.AgentRuns), as automations use it."""
+    """The background agent (agents.AgentRuns), as automations use it."""
 
     async def start_task(self, title: str, task: str) -> AgentRunRecord | str:
         """Start a background agent run on a new thread; the error to record when it cannot start."""

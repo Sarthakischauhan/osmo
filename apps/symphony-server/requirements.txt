@@ -1,15 +1,9 @@
-# Install with: uv pip install --no-sources -r requirements.txt
-# (--no-sources: the vendored core_server ships its upstream uv workspace
-# sources unmodified; outside that workspace they must be ignored.)
+# Install with: uv pip install -r requirements.txt
 #
-# core-server is vendored unmodified until it is published; replace this
-# line with a version pin then. symphony-core and symphony-harness are the PyPI 0.0.7 releases
-# (Symphony #181), which carry #180's cached-token usage, core_ai.models.pricing and the
-# cached-rate session_cost.
-# The vendored core_server is byte-identical to Symphony 9fb6c8bf2faac74b41bf1b52eb68e6e52946cc31 (CI checks it).
-symphony-core==0.0.7
-symphony-harness==0.0.7
-core-server @ file:../../vendor/core_server
+# Symphony from PyPI: core_ai, core_harness and core_server (published as symphony-server).
+symphony-core==0.0.12
+symphony-harness==0.0.15
+symphony-server==0.0.2
 # Infisical SDK for OSMO_SECRET_STORE=infisical, pinned to the version the store is tested against.
 infisicalsdk==1.0.18
 -e .[dev]

@@ -75,7 +75,6 @@ export async function startServer({ packaged, resourcesPath, origin, token = pro
   if (await trustedServer(origin, token)) return { stop() {}, token };
   if (origin !== 'http://127.0.0.1:8787') throw new Error(`Start your Osmo server at ${origin}`);
   const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'apps/symphony-server');
-  const vendor = packaged ? path.join(resourcesPath, 'core-server') : path.join(root, 'vendor/core_server');
   const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'apps/web/dist');
   if (!existsSync(path.join(web, 'index.html'))) throw new Error('Build the web client with make build before starting the desktop app');
   const python = pythonRuntime(resourcesPath);
@@ -85,7 +84,7 @@ export async function startServer({ packaged, resourcesPath, origin, token = pro
     cwd: server,
     stdio: ['pipe', 'inherit', 'pipe'],
     env: serverEnvironment(process.env, { ...(python.home ? { PYTHONHOME: python.home } : {}),
-      PYTHONPATH: [path.join(server, 'src'), path.join(vendor, 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
+      PYTHONPATH: [path.join(server, 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
       OSMO_STATIC_DIR: web, OSMO_TOOLS: process.env.OSMO_TOOLS ?? DEFAULT_TOOLS }),
   });
   child.stdin.end(`${token}\n`);

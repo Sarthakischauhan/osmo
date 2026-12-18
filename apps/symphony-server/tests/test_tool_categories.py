@@ -56,9 +56,9 @@ def test_the_voice_model_does_quick_things_and_the_agent_long_ones() -> None:
 
     shared = {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"}
     # Search, notes and the calendar are on both sides; music and the voice are the voice model's;
-    # the computer, widgets and the browser are the agent's.
+    # widgets and the browser are the agent's; the computer is its computer subagent's (agent/modes.py).
     assert VOICE_TOOLS & AGENT_TOOLS == shared
-    assert AGENT_TOOLS == {"computer", "render_widget", "update_widget"} | BROWSER_TOOL_NAMES | shared
+    assert AGENT_TOOLS == {"render_widget", "update_widget"} | BROWSER_TOOL_NAMES | shared
     assert {"set_voice"} | MUSIC_TOOL_NAMES | shared <= VOICE_TOOLS
     assert not ({"set_voice"} | MUSIC_TOOL_NAMES) & AGENT_TOOLS
 
