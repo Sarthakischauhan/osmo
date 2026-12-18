@@ -55,6 +55,10 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
             target = f"“{str(args.get('text') or '')[:40]}”"
         label = {"observe": "Looking at your screen", "click": "Clicking", "type": "Typing", "key": "Pressing", "scroll": "Scrolling", "wait": "Waiting for the screen"}.get(action, "Using your computer")
         return f"{label} · {target}" if target and action != "observe" else label
+    if name == "screen_draw":
+        shown = str(args.get("label") or args.get("title") or "").strip()[:60]
+        label = "Pointing" if args.get("kind") == "point" else "Drawing on your screen"
+        return f"{label} · {shown}" if shown else label
     if name == "web_search":
         return f"Searching the web · {args.get('query', '')}"
     if name == "browser_open":

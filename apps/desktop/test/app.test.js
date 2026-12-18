@@ -385,3 +385,60 @@ test('a crashed overlay page is reloaded and does not stop computer support', as
   assert.equal(asked(workspace(), 'desktop:status').length, statuses);
   assert.equal((await call(workspace(), 'desktop:status')).enabled, true);
 });
+
+const point = { kind: 'point', x: 0.62, y: 0.04, label: 'Wi-Fi is here' };
+
+test('the agent draws on the screen through the overlay alone: no input, no screenshot, no lead', async () => {
+  const socket = FakeSocket.all.at(-1);
+  const getSources = desktopCapturer.getSources;
+  let captures = 0;
+  desktopCapturer.getSources = async () => { captures++; return []; };
+  try {
+    const started = Date.now();
+    const result = await request(socket, 'draw', { action: 'annotate', annotation: point });
+    assert.deepEqual(result.result, { shown: true });
+    assert.ok(Date.now() - started < 300, 'a drawing waits for no lead');
+    assert.equal(captures, 0);
+    // As main validated it, with no pointer: OverlayApp's fromDesktopAction parses it like any other action.
+    assert.deepEqual(overlaySent(CHANNELS.overlayAction).at(-1), { action: { action: 'annotate', annotation: point } });
+  } finally { desktopCapturer.getSources = getSources; }
+});
+
+test('a screenshot taken while the agent draws still has the overlay off the screen, and does not refuse the drawing', async () => {
+  const socket = FakeSocket.all.at(-1);
+  const getSources = desktopCapturer.getSources;
+  let capture;
+  const capturing = new Promise(resolve => { capture = resolve; });
+  let opacityAtCapture;
+  desktopCapturer.getSources = async () => {
+    opacityAtCapture = overlayWindow().opacity;
+    await capturing;
+    return [{ display_id: '1', thumbnail: { isEmpty: () => false, getSize: () => ({ width: 1440, height: 810 }), toJPEG: () => Buffer.from('jpeg') } }];
+  };
+  try {
+    await request(socket, 'before', { action: 'annotate', annotation: { kind: 'highlight', rect: { x: 0.1, y: 0.1, w: 0.3, h: 0.2 } } });
+    const shot = request(socket, 'shot-while-drawn', { action: 'screenshot' });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    assert.equal(opacityAtCapture, 0);
+    // A drawing during the capture is not "another desktop operation": it is drawn off the screen, and shows after.
+    const during = await request(socket, 'during', { action: 'annotate', annotation: point });
+    assert.deepEqual(during.result, { shown: true });
+    assert.equal(overlayWindow().opacity, 0);
+    capture();
+    assert.equal((await shot).error, undefined);
+    assert.equal(overlayWindow().opacity, 1);
+  } finally { capture(); desktopCapturer.getSources = getSources; }
+});
+
+test('a drawing that cannot show says why, and a malformed one is refused', async () => {
+  const socket = FakeSocket.all.at(-1);
+  const item = fake.menu[0].submenu.find(entry => entry.label === 'Show agent actions on screen');
+  const drawn = overlaySent(CHANNELS.overlayAction).length;
+  item.click({ checked: false });
+  assert.deepEqual((await request(socket, 'switched-off', { action: 'annotate', annotation: point })).result, { shown: false, reason: 'overlay_off' });
+  item.click({ checked: true });
+  assert.equal((await request(socket, 'bad', { action: 'annotate', annotation: { kind: 'exec', command: 'ls' } })).error, 'Invalid annotation');
+  fake.shortcuts.get('CommandOrControl+Shift+Escape')();
+  assert.deepEqual((await request(socket, 'stopped', { action: 'annotate', annotation: point })).result, { shown: false, reason: 'computer_support_off' });
+  assert.equal(overlaySent(CHANNELS.overlayAction).length, drawn);
+});

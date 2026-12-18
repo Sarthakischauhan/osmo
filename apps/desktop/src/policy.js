@@ -43,8 +43,10 @@ export function validateAction(value) {
     screenshot: ['action'], observe: ['action'], open: ['action', 'app', 'label'],
     click: ['action', 'x', 'y', 'button', 'label', 'expect'],
     type: ['action', 'text', 'label', 'expect'], key: ['action', 'keys', 'label', 'expect'], scroll: ['action', 'amount', 'label', 'expect'],
+    annotate: ['action', 'annotation'],
   }[action];
   if (!allowed || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('Unsupported desktop action');
+  if (action === 'annotate') return validateAnnotate(value);
   if (action === 'click' && (![value.x, value.y].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)
       || (value.button !== undefined && !['left', 'right'].includes(value.button)))) throw new Error('Click coordinates must be in 0..1');
   if (action === 'type' && (typeof value.text !== 'string' || !value.text.length || value.text.length > 2000 || /[^\x20-\x7e\n\t]/.test(value.text))) {
@@ -63,6 +65,24 @@ export function validateAction(value) {
     return typeof label === 'string' && cleanLabel(label) ? { ...rest, label: cleanLabel(label) } : rest;
   }
   return value;
+}
+
+/** What the agent may draw on the screen (packages/action-overlay/src/types.ts, `Annotation`). */
+export const ANNOTATION_KINDS = ['point', 'highlight', 'arrow', 'sketch', 'svg', 'diagram', 'chart'];
+/** The most one annotation may weigh, as JSON: well over the largest the server sends, far under what could stall a frame. */
+export const ANNOTATION_MAX_BYTES = 64 * 1024;
+
+/** `annotate` draws on the overlay and never reaches input or the screen, so only its shape is checked here: a plain
+ * object of a known kind, of a bounded size. The overlay page parses the rest (`parseAnnotation`) and drops what it
+ * cannot draw. */
+function validateAnnotate(value) {
+  const { annotation } = value;
+  if (!annotation || typeof annotation !== 'object' || Array.isArray(annotation) || Object.getPrototypeOf(annotation) !== Object.prototype
+      || !ANNOTATION_KINDS.includes(annotation.kind)) throw new Error('Invalid annotation');
+  let size;
+  try { size = new TextEncoder().encode(JSON.stringify(annotation)).length; } catch { throw new Error('Invalid annotation'); }
+  if (size > ANNOTATION_MAX_BYTES) throw new Error('Annotation is too large');
+  return { action: 'annotate', annotation };
 }
 
 /** A label as the overlay shows it: control characters as spaces, whitespace collapsed, at most 200 characters

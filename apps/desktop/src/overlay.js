@@ -74,6 +74,24 @@ export function createActionOverlay({ enabled, ready, send, setVisible, setOpaci
     /** Fade out whatever the overlay is drawing. */
     clear,
     /**
+     * Draw `annotation` (validated by policy.js) on the screen: the agent pointing, ringing or explaining something
+     * without touching it. Nothing waits for it and no input follows. Says whether it was shown, and if not why:
+     * `overlay_off` (the user's switch), `computer_support_off`, or `overlay_unavailable` (no window, or its page is
+     * gone). While a screenshot has the overlay off the screen it is drawn there all the same, and only shows once the
+     * screenshot is taken. Never throws.
+     */
+    annotate(annotation) {
+      if (!on) return { shown: false, reason: 'overlay_off' };
+      if (!shown) return { shown: false, reason: 'computer_support_off' };
+      if (!alive()) return { shown: false, reason: 'overlay_unavailable' };
+      try {
+        send(CHANNELS.overlayAction, { action: { action: 'annotate', annotation } });
+      } catch {
+        return { shown: false, reason: 'overlay_unavailable' };
+      }
+      return { shown: true };
+    },
+    /**
      * Just before `action` (validated) runs. An input action is drawn and given its lead; a screenshot first takes the
      * overlay off the screen, so the vision model never sees it. Never throws.
      */

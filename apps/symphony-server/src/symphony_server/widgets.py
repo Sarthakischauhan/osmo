@@ -83,7 +83,12 @@ class Series(_Strict):
 
 
 class ChartProps(_Strict):
-    kind: Literal["line", "bar"]
+    """line, bar and area draw every series against the x labels of the longest one; pie is a donut with one slice
+    per point of the first series (zero and below are left out). `unit` goes with every value ("$" before it)."""
+
+    kind: Literal["line", "bar", "area", "pie"]
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    unit: str | None = Field(default=None, min_length=1, max_length=12)
     series: list[Series] = Field(min_length=1, max_length=5)
 
 
@@ -94,15 +99,44 @@ class HtmlProps(_Strict):
     actions: list[WidgetButton] | None = Field(default=None, max_length=8)
 
 
+# A share of the page's viewport, across or down (0 to 1).
+Fraction = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class PageBox(_Strict):
+    """An element's box on the page, as fractions of the viewport."""
+
+    x: Fraction
+    y: Fraction
+    w: Fraction
+    h: Fraction
+
+
+class BrowserAgent(_Strict):
+    """What the agent just did in its browser, for the widget to draw over the page: where (`x`, `y`, or the `box`
+    of the element typed into), what (`label`) and what was typed (`text`; never a secret, which the agent cannot
+    type). `seq` counts the browser's actions, so a new one replays its click ripple."""
+
+    kind: Literal["click", "type", "scroll", "key", "open"]
+    seq: int = Field(ge=0)
+    x: Fraction | None = None
+    y: Fraction | None = None
+    box: PageBox | None = None
+    label: str | None = Field(default=None, max_length=120)
+    text: str | None = Field(default=None, max_length=200)
+
+
 class BrowserProps(_Strict):
     """The agent browser: `frame` is the latest screencast frame, `url` the page it shows, `rule` the user's
-    site rule for that page (allow, ask or deny) and `control` who drives it (the user after Take over)."""
+    site rule for that page (allow, ask or deny), `control` who drives it (the user after Take over) and `agent`
+    the agent's last action on the page."""
 
     status: Literal["live", "ended"]
     url: str | None = None
     frame: DataImageUrl | None = None
     rule: Literal["allow", "ask", "deny"] | None = None
     control: Literal["agent", "user"] | None = None
+    agent: BrowserAgent | None = None
 
 
 class AgendaItem(_Strict):
@@ -178,8 +212,12 @@ def describe_widget(widget: Widget) -> str:
         listed = "; ".join(f"{i + 1}. {c.label}" for i, c in enumerate(widget.props.choices))
         return f'options "{widget.props.prompt}", {len(widget.props.choices)} choices: {listed}'
     if isinstance(widget, ChartWidget):
-        names = ", ".join(s.name for s in widget.props.series)
-        return f"{widget.props.kind} chart, {names}, {len(widget.props.series[0].points)} points"
+        chart = widget.props
+        named = f'{chart.kind} chart "{chart.title}"' if chart.title else f"{chart.kind} chart"
+        if chart.kind == "pie":
+            return f"{named}, {chart.series[0].name}, {len(chart.series[0].points)} slices"
+        names = ", ".join(s.name for s in chart.series)
+        return f"{named}, {names}, {len(chart.series[0].points)} points"
     if isinstance(widget, BrowserWidget):
         return "agent browser"
     if isinstance(widget, AgendaWidget):
@@ -198,7 +236,10 @@ RENDER_WIDGET_PARAMETERS: dict[str, Any] = {
             "description": (
                 "card: {title, body (markdown), image?, art?: sun|moon|cloud|rain|snow|storm|wind|stars, actions?: [{id,label}]}; "
                 "options: {prompt, choices: [{id,label,detail?}]}; "
-                "chart: {kind: 'line'|'bar', series: [{name, points: [{x, y}]}]}; "
+                "chart: {kind: 'line'|'bar'|'area'|'pie', title?, unit? (e.g. '$', '%', 'kWh'), series: [{name, points: [{x, y}]}]} "
+                "(animated; line for trends over time, area for a trend with volume, bar to compare values or for "
+                "negatives, pie for parts of a whole: one slice per point of the first series, sizes above zero; "
+                "up to 5 series of up to 400 points, x is a short label); "
                 "html: {html, title?, actions?: [{id,label}]} (a self-contained document in a sandboxed iframe with no network, "
                 "shown under a header bar with title, reload, zoom and fullscreen; inline CSS/JS only, no remote resources, "
                 "images only as data: URLs). The Osmo UI kit is already loaded (Geist look, dark/light follows the app): "

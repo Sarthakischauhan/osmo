@@ -3,9 +3,12 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { labelText } from "./text";
+import { labelText, plainLabel } from "./text";
 import { themeTokens } from "./theme";
 import {
+  ANNOTATION_FADE_MS,
+  ANNOTATION_HOLD_MS,
+  BUBBLE_DELAY_MS,
   CLEAR_FADE_MS,
   INPUT_LEAD_MS,
   PILL_HOLD_AFTER_MS,
@@ -15,20 +18,31 @@ import {
   typingTiming,
 } from "./timeline";
 import { CursorTrack } from "./track";
-import type { ActionOverlay, OverlayAction, OverlayOptions, Point } from "./types";
+import type { ActionOverlay, Annotation, OverlayAction, OverlayOptions, Point } from "./types";
+import { ArrowEffect } from "./scene/arrow";
+import { BubbleEffect } from "./scene/bubble";
+import { ChartEffect } from "./scene/chart";
 import { CursorView } from "./scene/cursor";
+import { DiagramEffect } from "./scene/diagram";
 import type { Effect } from "./scene/effect";
 import { EdgeGlowEffect } from "./scene/edges";
+import { HighlightEffect } from "./scene/highlight";
 import { KeycapsEffect } from "./scene/keycaps";
 import { PillEffect } from "./scene/pill";
 import { RippleEffect } from "./scene/ripple";
 import { ScrollEffect } from "./scene/scroll";
+import { SketchEffect } from "./scene/sketch";
 import { FOV_DEGREES, cameraDistance, type Stage } from "./scene/stage";
+import { SvgEffect } from "./scene/svg";
 import { TypingEffect } from "./scene/typing";
 import { createSoftDotTexture } from "./textures";
 
-/** Effects that replace an earlier one of their kind (a new label pill fades out the old one, and so on). */
-type Slot = "pill" | "card" | "keys" | "scroll";
+/** Effects that replace an earlier one of their kind (a new label pill fades out the old one, and so on). The board is
+ * the one diagram or chart on screen; the bubble is a point's speech bubble. */
+type Slot = "pill" | "card" | "keys" | "scroll" | "board" | "bubble";
+
+/** At most this many traced annotations (rings, arrows, sketches, SVG drawings) at once: the oldest fades for a new one. */
+export const MAX_ANNOTATIONS = 8;
 
 const unsupported: ActionOverlay = Object.freeze({
   supported: false,
@@ -78,6 +92,8 @@ class Overlay implements ActionOverlay {
   private readonly autoRender: boolean;
   private effects: Effect[] = [];
   private slots = new Map<Slot, Effect>();
+  /** The traced annotations on screen, oldest first. */
+  private annotations: Effect[] = [];
   private frame: number | null = null;
   private disposed = false;
 
@@ -116,7 +132,7 @@ class Overlay implements ActionOverlay {
       reducedMotion: options.reducedMotion ?? false,
       softDot: createSoftDotTexture(),
     };
-    this.cursor = new CursorView(this.stage);
+    this.cursor = new CursorView(this.stage, options.cursorStyle === "buddy" ? "buddy" : "arrow");
     this.scene.add(...this.cursor.objects);
     this.resize(width, height, dpr);
   }
@@ -142,6 +158,17 @@ class Overlay implements ActionOverlay {
           break;
         case "look":
           this.add(new EdgeGlowEffect(this.stage, t));
+          break;
+        case "point":
+          this.playPoint(action, t);
+          break;
+        case "highlight":
+        case "arrow":
+        case "sketch":
+        case "svg":
+        case "diagram":
+        case "chart":
+          this.playAnnotation(action, t);
           break;
         default:
           return;
@@ -193,6 +220,7 @@ class Overlay implements ActionOverlay {
       e.dispose();
     }
     this.effects = [];
+    this.annotations = [];
     this.slots.clear();
     this.cursor.dispose();
     this.stage.softDot.dispose();
@@ -209,6 +237,8 @@ class Overlay implements ActionOverlay {
   private playClick(a: Extract<OverlayAction, { kind: "click" }>, t: number): void {
     if (!finite(a.x) || !finite(a.y)) return;
     const target = this.px(a);
+    // The cursor leaves whatever it was pointing at, so its speech bubble goes too.
+    this.replace("bubble", null, t);
     const arrival = this.track.moveTo(target, t, { reducedMotion: this.stage.reducedMotion, viewport: this.stage });
     // The press, ripple and real click all land at arrival (which is never later than CLICK_LEAD_MS).
     this.track.press(arrival);
@@ -249,6 +279,52 @@ class Overlay implements ActionOverlay {
     this.showLabel(a, anchor, t, end);
   }
 
+  /** A point: the cursor flies to the target on a long arc, facing where it goes and swooping, with no click; then a
+   * speech bubble beside it says the agent's label, and the cursor stays while the bubble does. */
+  private playPoint(a: Extract<OverlayAction, { kind: "point" }>, t: number): void {
+    if (!finite(a.x) || !finite(a.y)) return;
+    const target = this.px(a);
+    const arrival = this.track.flyTo(target, t, { reducedMotion: this.stage.reducedMotion, viewport: this.stage });
+    const hold = holdFor(a);
+    this.track.keepAlive(arrival + hold);
+    // A click's label pill would now be beside the wrong thing.
+    this.replace("pill", null, t);
+    const text = plainLabel(a.label);
+    const at = arrival + (this.stage.reducedMotion ? 0 : BUBBLE_DELAY_MS);
+    this.replace("bubble", text ? new BubbleEffect(this.stage, text, target, at, at + hold) : null, t);
+  }
+
+  /** Rings, arrows, sketches and SVG drawings stack (the oldest fading past MAX_ANNOTATIONS); a diagram or chart takes
+   * the board, replacing the one before. */
+  private playAnnotation(a: Exclude<Annotation, { kind: "point" }>, t: number): void {
+    const hold = holdFor(a);
+    const stage = this.stage;
+    let effect: Effect;
+    switch (a.kind) {
+      case "diagram":
+        this.replace("board", new DiagramEffect(stage, { ...a, holdMs: hold }, t), t);
+        return;
+      case "chart":
+        this.replace("board", new ChartEffect(stage, { ...a, holdMs: hold }, t), t);
+        return;
+      case "highlight":
+        effect = new HighlightEffect(stage, a, t, hold);
+        break;
+      case "arrow":
+        effect = new ArrowEffect(stage, a, t, hold);
+        break;
+      case "sketch":
+        effect = new SketchEffect(stage, a, t, hold);
+        break;
+      case "svg":
+        effect = new SvgEffect(stage, a, t, hold);
+        break;
+    }
+    this.annotations.push(effect);
+    while (this.annotations.length > MAX_ANNOTATIONS) this.annotations.shift()!.cut(t, ANNOTATION_FADE_MS);
+    this.add(effect);
+  }
+
   /** Where a type, key or scroll action shows: the reported pointer (the cursor moves there), else the cursor, else
    * low in the middle of the screen, where a caption would be. */
   private anchorFor(pointer: Point | undefined, t: number): Point {
@@ -257,6 +333,7 @@ class Overlay implements ActionOverlay {
       const here = this.track.target;
       if (!here || Math.hypot(here.x - at.x, here.y - at.y) > 2 || !this.track.visible(t)) {
         this.track.moveTo(at, t, { reducedMotion: this.stage.reducedMotion, from: at, viewport: this.stage });
+        if (here && Math.hypot(here.x - at.x, here.y - at.y) > 2) this.replace("bubble", null, t);
       }
       this.track.touch(t);
       return at;
@@ -307,6 +384,7 @@ class Overlay implements ActionOverlay {
       }
     }
     this.effects = live;
+    if (this.annotations.length > 0) this.annotations = this.annotations.filter((e) => live.includes(e));
     this.cursor.update(this.track.frame(time), time);
     this.renderer.render(this.scene, this.camera);
     return live.length > 0 || this.track.visible(time);
@@ -329,4 +407,12 @@ class Overlay implements ActionOverlay {
     if (this.frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.frame);
     this.frame = null;
   }
+}
+
+/** How long an annotation stays once drawn: the agent's `holdMs` (already clamped by parseAnnotation, clamped again
+ * here for callers that build actions directly), else the default for its kind. */
+function holdFor(a: Annotation): number {
+  const h = a.holdMs;
+  if (typeof h === "number" && Number.isFinite(h)) return Math.min(30_000, Math.max(1000, h));
+  return ANNOTATION_HOLD_MS[a.kind];
 }

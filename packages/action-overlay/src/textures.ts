@@ -117,3 +117,82 @@ export function createSoftDotTexture(size = 128, falloff = 1.6): THREE.CanvasTex
   s.texture.needsUpdate = true;
   return s.texture;
 }
+
+/** A speech bubble: Osmo's panel (rounded, ~92% opaque, 1px border, soft shadow) at (`x`, `y`) with a small tail out of
+ * its left or right side at `tailY`, `tailLength` long, drawn as one outline so the border runs round the tail too. */
+export function drawBubble(
+  ctx: Ctx2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  theme: ThemeTokens,
+  tail: { side: "left" | "right"; y: number; length: number; halfWidth?: number },
+  radius = 10,
+): void {
+  const r = Math.min(radius, w / 2, h / 2);
+  const hw = tail.halfWidth ?? 6;
+  const ty = Math.min(y + h - r - hw, Math.max(y + r + hw, y + tail.y));
+  const path = (inset: number) => {
+    const X = x + inset;
+    const Y = y + inset;
+    const W = w - 2 * inset;
+    const H = h - 2 * inset;
+    const rr = Math.max(0, r - inset);
+    ctx.beginPath();
+    ctx.moveTo(X + rr, Y);
+    ctx.arcTo(X + W, Y, X + W, Y + H, rr);
+    if (tail.side === "right") {
+      ctx.lineTo(X + W, ty - hw);
+      ctx.lineTo(X + W + tail.length - inset, ty);
+      ctx.lineTo(X + W, ty + hw);
+    }
+    ctx.arcTo(X + W, Y + H, X, Y + H, rr);
+    ctx.arcTo(X, Y + H, X, Y, rr);
+    if (tail.side === "left") {
+      ctx.lineTo(X, ty + hw);
+      ctx.lineTo(X - tail.length + inset, ty);
+      ctx.lineTo(X, ty - hw);
+    }
+    ctx.arcTo(X, Y, X + W, Y, rr);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.3)";
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 5;
+  path(0);
+  ctx.globalAlpha = theme.surfaceAlpha;
+  ctx.fillStyle = theme.background;
+  ctx.fill();
+  ctx.restore();
+  path(0.5);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = theme.border;
+  ctx.stroke();
+}
+
+/** A window frame's title chip: a filled tab in the annotation's accent with the window's name in white (dark ink on
+ * the light accents), rounded on top like a tab sitting on the frame's edge. */
+export function drawChip(ctx: Ctx2D, x: number, y: number, w: number, h: number, fill: string, text: string, ink: string): void {
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.25)";
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 2;
+  const r = Math.min(7, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.restore();
+  ctx.font = font(12, 600);
+  ctx.fillStyle = ink;
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + 9, y + h / 2 + 0.5);
+}

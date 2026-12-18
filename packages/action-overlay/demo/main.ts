@@ -1,10 +1,11 @@
 // A fake desktop with the overlay on top, for looking at it by hand and for exact screenshot frames.
-//   ?scene=click|right-click|type|key|scroll|look|sequence  which actions play (default: sequence)
+//   ?scene=click|right-click|type|key|scroll|look|sequence   the agent's actions (default: sequence)
+//   ?scene=point|buddy|highlight|window|arrow|sketch|svg|diagram|chart-bar|chart-line|chart-pie|teach   annotations
 //   ?at=ms          freeze on the frame at that time (manual clock, nothing animates); omit to loop live
-//   ?theme=dark|light   ?reduced=1
-import { CLICK_LEAD_MS, INPUT_LEAD_MS, createActionOverlay, type OverlayAction, type Point } from "../src/index";
+//   ?theme=dark|light   ?reduced=1   ?cursor=arrow|buddy
+import { CLICK_LEAD_MS, INPUT_LEAD_MS, createActionOverlay, type OverlayAction, type Point, type Rect } from "../src/index";
 // Only to pick frames worth a screenshot and keep the fake desktop in step with the overlay.
-import { LOOK_MS, TRAVEL_MAX_MS, keyTiming, scrollDuration, typingTiming } from "../src/timeline";
+import { FLIGHT_MAX_MS, LOOK_MS, TRAVEL_MAX_MS, keyTiming, scrollDuration, typingTiming } from "../src/timeline";
 
 const MESSAGE = "Book a table for two at 7pm";
 const TYPING = typingTiming(Array.from(MESSAGE).length);
@@ -30,6 +31,8 @@ interface Scene {
   frames: Record<string, number>;
   /** Puts the fake desktop in its state at time t (field text, focus, scroll), so it agrees with the overlay. */
   apply?: (t: number) => void;
+  /** The cursor this scene shows (?cursor= overrides it). */
+  cursor?: "arrow" | "buddy";
 }
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -39,6 +42,12 @@ const $ = <T extends HTMLElement>(id: string): T => {
 };
 
 const field = $("field");
+const messagesWindow = $("window-messages");
+const notesTitle = $("notes-title");
+const dinnerItem = $("note-dinner");
+const patioBubble = $("bubble-patio");
+const threadHead = $("thread-head");
+const threadPane = $("thread");
 const typed = $("typed");
 const sendButton = $("send");
 const dinnerChat = $("chat-dinner");
@@ -55,6 +64,19 @@ function caretOf(element: HTMLElement): Point {
   const rect = element.getBoundingClientRect();
   return { x: (rect.left + 40) / window.innerWidth, y: (rect.top + rect.height / 2) / window.innerHeight };
 }
+
+/** An element's box as a rect on the full-window overlay. */
+function rectOf(element: HTMLElement): Rect {
+  const r = element.getBoundingClientRect();
+  return { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: r.width / window.innerWidth, h: r.height / window.innerHeight };
+}
+/** A point at fractions (fx, fy) across an element's box. */
+function pointIn(element: HTMLElement, fx: number, fy: number): Point {
+  const r = element.getBoundingClientRect();
+  return { x: (r.left + r.width * fx) / window.innerWidth, y: (r.top + r.height * fy) / window.innerHeight };
+}
+/** Screen px to an overlay point. */
+const at = (x: number, y: number): Point => ({ x: x / window.innerWidth, y: y / window.innerHeight });
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -156,6 +178,179 @@ const scenes: Record<string, Scene> = {
   },
 };
 
+// ---------------------------------------------------------------------------------------------- annotations
+// Clicky-style teaching: the agent points, rings, draws and lays diagrams and charts over the page without touching it.
+
+/** A point's flight is over by FLIGHT_MAX_MS; its bubble is fully in ~350 ms after that. */
+const POINTED_MS = FLIGHT_MAX_MS + 450;
+/** Mid-flight of a point (every flight takes at least 450 ms). */
+const MID_FLIGHT_MS = 260;
+
+const pointScene = (cursor?: "buddy"): Scene => ({
+  duration: 1800 + POINTED_MS + 2400,
+  cursor,
+  steps: [
+    { at: 0, action: () => ({ kind: "point", ...centerOf(notesTitle), label: "Your weekend list" }) },
+    { at: 1800, action: () => ({ kind: "point", ...centerOf(sendButton), label: "Press Send when the message reads right" }) },
+  ],
+  frames: { flight: 1800 + MID_FLIGHT_MS, bubble: 1800 + POINTED_MS },
+});
+
+/** A check mark beside a point and a loose loop round it, as freehand strokes in screen px. */
+function sketchStrokes(): Point[][] {
+  const r = patioBubble.getBoundingClientRect();
+  const x = r.right + 26;
+  const y = r.top + r.height / 2;
+  const check = [
+    [x, y],
+    [x + 6, y + 7],
+    [x + 12, y + 13],
+    [x + 20, y + 2],
+    [x + 30, y - 10],
+    [x + 38, y - 20],
+  ].map(([px, py]) => at(px!, py!));
+  // A wavy underline under the bubble, like a pen scribbling emphasis.
+  const wave = Array.from({ length: 25 }, (_, i) => at(r.left + (r.width * i) / 24, r.bottom + 9 + Math.sin(i * 0.9) * 3.5));
+  return [wave, check];
+}
+
+const HEART = "M50 82 C22 62 16 40 30 31 C39 25 47 30 50 38 C53 30 61 25 70 31 C84 40 78 62 50 82 Z";
+const RING = "M50 6 a44 44 0 1 1 -0.01 0 Z";
+const SPARKLE = "M82 10 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z";
+/** A rounded rect with a slot cut out of it, written with arcs: the fill keeps the slot open. */
+const BADGE = "M16 70 h16 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-16 a4 4 0 0 1 -4 -4 v-10 a4 4 0 0 1 4 -4 z M18 78 h12 v2 h-12 z";
+
+const DIAGRAM: OverlayAction = {
+  kind: "diagram",
+  title: "How Osmo answers you",
+  direction: "right",
+  nodes: [
+    { id: "voice", label: "You ask out loud", shape: "pill" },
+    { id: "osmo", label: "Osmo understands" },
+    { id: "quick", label: "Quick answer?", shape: "diamond", accent: "amber" },
+    { id: "agent", label: "Background agent works on screen" },
+    { id: "answer", label: "Answer in the orb", shape: "pill", accent: "green" },
+  ],
+  edges: [
+    { from: "voice", to: "osmo" },
+    { from: "osmo", to: "quick" },
+    { from: "quick", to: "answer", label: "yes" },
+    { from: "quick", to: "agent", label: "no" },
+    { from: "agent", to: "answer" },
+  ],
+};
+
+const MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const chartScene = (chart: "bar" | "line" | "pie"): Scene => ({
+  duration: 4200,
+  steps: [
+    {
+      at: 0,
+      action: () =>
+        chart === "pie"
+          ? {
+              kind: "chart",
+              chart: "pie",
+              title: "Where the week went",
+              unit: "h",
+              series: [{ name: "Hours", points: [{ x: "Meetings", y: 14 }, { x: "Focus", y: 18 }, { x: "Email", y: 6 }, { x: "Breaks", y: 4 }] }],
+            }
+          : {
+              kind: "chart",
+              chart,
+              title: chart === "bar" ? "Dinners out per month" : "Weekly runs (km)",
+              unit: chart === "bar" ? undefined : "km",
+              series:
+                chart === "bar"
+                  ? [{ name: "Dinners", points: MONTHS.map((x, i) => ({ x, y: [3, 5, 4, 6, 8, 7][i]! })) }]
+                  : [
+                      { name: "You", points: MONTHS.map((x, i) => ({ x, y: [12, 15, 14, 19, 22, 26][i]! })) },
+                      { name: "Running club", points: MONTHS.map((x, i) => ({ x, y: [18, 17, 20, 21, 20, 24][i]! })) },
+                    ],
+            },
+    },
+  ],
+  frames: { building: 600, drawn: 2600 },
+});
+
+// The teaching sequence: point at the chat, ring what was asked, arrow it to the reply field, then explain the flow.
+const TEACH_RING_AT = 1700;
+const TEACH_ARROW_AT = 2900;
+const TEACH_DIAGRAM_AT = 4200;
+
+Object.assign(scenes, {
+  point: pointScene(),
+  buddy: pointScene("buddy"),
+  highlight: {
+    duration: 5600,
+    steps: [
+      { at: 0, action: () => ({ kind: "highlight", rect: rectOf(dinnerChat), shape: "box", label: "Your dinner chat" }) },
+      { at: 500, action: () => ({ kind: "highlight", rect: rectOf(sendButton), shape: "circle", accent: "amber" }) },
+      { at: 1000, action: () => ({ kind: "highlight", rect: rectOf(threadHead.querySelector("b")!), shape: "underline", accent: "green", label: "who's in it" }) },
+    ],
+    frames: { tracing: 650, drawn: 2400 },
+  },
+  window: {
+    duration: 5200,
+    steps: [{ at: 0, action: () => ({ kind: "highlight", rect: rectOf(messagesWindow), shape: "window", label: "Messages" }) }],
+    frames: { tracing: 380, framed: 1300 },
+  },
+  arrow: {
+    duration: 5200,
+    steps: [{ at: 0, action: () => ({ kind: "arrow", from: pointIn(dinnerItem, 1.02, 0.5), to: caretOf(field), label: "Copy this into the chat" }) }],
+    frames: { shaft: 380, drawn: 1300 },
+  },
+  sketch: {
+    duration: 6000,
+    steps: [{ at: 0, action: () => ({ kind: "sketch", strokes: sketchStrokes(), accent: "green", label: "This is the one" }) }],
+    frames: { drawing: 700, drawn: 2200 },
+  },
+  svg: {
+    duration: 7000,
+    steps: [
+      {
+        at: 0,
+        action: () => ({
+          kind: "svg",
+          viewBox: [0, 0, 100, 100],
+          rect: rectOf(messagesWindow.querySelector(".thread") as HTMLElement),
+          label: "Saved to favourites",
+          paths: [
+            { d: RING },
+            { d: HEART, fill: true, accent: "red" },
+            { d: SPARKLE, fill: true, accent: "amber" },
+            { d: BADGE, fill: true },
+          ],
+        }),
+      },
+    ],
+    frames: { tracing: 800, filled: 2600 },
+  },
+  diagram: {
+    duration: 10_500,
+    steps: [{ at: 0, action: () => DIAGRAM }],
+    frames: { building: 900, drawn: 3400 },
+  },
+  "chart-bar": chartScene("bar"),
+  "chart-line": chartScene("line"),
+  "chart-pie": chartScene("pie"),
+  teach: {
+    duration: TEACH_DIAGRAM_AT + 9000,
+    steps: [
+      { at: 0, action: () => ({ kind: "point", ...centerOf(dinnerChat), label: "Alex and Sam are asking where to eat" }) },
+      { at: TEACH_RING_AT, action: () => ({ kind: "highlight", rect: rectOf(patioBubble), shape: "circle", label: "They want a patio" }) },
+      { at: TEACH_ARROW_AT, action: () => ({ kind: "arrow", from: pointIn(threadPane, 0.74, 0.5), to: pointIn(field, 0.5, 0.5), accent: "green", label: "Reply here" }) },
+      { at: TEACH_DIAGRAM_AT, action: () => DIAGRAM },
+    ],
+    frames: {
+      point: POINTED_MS,
+      ring: TEACH_RING_AT + 1300,
+      arrow: TEACH_ARROW_AT + 1100,
+      diagram: TEACH_DIAGRAM_AT + 3000,
+    },
+  },
+} satisfies Record<string, Scene>);
+
 export interface SceneInfo {
   duration: number;
   frames: Record<string, number>;
@@ -180,9 +375,11 @@ document.body.dataset.scene = sceneName;
 
 const canvas = $<HTMLCanvasElement>("overlay");
 let clock = 0;
+const cursorParam = params.get("cursor");
 const overlay = createActionOverlay(canvas, {
   theme,
   reducedMotion,
+  cursorStyle: cursorParam === "buddy" || cursorParam === "arrow" ? cursorParam : (scene.cursor ?? "arrow"),
   autoRender: frozenAt === null,
   now: frozenAt === null ? undefined : () => clock,
 });

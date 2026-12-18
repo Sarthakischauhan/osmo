@@ -26,7 +26,8 @@ interface Shot {
   reduced: boolean;
 }
 
-/** Every frame of every scene in dark; a few again in light and with reduced motion. */
+/** Every frame of every scene in dark (the agent's actions and its annotations); a few again in light and with
+ * reduced motion. */
 function plan(scenes: Record<string, SceneInfo>): Shot[] {
   const shots: Shot[] = [];
   for (const [scene, info] of Object.entries(scenes)) {
@@ -39,6 +40,17 @@ function plan(scenes: Record<string, SceneInfo>): Shot[] {
     ["sequence", "send", "light", false],
     ["click", "label", "dark", true],
     ["type", "done", "dark", true],
+    // Annotations: the light theme's ink and panels, and reduced motion's straight flight and fade-in strokes.
+    ["point", "bubble", "light", false],
+    ["highlight", "drawn", "light", false],
+    ["window", "framed", "light", false],
+    ["svg", "filled", "light", false],
+    ["diagram", "drawn", "light", false],
+    ["chart-bar", "drawn", "light", false],
+    ["teach", "arrow", "light", false],
+    ["point", "bubble", "dark", true],
+    ["arrow", "drawn", "dark", true],
+    ["chart-line", "drawn", "dark", true],
   ];
   for (const [scene, frame, theme, reduced] of extra) {
     if (scenes[scene]?.frames[frame] !== undefined) shots.push({ scene, frame, theme, reduced });

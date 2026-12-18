@@ -152,3 +152,49 @@ test('reading the controls and opening an app draw nothing and wait for nothing'
   }
   assert.deepEqual(log, []);
 });
+
+const diagram = { kind: 'diagram', nodes: [{ id: 'a', label: 'Sign in' }, { id: 'b', label: 'Pay' }], edges: [{ from: 'a', to: 'b' }] };
+
+test('an annotation is drawn at once, with no pointer and no lead, and says it was shown', () => {
+  const { overlay, log } = rig();
+  overlay.show();
+  assert.deepEqual(overlay.annotate(diagram), { shown: true });
+  assert.deepEqual(log.slice(1), [['send', CHANNELS.overlayAction, { action: { action: 'annotate', annotation: diagram } }]]);
+});
+
+test('an annotation that cannot show says why: the user\'s switch, computer support, or no overlay window', () => {
+  const off = rig({ enabled: false });
+  off.overlay.show();
+  assert.deepEqual(off.overlay.annotate(diagram), { shown: false, reason: 'overlay_off' });
+  const hidden = rig();
+  assert.deepEqual(hidden.overlay.annotate(diagram), { shown: false, reason: 'computer_support_off' });
+  let alive = false;
+  const gone = rig({ ready: () => alive });
+  gone.overlay.show();
+  assert.deepEqual(gone.overlay.annotate(diagram), { shown: false, reason: 'overlay_unavailable' });
+  const crashed = rig({ ready: () => { throw new Error('destroyed'); } });
+  crashed.overlay.show();
+  assert.deepEqual(crashed.overlay.annotate(diagram), { shown: false, reason: 'overlay_unavailable' });
+  const failing = rig({ send: () => { throw new Error('Object has been destroyed'); } });
+  failing.overlay.show();
+  assert.deepEqual(failing.overlay.annotate(diagram), { shown: false, reason: 'overlay_unavailable' });
+  for (const { log } of [off, hidden, gone, crashed]) assert.deepEqual(log.filter(([kind]) => kind === 'send'), []);
+  alive = true;
+  assert.deepEqual(gone.overlay.annotate(diagram), { shown: true });
+});
+
+test('a screenshot taken while annotations are up still takes the overlay off the screen', async () => {
+  const { overlay, log } = rig();
+  overlay.show();
+  overlay.annotate(diagram);
+  const screenshot = { action: 'screenshot' };
+  await overlay.before(screenshot);
+  // An annotation that comes while the screenshot is taken is drawn off the screen, and shows only after it.
+  assert.deepEqual(overlay.annotate({ kind: 'point', x: 0.5, y: 0.5 }), { shown: true });
+  assert.deepEqual(log.slice(2), [
+    ['opacity', 0], ['sleep', HIDE_MS],
+    ['send', CHANNELS.overlayAction, { action: { action: 'annotate', annotation: { kind: 'point', x: 0.5, y: 0.5 } } }],
+  ]);
+  overlay.after(screenshot);
+  assert.deepEqual(log.at(-2), ['opacity', 1]);
+});

@@ -43,7 +43,7 @@ def test_osmo_tools_follows_the_enabled_categories() -> None:
     assert tool_names("music") == MUSIC_TOOL_NAMES == {"music_play", "music_control", "music_status"}
     assert tool_names("calendar") == {"calendar_events", "calendar_add_event", "automation_create"}
     assert tool_names("vault") == {"vault_search", "vault_read", "vault_write"}
-    assert tool_names("desktop") == {"computer"}
+    assert tool_names("desktop") == {"computer", "screen_draw"}
     assert tool_names("browser") == BROWSER_TOOL_NAMES
     assert {"browser_back", "browser_forward", "browser_press", "browser_select", "browser_wait", "browser_click"} <= BROWSER_TOOL_NAMES
     assert tool_names("osmo") == osmo
@@ -58,7 +58,7 @@ def test_the_voice_model_does_quick_things_and_the_agent_long_ones() -> None:
     # Search, notes and the calendar are on both sides; music and the voice are the voice model's;
     # widgets and the browser are the agent's; the computer is its computer subagent's (agent/modes.py).
     assert VOICE_TOOLS & AGENT_TOOLS == shared
-    assert AGENT_TOOLS == {"render_widget", "update_widget"} | BROWSER_TOOL_NAMES | shared
+    assert AGENT_TOOLS == {"render_widget", "update_widget", "screen_draw"} | BROWSER_TOOL_NAMES | shared
     assert {"set_voice"} | MUSIC_TOOL_NAMES | shared <= VOICE_TOOLS
     assert not ({"set_voice"} | MUSIC_TOOL_NAMES) & AGENT_TOOLS
 

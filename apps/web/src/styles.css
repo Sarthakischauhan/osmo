@@ -107,16 +107,76 @@ button { font: inherit; color: inherit; }
 .osmo-card-actions button { padding: 7px 14px; border: 0; border-radius: var(--radius-button); background: var(--surface-2); cursor: pointer; font-size: 12px; }
 .osmo-card-actions button:hover { background: var(--surface-3); }
 
-.osmo-chart { border-radius: var(--radius, 3px); background: var(--surface-1); padding: 16px; }
-.osmo-chart svg { width: 100%; height: 160px; display: block; }
-.osmo-chart-head { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; font-size: 11px; }
+/* Read by assistive tech, not drawn (a chart's data table, its crosshair readout, "Not secure"). */
+.osmo-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Charts (osmo-widgets chart.tsx). Series colours per theme; every mark's own style is its last frame and the
+   keyframes only say where it starts, so without animation (reduced motion) the chart is simply there. */
+:root {
+  --osmo-chart-1: #a5b4fc; --osmo-chart-2: #6ee7b7; --osmo-chart-3: #fca5a5; --osmo-chart-4: #fcd34d;
+  --osmo-chart-5: #c4b5fd; --osmo-chart-6: #7dd3fc; --osmo-chart-7: #f9a8d4; --osmo-chart-8: #bef264;
+  --osmo-chart-up: #4ade80; --osmo-chart-down: #f87171;
+}
+.light {
+  --osmo-chart-1: #6366f1; --osmo-chart-2: #059669; --osmo-chart-3: #e11d48; --osmo-chart-4: #d97706;
+  --osmo-chart-5: #8b5cf6; --osmo-chart-6: #0284c7; --osmo-chart-7: #db2777; --osmo-chart-8: #65a30d;
+  --osmo-chart-up: #18794e; --osmo-chart-down: #da2f35;
+}
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) {
+    --osmo-chart-1: #6366f1; --osmo-chart-2: #059669; --osmo-chart-3: #e11d48; --osmo-chart-4: #d97706;
+    --osmo-chart-5: #8b5cf6; --osmo-chart-6: #0284c7; --osmo-chart-7: #db2777; --osmo-chart-8: #65a30d;
+    --osmo-chart-up: #18794e; --osmo-chart-down: #da2f35;
+  }
+}
+.osmo-chart { position: relative; border-radius: var(--radius, 3px); background: var(--surface-1); padding: 16px; }
+.osmo-chart-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 10px; font-size: 11px; }
+.osmo-chart-title { flex-basis: 100%; margin: 0; font-size: 12px; font-weight: 600; line-height: 16px; }
+.osmo-chart-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
 .osmo-legend { display: inline-flex; gap: 6px; align-items: center; color: var(--muted-foreground); }
 .osmo-legend i { width: 8px; height: 8px; border-radius: 2px; }
 .osmo-chart-last { margin-left: auto; font: 12px var(--font-mono); }
 .osmo-chart-last em { font-style: normal; margin-left: 6px; }
-.osmo-chart-last .up { color: #4ade80; }
-.osmo-chart-last .down { color: #f87171; }
-.osmo-chart-axis { display: flex; justify-content: space-between; font: 10px var(--font-mono); color: var(--muted-foreground); margin-top: 4px; }
+.osmo-chart-last .up { color: var(--osmo-chart-up); }
+.osmo-chart-last .down { color: var(--osmo-chart-down); }
+.osmo-chart-plot { position: relative; border-radius: 2px; outline: none; touch-action: pan-y; }
+.osmo-chart-plot:focus-visible { box-shadow: 0 0 0 1px var(--ring); }
+.osmo-chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.osmo-chart-svg text { font: 10px var(--font-mono); fill: var(--muted-foreground); }
+.osmo-chart-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
+.osmo-chart-grid .osmo-chart-zero { stroke: color-mix(in srgb, var(--foreground) 28%, transparent); }
+.osmo-chart-cross { fill: color-mix(in srgb, var(--foreground) 6%, transparent); stroke: color-mix(in srgb, var(--foreground) 35%, transparent); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+rect.osmo-chart-cross { stroke: none; }
+.osmo-chart-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; animation: osmo-chart-draw 900ms cubic-bezier(.22, 1, .36, 1) var(--delay, 0ms) backwards; }
+.osmo-chart-area { animation: osmo-chart-fill 700ms ease-out var(--delay, 0ms) backwards; }
+.osmo-chart-dot { fill: var(--surface-1); stroke: currentColor; stroke-width: 1.5; transform-box: fill-box; transform-origin: center; transition: r .15s ease; animation: osmo-chart-pop 320ms cubic-bezier(.34, 1.56, .64, 1) var(--delay, 0ms) backwards; }
+.osmo-chart-dot[data-active] { fill: currentColor; }
+.osmo-chart-bar { fill: currentColor; transform-box: fill-box; transform-origin: 50% 100%; animation: osmo-chart-grow 620ms cubic-bezier(.22, 1, .36, 1) var(--delay, 0ms) backwards; }
+.osmo-chart-bar.is-negative { transform-origin: 50% 0; }
+.osmo-chart-plot:has([data-active]) .osmo-chart-bar:not([data-active]) { opacity: .55; }
+.osmo-chart-tip { position: absolute; top: 4px; z-index: 1; display: grid; gap: 2px; min-width: 96px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover); color: var(--popover-foreground); font: 11px/15px var(--font-sans); white-space: nowrap; pointer-events: none; transform: translateX(10px); }
+.osmo-chart-tip[data-flip] { transform: translateX(calc(-100% - 10px)); }
+.osmo-chart-tip b { font: 600 11px/15px var(--font-mono); }
+.osmo-chart-tip span { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.osmo-chart-tip i { width: 6px; height: 6px; border-radius: 2px; }
+.osmo-chart-tip em { margin-left: auto; padding-left: 12px; font: 11px var(--font-mono); font-style: normal; color: var(--foreground); }
+.osmo-chart-pie { display: grid; grid-template-columns: minmax(120px, 176px) minmax(0, 1fr); gap: 16px; align-items: center; }
+.osmo-chart-track { fill: none; stroke: var(--surface-2); }
+.osmo-chart-slice { fill: none; stroke: currentColor; cursor: default; transition: stroke-width .2s ease; animation: osmo-chart-sweep 760ms cubic-bezier(.22, 1, .36, 1) var(--delay, 0ms) backwards; }
+.osmo-chart-svg .osmo-chart-center { font: 600 18px var(--font-mono); fill: var(--foreground); }
+.osmo-chart-svg .osmo-chart-center-label { font: 11px var(--font-sans); fill: var(--muted-foreground); }
+.osmo-chart-slices { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.osmo-chart-slices li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 4px; transition: background .15s ease; }
+.osmo-chart-slices li[data-active] { background: var(--surface-2); }
+.osmo-chart-slices i { width: 8px; height: 8px; border-radius: 2px; }
+.osmo-chart-slices span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osmo-chart-slices em { font: 11px var(--font-mono); font-style: normal; color: var(--muted-foreground); }
+@keyframes osmo-chart-draw { from { stroke-dashoffset: 1; } }
+@keyframes osmo-chart-fill { from { opacity: 0; transform: translateY(6px); } }
+@keyframes osmo-chart-pop { from { opacity: 0; transform: scale(0); } }
+@keyframes osmo-chart-grow { from { transform: scaleY(0); } }
+@keyframes osmo-chart-sweep { from { stroke-dasharray: 0 100; } }
+@media (max-width: 420px) { .osmo-chart-pie { grid-template-columns: 1fr; } }
 
 .osmo-frame { overflow: hidden; border-radius: var(--radius, 3px); background: var(--surface-1); }
 .osmo-frame-bar { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; background: var(--surface-2); }
@@ -142,6 +202,50 @@ button { font: inherit; color: inherit; }
 .osmo-browser-live { cursor: pointer; }
 .osmo-browser-live:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; }
 .osmo-browser-wait { margin: 0; padding: 48px 16px; text-align: center; font-size: 12px; color: var(--muted-foreground); }
+
+/* The agent browser's window chrome: an address field (lock, host, muted path) and a loading line under the bar. */
+.osmo-browser-bar { position: relative; padding-left: 8px; }
+.osmo-browser-address { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-1); font-weight: 400; color: var(--muted-foreground); }
+.osmo-browser-address svg { flex: none; width: 12px; height: 12px; }
+.osmo-browser-address[data-security="insecure"] svg { color: var(--status-warn); }
+.osmo-browser-host { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; color: var(--foreground); font-weight: 500; }
+.osmo-browser-path { min-width: 0; margin-left: -6px; overflow: hidden; text-overflow: ellipsis; color: var(--fg-tertiary); }
+.osmo-browser-blank { color: var(--muted-foreground); font-weight: 500; }
+.osmo-browser-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; }
+.osmo-browser-progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: #6366f1; border-radius: 2px; animation: osmo-browser-loading 1.3s cubic-bezier(.45, 0, .2, 1) infinite; }
+@keyframes osmo-browser-loading { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+/* What the agent does on the page, drawn over the frame (AgentLayer). The page layer sits inside the letterbox
+   bars; places in it are percentages of the page. Nothing here takes the pointer: the page under it stays the user's. */
+.osmo-browser-agent { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transition: opacity .6s ease; }
+.osmo-browser-agent[data-idle] { opacity: 0; }
+.osmo-browser-agent-page { position: absolute; }
+.osmo-browser-agent-track { position: absolute; inset: 0; will-change: transform; }
+.osmo-browser-agent-track[data-glide] { transition: transform .55s cubic-bezier(.22, 1, .36, 1); }
+.osmo-browser-cursor { position: absolute; left: -2px; top: -1px; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); }
+.osmo-browser-cursor path { fill: #6366f1; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.osmo-browser-agent-ripple { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 2px solid #6366f1; border-radius: 50%; background: rgba(99, 102, 241, .18); opacity: 0; animation: osmo-browser-ripple .7s ease-out; }
+.osmo-browser-agent-pill { position: absolute; left: 0; bottom: calc(100% + 6px); max-width: 240px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 999px; background: #6366f1; color: #fff; font: 500 11px/16px var(--font-sans); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.osmo-browser-agent-caption { left: 18px; top: 20px; bottom: auto; animation: rise .2s ease-out; }
+.osmo-browser-agent-caption[data-flip] { left: auto; right: calc(100% - 4px); }
+.osmo-browser-agent-track .osmo-browser-agent-caption { position: absolute; }
+.osmo-browser-agent-box { position: absolute; border: 2px solid #6366f1; border-radius: 4px; box-shadow: 0 0 0 4px rgba(99, 102, 241, .22); animation: osmo-browser-focus .3s ease-out; }
+.osmo-browser-agent-typed { position: absolute; left: -2px; top: calc(100% + 6px); max-width: 320px; padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; background: rgba(17, 17, 17, .86); color: #fff; font: 12px/16px var(--font-mono); }
+.osmo-browser-agent-typed::after { content: ""; display: inline-block; width: 1px; height: 12px; margin-left: 2px; vertical-align: -2px; background: currentColor; animation: osmo-browser-caret 1s steps(1) infinite; }
+.osmo-browser-agent-scroll { position: absolute; right: 12px; top: 50%; display: grid; place-items: center; width: 28px; padding: 4px 0; margin-top: -24px; border-radius: 999px; background: rgba(99, 102, 241, .92); color: #fff; animation: osmo-browser-scroll .9s ease-in-out 2; }
+.osmo-browser-agent-scroll svg { margin: -4px 0; }
+.osmo-browser-agent-scroll[data-direction="up"] { transform: rotate(180deg); }
+.osmo-browser-agent-chip { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(17, 17, 17, .86); color: #fff; font: 500 12px/16px var(--font-sans); white-space: nowrap; animation: osmo-browser-chip .25s ease-out; }
+.osmo-browser-agent-chip kbd { margin-left: 4px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 4px; font: 11px/15px var(--font-mono); }
+@keyframes osmo-browser-ripple { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.6); } }
+@keyframes osmo-browser-focus { from { opacity: 0; transform: scale(1.06); } }
+@keyframes osmo-browser-caret { 50% { opacity: 0; } }
+@keyframes osmo-browser-chip { from { opacity: 0; translate: 0 6px; } }
+@keyframes osmo-browser-scroll { 50% { translate: 0 6px; } }
+@media (prefers-reduced-motion: reduce) {
+  .osmo-chart *, .osmo-browser-agent, .osmo-browser-agent * { animation: none !important; transition: none !important; }
+  .osmo-browser-progress::after { animation: none; width: 100%; opacity: .5; }
+}
 
 .dock { padding: 8px 0 12px; display: flex; justify-content: center; }
 .orb-composer { display: flex; flex-direction: column; align-items: center; gap: 10px; }

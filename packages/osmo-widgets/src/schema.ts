@@ -45,9 +45,16 @@ export const optionsPropsSchema = z
   })
   .strict();
 
+/**
+ * A chart: `line`, `bar` and `area` draw every series against the x labels of the longest one; `pie` is a donut
+ * with one slice per point of the first series (its y the slice's size; zero and below are left out).
+ * `title` heads it and `unit` goes with every value ("$" and other currency signs before it, the rest after).
+ */
 export const chartPropsSchema = z
   .object({
-    kind: z.enum(["line", "bar"]),
+    kind: z.enum(["line", "bar", "area", "pie"]),
+    title: z.string().min(1).max(80).optional(),
+    unit: z.string().min(1).max(12).optional(),
     series: z
       .array(
         z
@@ -74,9 +81,29 @@ export const htmlPropsSchema = z
   })
   .strict();
 
+const fraction = z.number().min(0).max(1);
+
+/**
+ * What the agent just did in its browser, for the widget to draw over the page: where (`x`, `y`, or the `box` of
+ * the element typed into, as fractions of the page's viewport), what it was (`label`) and what was typed (`text`;
+ * never into a secret field, which the agent cannot type into). `seq` counts the actions of the browser, so the
+ * same action shown twice is drawn once and a new one replays its click ripple.
+ */
+export const browserAgentSchema = z
+  .object({
+    kind: z.enum(["click", "type", "scroll", "key", "open"]),
+    seq: z.number().int().min(0),
+    x: fraction.optional(),
+    y: fraction.optional(),
+    box: z.object({ x: fraction, y: fraction, w: fraction, h: fraction }).strict().optional(),
+    label: z.string().max(120).optional(),
+    text: z.string().max(200).optional(),
+  })
+  .strict();
+
 /**
  * The agent browser: the newest screencast frame (a data: URL, as card images) and the page it shows, the user's
- * site rule for that page (OSMO_BROWSER_RULES) and who drives it (`user` after Take over).
+ * site rule for that page (OSMO_BROWSER_RULES), who drives it (`user` after Take over) and the agent's last action.
  */
 export const browserPropsSchema = z
   .object({
@@ -85,6 +112,7 @@ export const browserPropsSchema = z
     frame: z.string().regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
     rule: z.enum(["allow", "ask", "deny"]).optional(),
     control: z.enum(["agent", "user"]).optional(),
+    agent: browserAgentSchema.optional(),
   })
   .strict();
 
@@ -125,6 +153,7 @@ export type OptionsProps = z.infer<typeof optionsPropsSchema>;
 export type ChartProps = z.infer<typeof chartPropsSchema>;
 export type HtmlProps = z.infer<typeof htmlPropsSchema>;
 export type BrowserProps = z.infer<typeof browserPropsSchema>;
+export type BrowserAgentAction = z.infer<typeof browserAgentSchema>;
 export type AgendaProps = z.infer<typeof agendaPropsSchema>;
 export type WidgetAction = z.infer<typeof widgetActionSchema>;
 
@@ -140,10 +169,11 @@ export function describeWidget(widget: Widget): string {
         .map((c, i) => `${i + 1}. ${c.label}`)
         .join("; ")}`;
     case "chart": {
-      const first = widget.props.series[0];
-      return `${widget.props.kind} chart, ${widget.props.series.map((s) => s.name).join(", ")}${
-        first ? `, ${first.points.length} points` : ""
-      }`;
+      const { kind, title, series } = widget.props;
+      const first = series[0];
+      const named = title ? `${kind} chart "${title}"` : `${kind} chart`;
+      if (kind === "pie") return `${named}, ${first?.name ?? ""}, ${first?.points.length ?? 0} slices`;
+      return `${named}, ${series.map((s) => s.name).join(", ")}${first ? `, ${first.points.length} points` : ""}`;
     }
     case "browser":
       return "agent browser";

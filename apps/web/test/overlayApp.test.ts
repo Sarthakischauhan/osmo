@@ -87,6 +87,25 @@ describe("the overlay window", () => {
     ]);
   });
 
+  it("draws what the agent annotates, parsed by the package, and drops what it cannot draw", () => {
+    const { bridge, action } = fakeBridge();
+    mountOverlay(canvas, bridge, fakeHost().host);
+    action({ action: { action: "annotate", annotation: { kind: "point", x: 0.62, y: 1.4, label: "  Wi-Fi  " } } });
+    action({
+      action: {
+        action: "annotate",
+        annotation: { kind: "diagram", nodes: [{ id: "a", label: "Sign in" }, { id: "b", label: "Pay", shape: "pill" }], edges: [{ from: "a", to: "b" }] },
+      },
+    });
+    action({ action: { action: "annotate", annotation: { kind: "chart", chart: "radar", series: [] } } });
+    action({ action: { action: "annotate", annotation: { kind: "exec", command: "ls" } } });
+    action({ action: { action: "annotate" } });
+    expect(created[0]?.calls.slice(1)).toEqual([
+      ["play", { kind: "point", x: 0.62, y: 1, label: "Wi-Fi" }],
+      ["play", { kind: "diagram", nodes: [{ id: "a", label: "Sign in" }, { id: "b", label: "Pay", shape: "pill" }], edges: [{ from: "a", to: "b" }] }],
+    ]);
+  });
+
   it("unmounting drops every subscription and disposes the renderer, so a remount starts clean", () => {
     const { bridge, listeners } = fakeBridge();
     const { host, state } = fakeHost();

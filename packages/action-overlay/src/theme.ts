@@ -44,3 +44,19 @@ export const RADIUS = 8;
 export const RADIUS_SMALL = 3;
 
 export const themeTokens = (theme: OverlayTheme | undefined): ThemeTokens => THEMES[theme === "light" ? "light" : "dark"];
+
+/** The colors an annotation's `accent` names: [stroke, glow/fill]. White is chalk on dark and ink on light. */
+export function accentColors(accent: import("./types").Accent | undefined, theme: ThemeTokens): { stroke: string; fill: string } {
+  switch (accent) {
+    case "amber":
+      return { stroke: AMBER[1], fill: AMBER[2] };
+    case "green":
+      return { stroke: "#10b981", fill: "#6ee7b7" };
+    case "red":
+      return { stroke: "#ef4444", fill: "#fca5a5" };
+    case "white":
+      return { stroke: theme.foreground, fill: theme.muted };
+    default:
+      return { stroke: INDIGO[1], fill: INDIGO[3] };
+  }
+}
