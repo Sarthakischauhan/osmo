@@ -5,7 +5,7 @@ runs each action the server asks for (`desktop.request`): a screenshot, a click,
 
 - `DesktopSession` is one socket's side of that RPC.
 - `Desktops` finds the desktop of a thread: the newest of its open sockets with computer support on. A run looks it
-  up on every call, so it keeps working when the app reconnects, and when a server restart resumes the run. It also
+  up on every call, so it keeps working when the app reconnects. It also
   keeps the screen to one run at a time: the first run that acts on it holds it until the run is over, and another
   run's computer calls are refused meanwhile, so two runs never fight over the mouse.
 - `ComputerTool` is the agent's one tool for the screen. Its `do` action hands a whole on-screen goal to the

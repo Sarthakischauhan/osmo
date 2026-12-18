@@ -7,9 +7,8 @@ The voice model starts every background run with `run_agent`; its `mode` picks t
 - `computer`: a run that only operates the user's screen. It gets the computer tool alone and a short prompt, so a
   pure on-screen task ("open Notes and paste this") skips planning with tools it will never use.
 
-Both are ordinary durable core_server runs: the same status, cancellation, approvals, Tasks card and recovery after
-a restart. Only the harness preset differs. The mode is stored in the run's metadata (`MODE`), so a resumed run
-comes back with its own preset; runs stored before modes existed have none and resume as `default`.
+Both are ordinary core_server runs: the same status, cancellation, approvals and Tasks card. Only the harness preset
+differs. The mode is in the run's metadata (`MODE`); a run without one is a `default` run.
 
 `ModeExecutor` is the run backend's executor: it builds each run's harness from its mode's config, and marks the
 run's tools with the run id (`RUN_ID`), which the computer tool uses to keep the screen to one run at a time.
@@ -20,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, get_args
 
-from core_harness import EventSink
+from core_harness import CoreHarness, EventSink
 from core_server import RunExecutor, RunSubmission, ServerConfig
 
 from symphony_server.agent.link import MODE, RUN_ID
@@ -36,15 +35,17 @@ def run_mode(metadata: Mapping[str, object]) -> RunMode:
 
 
 class ModeExecutor(RunExecutor):
-    """Runs each submission with its mode's config (agent/modes.py)."""
+    """Builds each run's harness with its mode's config (agent/modes.py)."""
 
     def __init__(self, configs: Mapping[RunMode, ServerConfig]) -> None:
         super().__init__(configs["default"])
         self.executors = {mode: RunExecutor(config) for mode, config in configs.items()}
 
-    async def execute(self, run_id: str, submission: RunSubmission, sink: EventSink) -> None:
+    def build(self, run_id: str, submission: RunSubmission, sink: EventSink) -> CoreHarness:
         mode = run_mode(submission.context.metadata)
-        executor = self.executors.get(mode, self.executors["default"])
+        return self.executors.get(mode, self.executors["default"]).build(run_id, submission, sink)
+
+    async def run(self, harness: CoreHarness, run_id: str, submission: RunSubmission) -> None:
         # Set before the harness starts, so every tool call of the run (tasks copy the context) sees it.
         RUN_ID.set(run_id)
-        await executor.execute(run_id, submission, sink)
+        await super().run(harness, run_id, submission)

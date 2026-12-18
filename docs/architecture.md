@@ -23,7 +23,7 @@ Osmo combines a voice-first client, a Python session server, Symphony's agent ex
 | | `credentials` (the `SecretStore` and its file store), `infisical` (the Infisical store), `storage` (SQLite state and the thread API) |
 | | `observability` (usage, cost and Langfuse traces), `web_search`, `widgets` (schemas, the board, render/update tools) |
 | `voice/` | The voice proxy: `bridge` (socket, voice switching, previews), `turns` (answers, transcript, quick tool calls), `catalog`, `compat` (core_ai session fixes) |
-| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `durable`, `approvals`, `computer` |
+| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `approvals`, `computer` |
 | `browser/`, `calendar/`, `notes/`, `music/` | One package per integration: its models, storage, tools and HTTP API |
 
 Model calls go through Symphony: core_ai for providers, endpoints, OAuth and voice sessions, core_harness for
@@ -34,7 +34,7 @@ voice model and the agent may do.
 
 The client captures speech and streams audio to the Python session endpoint. The server's default voice path connects directly to xAI Realtime; this is separate from the background-agent model selection. Model events drive tool execution, validated widget payloads, transcripts, audio, and client activity state. Widget interactions return through the session as user actions.
 
-The protocol separates execution from presentation: the server coordinates work, while the client renders structured events rather than scraping output. The separate `/api` text-run interface uses the vendored `core_server`.
+The protocol separates execution from presentation: the server coordinates work, while the client renders structured events rather than scraping output. The separate `/api` text-run interface uses Symphony's `core_server`.
 
 ## Interruptions and audio
 
@@ -91,18 +91,18 @@ Agents can pick up work described in the notes when asked, without a separate is
 
 ## Background work
 
-The voice model delegates with `run_agent` and continues the conversation. Every run has a mode. `default` is the full agent. `computer` is for tasks that are only on the user's screen: the run gets the computer tool alone and a short prompt, so it skips planning with tools it will not use. Both modes are the same durable runs, with the same status, approvals, cancellation and Tasks card; the mode is kept in the run's metadata, so a resumed run keeps its preset. A mixed task (research, then the screen) runs in `default` mode, which still has the computer tool.
+The voice model delegates with `run_agent` and continues the conversation. Every run has a mode. `default` is the full agent. `computer` is for tasks that are only on the user's screen: the run gets the computer tool alone and a short prompt, so it skips planning with tools it will not use. Both modes are the same core_server runs, with the same status, approvals, cancellation and Tasks card. A mixed task (research, then the screen) runs in `default` mode, which still has the computer tool.
 
 The screen is one run's at a time. A computer run holds it from the start; any other run holds it from its first computer call. Until that run is over, a new computer run is refused and another run's computer calls fail with a message the agent reports back. Tasks have independent status and cancellation. Approval requests, completion, and failures notify and interrupt the voice model; intermediate steps remain in the task UI and status API.
 
-Durable runs checkpoint conversation and execution events to disk so recoverable work can resume after restart. Browser processes belong to a thread and can outlive individual runs. Calendar automations start ordinary durable runs rather than a separate execution system.
+Runs execute in the server process; a run the server stopped in is marked interrupted at the next start. Browser processes belong to a thread and can outlive individual runs. Calendar automations start ordinary runs rather than a separate execution system.
 
 See [configuration](configuration.md) for recovery limits, retention, browser lifecycle, and scheduling semantics.
 
 ## Trust and storage boundaries
 
 - Provider keys stay in the server's secret store, separately from conversation records.
-- Threads and integrations use local SQLite storage; durable execution has its own adjacent run database.
+- Threads, run records and integrations use local SQLite storage.
 - Browser actions use approvals, site rules, and explicit takeover controls. A persistent Osmo browser profile can carry user logins into later agent runs.
 - Vault tools validate paths and enforce approval for writes by default.
 - Desktop computer support requires native consent and acts on the user's primary display, not a server desktop.

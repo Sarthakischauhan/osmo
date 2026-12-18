@@ -86,7 +86,7 @@ def test_automation_inputs_need_what_their_trigger_and_action_use() -> None:
 
 
 class FakeAgent:
-    """The durable background agent as automations see it: tasks it was given, and their records."""
+    """The background agent as automations see it: tasks it was given, and their records."""
 
     def __init__(self, refuse: str | None = None) -> None:
         self.tasks: list[tuple[str, str]] = []
@@ -211,7 +211,7 @@ def test_reconcile_settles_tasks_that_ended_while_the_server_was_down() -> None:
     del agent.records[by_title["B"]]  # its thread was deleted
     settled = sorted((run.title, run.status, run.detail) for run in scheduler.reconcile())
     assert settled == [("A", "error", "Interrupted when Osmo restarted."), ("B", "error", "the task is gone")]
-    assert [run.title for run in store.started()] == ["C"]  # still running (resumed by the durable backend)
+    assert [run.title for run in store.started()] == ["C"]  # still running, as far as this fake agent knows
 
 
 def test_an_automation_appends_to_a_note_with_a_local_time_stamp() -> None:

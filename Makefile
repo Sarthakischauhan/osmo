@@ -2,7 +2,7 @@
 
 install:
 	bun install
-	cd apps/symphony-server && uv venv -p 3.12 .venv && uv pip install --no-sources -p .venv -r requirements.txt
+	cd apps/symphony-server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
 
 dev: dev-web
 

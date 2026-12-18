@@ -1,13 +1,16 @@
 [project]
-name = "symphony-server"
+# The distribution is osmo-server: Symphony publishes core_server as `symphony-server`, which Osmo depends on.
+# The import package stays `symphony_server`.
+name = "osmo-server"
 version = "0.1.0"
 description = "Osmo's Symphony server: owns the Grok realtime session, runs tools, validates widgets"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "core-server",
-    "symphony-core==0.0.7",
-    "symphony-harness==0.0.7",
+    # Symphony's core_server (import core_server), core_ai and core_harness.
+    "symphony-server==0.0.2",
+    "symphony-core==0.0.12",
+    "symphony-harness==0.0.15",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "websockets>=13.0",
@@ -47,6 +50,10 @@ dev = [
 requires = ["uv_build>=0.9.8,<0.10.0"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+# The distribution is osmo-server; the module keeps its name.
+module-name = "symphony_server"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
@@ -62,16 +69,3 @@ untyped_calls_exclude = ["core_ai.registry"]
 [[tool.mypy.overrides]]
 module = ["infisical_sdk", "infisical_sdk.*", "mutagen", "mutagen.*"]
 ignore_missing_imports = true
-
-
-# symphony-core (imported as core_ai) and symphony-harness are the PyPI 0.0.7 releases pinned in
-# dependencies. core-server lists both too, and uv takes their `{ workspace = true }` sources from the
-# symphony checkout it comes from, which would lock them to that git rev; the override makes every
-# requirement for them the PyPI release. core-server comes from the symphony rev whose core_server is
-# byte-identical to the vendored copy, because the vendored pyproject's `{ workspace = true }` sources
-# only resolve inside symphony's workspace.
-[tool.uv]
-override-dependencies = ["symphony-core==0.0.7", "symphony-harness==0.0.7"]
-
-[tool.uv.sources]
-core-server = { git = "https://github.com/Sarthakischauhan/symphony", rev = "9fb6c8bf2faac74b41bf1b52eb68e6e52946cc31", subdirectory = "core_server" }

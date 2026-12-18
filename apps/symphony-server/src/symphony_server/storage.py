@@ -371,8 +371,8 @@ class SQLiteStorage(SharedDb):
         return [run_row(row) for row in rows]
 
     def interrupt_unfinished(self, reason: str, keep: frozenset[str] = frozenset()) -> int:
-        """Mark runs that are not executing any more as failed, except `keep` (the runs the durable
-        backend resumed); the stored record must not keep saying that the others are running."""
+        """Mark runs that are not executing any more as failed, except `keep`; the stored record must
+        not keep saying that they are running."""
         now = time.time()
         held = tuple(keep)
         excluded = f" AND run_id NOT IN ({', '.join('?' for _ in held)})" if held else ""

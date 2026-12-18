@@ -12,7 +12,7 @@ from typing import Any
 
 from core_harness import Addon
 
-# Keys of a run's RunContext.metadata (AgentRuns.start writes them; they are stored with the run, so a resumed run has them).
+# Keys of a run's RunContext.metadata (AgentRuns.start writes them).
 THREAD_ID = "thread_id"
 MODEL_ID = "model_id"
 # The run's mode (agent/modes.py): which preset of prompt and tools it runs with. Runs stored before modes have none.

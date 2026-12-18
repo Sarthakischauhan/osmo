@@ -25,7 +25,7 @@ Have a live voice conversation and interrupt when you want to change direction. 
 
 ### Delegate the work, not the conversation.
 
-Send research and browser tasks to a background agent while you keep talking. Follow progress in Tasks, review actions that need approval, or take over the browser yourself. Recoverable runs resume after a server restart rather than silently losing their place.
+Send research and browser tasks to a background agent while you keep talking. Follow progress in Tasks, review actions that need approval, or take over the browser yourself. A run cut off by a server restart is marked interrupted, never silently lost.
 
 ### Bring your day into the same workspace.
 
