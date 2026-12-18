@@ -2,13 +2,18 @@
 
 The voice model starts every background run with `run_agent`; its `mode` picks the preset the run gets:
 
-- `default`: the full agent (research, browsing, widgets, notes, calendar, and the computer for the on-screen part
-  of a mixed task).
+- `default`: the full agent (research, browsing, widgets, notes, calendar). It does not operate the screen itself:
+  the on-screen part of a mixed task goes to a computer subagent (`spawn_agent`), the same preset as a computer run,
+  running inside the default run. So screen work is always done by one prompt and one tool, whichever way it came.
 - `computer`: a run that only operates the user's screen. It gets the computer tool alone and a short prompt, so a
   pure on-screen task ("open Notes and paste this") skips planning with tools it will never use.
 
 Both are ordinary core_server runs: the same status, cancellation, approvals and Tasks card. Only the harness preset
 differs. The mode is in the run's metadata (`MODE`); a run without one is a `default` run.
+
+`computer_subagent` is that subagent: core_harness's `SubagentAddon`, whose every child is the computer preset.
+The child runs inside its parent's tool call, so it holds the screen as its parent run (`RUN_ID`), and it gets the
+parent run's approval and run-link add-ons, which a child would otherwise not have.
 
 `ModeExecutor` is the run backend's executor: it builds each run's harness from its mode's config, and marks the
 run's tools with the run id (`RUN_ID`), which the computer tool uses to keep the screen to one run at a time.
@@ -16,10 +21,10 @@ run's tools with the run id (`RUN_ID`), which the computer tool uses to keep the
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Literal, get_args
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Literal, get_args
 
-from core_harness import CoreHarness, EventSink
+from core_harness import Addon, ChildConfig, CoreHarness, EventSink, SubagentAddon, Tool
 from core_server import RunExecutor, RunSubmission, ServerConfig
 
 from symphony_server.agent.link import MODE, RUN_ID
@@ -49,3 +54,26 @@ class ModeExecutor(RunExecutor):
         # Set before the harness starts, so every tool call of the run (tasks copy the context) sees it.
         RUN_ID.set(run_id)
         await super().run(harness, run_id, submission)
+
+
+class ToolAddon(Addon):
+    """Gives a harness one tool its parent does not have (a child's tools are otherwise picked from the parent's)."""
+
+    name = "osmo_tool"
+
+    def __init__(self, tool: Tool) -> None:
+        self.tool = tool
+
+    def attach(self, harness: Any) -> None:
+        harness.register_tool(self.tool)
+
+
+def computer_subagent(computer: Tool, system_prompt: str, addons: Callable[[], Sequence[Addon]]) -> SubagentAddon:
+    """A default run's `spawn_agent`: every child is the computer preset (its prompt and the computer tool alone),
+    with `addons()` (the parent run's approvals and run link)."""
+
+    def configure(**_: Any) -> ChildConfig:
+        # No parent tools (tool_names is empty): the computer tool comes by its add-on, so the parent need not have it.
+        return ChildConfig(system_prompt=system_prompt, tool_names=(), addons=[ToolAddon(computer), *addons()])
+
+    return SubagentAddon(configure=configure)

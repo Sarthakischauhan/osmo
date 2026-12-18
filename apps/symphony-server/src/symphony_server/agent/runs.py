@@ -74,6 +74,8 @@ NoticeTag = Literal["interrupt", "silent"]
 RESULT_TOLD_MAX = 4000
 TASK_MAX = 4000
 INTERRUPTED = "Interrupted when Osmo restarted. Start it again if you still want it."
+# Run endings that, from a subagent (an event with a parent_id), end only that subagent.
+CHILD_ENDS = frozenset({"run_completed", "run_failed", "run_limit_exceeded", "run_cancelled"})
 
 RUN_AGENT_PARAMETERS: dict[str, Any] = {
     "type": "object",
@@ -313,6 +315,9 @@ class AgentRuns:
     async def on_event(self, run_id: str, event: ControlPlaneEvent) -> None:
         record = self.runs[run_id]
         kind = event.event_type
+        # A subagent's events come on its run's stream (its steps show as the run's phase); its own end is not the run's.
+        if kind in CHILD_ENDS and event.payload.get("parent_id"):
+            return
         if kind == "tool_execution_started":
             started = ToolStartedPayload.model_validate(event.payload)
             phase = activity_label(started.tool_name, started.arguments)

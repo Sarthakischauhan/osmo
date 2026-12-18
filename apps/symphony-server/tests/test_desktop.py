@@ -292,10 +292,16 @@ async def test_bad_calls_get_errors_the_agent_can_act_on(linked: tuple[Desktops,
 # ------------------------------------------------------------------ through the app
 
 
-def test_the_computer_is_the_agents_not_the_voice_models() -> None:
-    from symphony_server.app import AGENT_TOOLS, VOICE_TOOLS
+def test_only_the_computer_preset_operates_the_screen() -> None:
+    from symphony_server.app import AGENT_TOOLS, COMPUTER_RUN_TOOLS, VOICE_TOOLS
 
-    assert "computer" in AGENT_TOOLS and "computer" not in VOICE_TOOLS
+    # A default run hands the screen to its computer subagent (spawn_agent) rather than having the tool itself.
+    assert "computer" not in VOICE_TOOLS and "computer" not in AGENT_TOOLS and COMPUTER_RUN_TOOLS == {"computer"}
+
+
+def spawn(goal: str) -> Step:
+    """The default run's step that hands `goal` to its computer subagent."""
+    return Step(tool="spawn_agent", arguments=json.dumps({"prompt": goal, "label": "screen"}))
 
 
 def test_an_agent_run_operates_the_desktop_of_its_thread_until_revoked(grok: FakeGrok) -> None:
@@ -309,7 +315,7 @@ def test_an_agent_run_operates_the_desktop_of_its_thread_until_revoked(grok: Fak
         assert "computer" not in {tool["name"] for tool in update["session"]["tools"]}
         ws.send_json({"type": "desktop.configure", "enabled": True})
         say(grok, "Click settings and press enter")
-        call(grok, "run_agent", {"task": "Click settings, then press Enter"}, "delegate")
+        call(grok, "run_agent", {"task": "Click settings, then press Enter", "mode": "computer"}, "delegate")
         started = tool_output(grok)
         assert started["status"] == "running"
 
@@ -329,14 +335,20 @@ def test_an_agent_run_operates_the_desktop_of_its_thread_until_revoked(grok: Fak
 
 
 def test_without_computer_support_the_agent_is_told_to_ask_for_it(grok: FakeGrok) -> None:
-    agent = SeeingAgent([Step(tool="computer", arguments=json.dumps({"action": "observe"})), Step(text="Computer support is off.")])
+    # A default run's computer subagent finds computer support off and says so; the run reports it.
+    agent = SeeingAgent([
+        spawn("Describe the screen"),
+        Step(tool="computer", arguments=json.dumps({"action": "observe"})),
+        Step(text="Computer support is off."),
+        Step(text="Computer support is off."),
+    ])
     with desktop_client(agent) as client, client.websocket_connect("/ws") as ws:
         start(ws, grok)
         say(grok, "What is on my screen?")
         call(grok, "run_agent", {"task": "Describe the screen"}, "delegate")
         assert tool_output(grok)["status"] == "running"
         assert finished(ws)["result"] == "Computer support is off."
-        assert NOT_ENABLED in agent.seen[-1]
+        assert any(NOT_ENABLED in seen for seen in agent.seen)
 
 
 def test_the_screen_stays_with_the_run_when_the_voice_session_ends(grok: FakeGrok) -> None:
@@ -350,7 +362,7 @@ def test_the_screen_stays_with_the_run_when_the_voice_session_ends(grok: FakeGro
         start(ws, grok)
         ws.send_json({"type": "desktop.configure", "enabled": True})
         say(grok, "Open Safari")
-        call(grok, "run_agent", {"task": "Open Safari"}, "delegate")
+        call(grok, "run_agent", {"task": "Open Safari", "mode": "computer"}, "delegate")
         assert tool_output(grok)["status"] == "running"
         ws.send_json({"type": "session.end"})
         while next_event(ws, "state")["state"] != "idle":
@@ -377,7 +389,12 @@ def test_the_screen_stays_with_the_run_when_the_voice_session_ends(grok: FakeGro
 
 def test_a_run_finds_the_desktop_of_a_socket_that_opens_its_thread_later(grok: FakeGrok) -> None:
     """A run started from Tasks (or before a reconnect) uses the desktop app that opens its thread afterwards."""
-    agent = SeeingAgent([Step(tool="computer", arguments=json.dumps({"action": "observe", "question": "What app is in front?"})), Step(text="Finder.")])
+    agent = SeeingAgent([
+        spawn("Say which app is in front"),
+        Step(tool="computer", arguments=json.dumps({"action": "observe", "question": "What app is in front?"})),
+        Step(text="Finder."),
+        Step(text="Finder."),
+    ])
     agent.gate.clear()
     with desktop_client(agent) as client:
         thread = client.post("/api/threads", json={"title": "Screen"}).json()
@@ -411,9 +428,12 @@ def test_the_demo_voice_hands_off_the_agent_searches_then_works_the_screen(grok:
 
     agent = SeeingAgent([
         Step(tool="web_search", arguments=json.dumps({"query": "weather in San Francisco today"})),
+        # The research is the run's; the screen is its computer subagent's.
+        spawn("Open Safari on the user's Mac."),
         Step(tool="computer", arguments=json.dumps({"action": "key", "keys": ["command", "space"], "observe": False})),
         Step(tool="computer", arguments=json.dumps({"action": "type", "text": "Safari", "observe": False})),
         Step(tool="computer", arguments=json.dumps({"action": "key", "keys": ["enter"]})),
+        Step(text="Safari is open on a blank page."),
         Step(text="It's sunny and 64 in San Francisco, and Safari is open."),
     ], screen="Safari is open on a blank page.")
     with desktop_client(agent, exa, tool_categories=("search", "desktop"), exa_api_key="exa-key") as client, client.websocket_connect("/ws") as ws:
@@ -442,7 +462,7 @@ def test_the_demo_voice_hands_off_the_agent_searches_then_works_the_screen(grok:
         # Two chained steps with no look, then the last one comes back with a screenshot read by the run's model.
         assert asked == [["command", "space"], "Safari", ["enter"], "screenshot"]
         assert agent.looks == [AFTER_ACTION]
-        assert "Safari is open on a blank page." in agent.seen[-1]
+        assert "Safari is open on a blank page." in agent.seen[-1]  # the subagent's report, in the run's last turn
         assert {"Pressing · command+space", "Typing · “Safari”", "Pressing · enter"} <= set(phases)
         assert event["status"] == "completed"
         assert told(grok, f"[agent {run_id}]") == f"[agent {run_id}] done: It's sunny and 64 in San Francisco, and Safari is open."

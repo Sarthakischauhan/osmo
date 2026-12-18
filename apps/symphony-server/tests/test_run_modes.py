@@ -96,7 +96,7 @@ def test_a_computer_run_gets_the_screen_preset(grok: FakeGrok) -> None:
     assert SCREEN in agent.seen[-1]
 
 
-def test_a_default_run_keeps_every_agent_tool(grok: FakeGrok) -> None:
+def test_a_default_run_hands_the_screen_to_a_subagent(grok: FakeGrok) -> None:
     agent = RecordingAgent([Step(text="Done.")])
     with desktop_client(agent, tool_categories=("search", "desktop"), exa_api_key="exa-key") as client, client.websocket_connect("/ws") as ws:
         start(ws, grok)
@@ -104,7 +104,7 @@ def test_a_default_run_keeps_every_agent_tool(grok: FakeGrok) -> None:
         call(grok, "run_agent", {"task": "Look up the weather"}, "delegate")
         assert tool_output(grok)["status"] == "running"
         assert finished(ws)["result"] == "Done."
-    assert {"computer", "web_search"} <= set(agent.tools[0])
+    assert {"spawn_agent", "web_search"} <= set(agent.tools[0]) and "computer" not in agent.tools[0]
     assert agent.prompts[0].startswith("You are Osmo's background agent.")
 
 
@@ -150,8 +150,10 @@ def test_a_second_computer_run_waits_for_the_screen(grok: FakeGrok) -> None:
 
 def test_a_finished_run_lets_go_of_the_screen_for_the_next(grok: FakeGrok) -> None:
     """A default run that used the computer holds the screen only while it runs."""
-    look = json.dumps({"action": "observe"})
-    agent = RecordingAgent([Step(tool="computer", arguments=look), Step(text="Finder."), Step(tool="computer", arguments=look), Step(text="Safari.")])
+    look = Step(tool="computer", arguments=json.dumps({"action": "observe"}))
+    spawn = Step(tool="spawn_agent", arguments=json.dumps({"prompt": "Say which app is in front"}))
+    # Each run hands the look to its computer subagent, which holds the screen as its run.
+    agent = RecordingAgent([spawn, look, Step(text="Finder."), Step(text="Finder."), spawn, look, Step(text="Safari."), Step(text="Safari.")])
     with desktop_client(agent) as client, client.websocket_connect("/ws") as ws:
         start(ws, grok)
         ws.send_json({"type": "desktop.configure", "enabled": True})
@@ -170,3 +172,29 @@ def test_a_finished_run_lets_go_of_the_screen_for_the_next(grok: FakeGrok) -> No
             # Refused with SCREEN_BUSY, the run would end without asking the desktop for a look.
             assert looked, asked
             assert event["result"] == seen
+
+
+def test_the_computer_subagent_asks_for_approval_like_its_run(grok: FakeGrok) -> None:
+    """A child would get none of its parent's add-ons: the subagent is given the run's approvals, so a gated computer
+    step still waits for the user (and runs nothing when denied)."""
+    agent = RecordingAgent([
+        Step(tool="spawn_agent", arguments=json.dumps({"prompt": "Click Settings"})),
+        Step(tool="computer", arguments=json.dumps({"action": "click", "x": 0.5, "y": 0.5, "target": "Settings"})),
+        Step(text="The click was denied."),
+        Step(text="You denied the click."),
+    ])
+    with desktop_client(agent, approval_tools=("computer",)) as client, client.websocket_connect("/ws") as ws:
+        start(ws, grok)
+        ws.send_json({"type": "desktop.configure", "enabled": True})
+        say(grok, "Click settings")
+        call(grok, "run_agent", {"task": "Click Settings"}, "delegate")
+        run_id = tool_output(grok)["run_id"]
+        asked = next_event(ws, "approval.request")
+        assert asked["runId"] == run_id and asked["tool"] == "computer"
+        assert client.post(f"/api/approvals/{asked['approvalId']}", json={"approved": False}).status_code == 204
+        while True:
+            event = json.loads(ws.receive_text())
+            assert event["type"] != "desktop.request", "a denied step reached the desktop"
+            if event["type"] == "agent.update" and event["status"] not in ("running", "waiting_approval"):
+                break
+        assert event["status"] == "completed" and event["result"] == "You denied the click."
