@@ -13,7 +13,67 @@ export type OverlayAction =
   | { kind: "type"; text: string; label?: string; pointer?: Point }
   | { kind: "key"; keys: string[]; label?: string; pointer?: Point }
   | { kind: "scroll"; amount: number; label?: string; pointer?: Point }
-  | { kind: "look" };
+  | { kind: "look" }
+  | Annotation;
+
+/** A rectangle on the overlay, normalized to 0..1 like `Point` (x, y is its top left). */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The accent an annotation is drawn in. Indigo is Osmo's; the others are for "careful" (amber), "good" (green),
+ * "wrong" (red) and plain chalk (white). */
+export type Accent = "indigo" | "amber" | "green" | "red" | "white";
+
+/** One data series, the same shape as the chart widget's (`@osmo/osmo-widgets` chartPropsSchema). */
+export interface ChartSeries {
+  name: string;
+  points: { x: string; y: number }[];
+}
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  /** box (default), pill (rounded ends: a start or end), diamond (a decision), circle. */
+  shape?: "box" | "pill" | "diamond" | "circle";
+  accent?: Accent;
+}
+
+export interface DiagramEdge {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+/**
+ * What the agent draws on the screen to explain or show something, without touching it (Clicky-style teaching): it
+ * points at a thing, rings a region, draws an arrow, sketches, animates an SVG path, or lays a diagram or a chart over
+ * the page. Each draws itself on (strokes are traced, boxes and bars grow), stays `holdMs` (clamped to 1..30 s,
+ * a default per kind) and fades; `clear()` fades them all.
+ */
+export type Annotation =
+  /** The cursor flies to the point on an arc, turning to face where it goes, and a speech bubble shows `label`. No click. */
+  | { kind: "point"; x: number; y: number; label?: string; holdMs?: number }
+  /** A region traced round: a box, a circle (ellipse) round it, an underline below it, or a window frame (title bar
+   * chip with `label` as the window's name, for a browser or app window or a widget). */
+  | { kind: "highlight"; rect: Rect; shape?: "box" | "circle" | "underline" | "window"; label?: string; accent?: Accent; holdMs?: number }
+  /** A hand-drawn curved arrow from one point to another, with an optional label at its tail. */
+  | { kind: "arrow"; from: Point; to: Point; label?: string; accent?: Accent; holdMs?: number }
+  /** Freehand strokes (each a list of points), traced in order. */
+  | { kind: "sketch"; strokes: Point[][]; label?: string; accent?: Accent; holdMs?: number }
+  /** SVG path data (`d`, in `viewBox` units, default 0 0 100 100) drawn into `rect` (default: a centered square),
+   * traced on like stroke-dashoffset, then filled when `fill`. */
+  | { kind: "svg"; paths: { d: string; fill?: boolean; accent?: Accent }[]; viewBox?: [number, number, number, number]; rect?: Rect; label?: string; holdMs?: number }
+  /** A flow diagram: boxes laid out in layers (`direction` right or down), drawn on node by node, edges traced after
+   * their nodes. Shown in `rect` (default: the middle of the screen) on a translucent board with `title`. */
+  | { kind: "diagram"; nodes: DiagramNode[]; edges: DiagramEdge[]; direction?: "right" | "down"; title?: string; rect?: Rect; holdMs?: number }
+  /** A chart over the page: 3D bars rising, a line tracing on, or a donut sweeping round, with axis labels. */
+  | { kind: "chart"; chart: "bar" | "line" | "pie"; series: ChartSeries[]; title?: string; unit?: string; rect?: Rect; holdMs?: number };
+
+export type AnnotationKind = Annotation["kind"];
 
 export type OverlayTheme = "dark" | "light";
 

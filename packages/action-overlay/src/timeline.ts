@@ -330,3 +330,18 @@ export function lookFrame(elapsed: number, reducedMotion = false): { alpha: numb
   const alpha = envelope(elapsed, 110, total * 0.35, total * 0.65);
   return { alpha, sweep: reducedMotion ? -1 : easeInOutCubic(elapsed / total), done: false };
 }
+
+// ---------------------------------------------------------------------------------------------- annotations
+
+/** How long an annotation stays once it is fully drawn, when the agent gives no `holdMs`. */
+export const ANNOTATION_HOLD_MS = {
+  point: 2600,
+  highlight: 4000,
+  arrow: 4000,
+  sketch: 5000,
+  svg: 5000,
+  diagram: 9000,
+  chart: 9000,
+} as const;
+/** An annotation fades out over this long after its hold. */
+export const ANNOTATION_FADE_MS = 420;

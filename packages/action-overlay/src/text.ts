@@ -50,12 +50,24 @@ export function actionVerb(action: OverlayAction): string {
       return action.amount < 0 ? "Scroll down" : "Scroll up";
     case "look":
       return "Look";
+    case "point":
+      return "Here";
+    case "highlight":
+      return "See";
+    case "arrow":
+      return "From here";
+    case "sketch":
+    case "svg":
+    case "diagram":
+      return "Drawing";
+    case "chart":
+      return "Chart";
   }
 }
 
 /** "Click · the Send button", or null when the action has no label to show. */
 export function labelText(action: OverlayAction, max = LABEL_DISPLAY_CHARS): string | null {
-  if (action.kind === "look") return null;
+  if (action.kind === "look" || action.kind === "diagram" || action.kind === "chart") return null;
   const label = action.label?.replace(/\s+/g, " ").trim();
   if (!label) return null;
   return `${actionVerb(action)} · ${truncate(label, max)}`;

@@ -73,12 +73,18 @@ export function texturedPlane(texture: THREE.Texture, width: number, height: num
 /** Draw order, back to front. */
 export const LAYER = {
   edges: 0,
+  /** Diagram and chart boards, then what is drawn on them, then annotations (rings, arrows, sketches, SVG paths). */
+  board: 0.5,
+  boardContent: 0.7,
+  annotation: 0.9,
   ripple: 1,
   shadow: 2,
   scroll: 4,
   keycaps: 5,
   card: 6,
   pill: 7,
+  /** The speech bubble of a point (and annotation labels). */
+  bubble: 7.5,
   cursorGlow: 8,
   cursor: 9,
 } as const;
