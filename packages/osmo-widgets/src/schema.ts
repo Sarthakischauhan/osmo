@@ -125,6 +125,11 @@ export const browserPropsSchema = z
       .object({ kind: z.enum(["challenge", "captcha", "blocked"]), by: z.string().max(60), reason: z.string().max(200), waiting: z.boolean() })
       .strict()
       .nullish(),
+    // An offer to save the login the user just signed in with themselves (site and user name only; null once answered).
+    save_login: z
+      .object({ id: z.string().max(40), host: z.string().max(253), username: z.string().max(200), update: z.boolean() })
+      .strict()
+      .nullish(),
   })
   .strict();
 

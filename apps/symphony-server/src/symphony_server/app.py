@@ -47,6 +47,9 @@ from symphony_server.calendar.api import CALENDAR_TOOL_NAMES, calendar_tools, cr
 from symphony_server.calendar.scheduler import Scheduler
 from symphony_server.calendar.store import CalendarStore
 from symphony_server.credentials import FileSecretStore, SecretStore
+from symphony_server.keychain import Keychain, MemoryKeychain, machine_keychain, os_keychain
+from symphony_server.logins import LoginStore
+from symphony_server.logins_api import logins_router
 from symphony_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
 from symphony_server.music.library import LocalLibrary
 from symphony_server.music.spotify import SpotifyAccount
@@ -219,7 +222,8 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - Each action reports what changed (the address, a new tab, new elements, a dialog), so you rarely need to read the whole page again. If an action says an element is covered, hidden or disabled, deal with that first (close the popup, scroll, fill the earlier field).
 - Popups and links that open a new tab switch you to it; browser_tabs lists, opens, switches and closes tabs. A confirm or prompt dialog blocks the page until you answer it with browser_dialog. browser_screenshot shows you the page with its controls numbered when the text is not enough (charts, images, layout).
 - If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's.
-- When a result says blocked (a CAPTCHA, a "verify you are human" page, a block page), never try to solve it or get round it: call browser_handoff with reason bot_check, which asks the user and waits until they are through. When a page needs the user to sign in, call browser_handoff with reason sign_in. If they skip it or the site still refuses, say so plainly in your result (which site, and what it showed) and use another source if there is one.
+- When a result says blocked (a CAPTCHA, a "verify you are human" page, a block page), never try to solve it or get round it: call browser_handoff with reason bot_check, which asks the user and waits until they are through.
+- When a page needs the user to sign in, first try browser_fill_login with the page's host: it fills a login the user saved in Osmo after they approve (you never see the password), then you submit the form. If none is saved, call browser_handoff with reason sign_in. Never ask the user for a password. If they skip it or the site still refuses, say so plainly in your result (which site, and what it showed) and use another source if there is one.
 - Payments are the user's: stop before paying and say what is ready. If a tool says the user has taken over, stop browsing.
 
 # Notes
@@ -264,10 +268,11 @@ COMPUTER_INSTRUCTIONS = """You are Osmo's computer agent. You get one task on th
 - One or two short spoken sentences: what you did and what the screen shows now, then anything the user must do. When you drew, say the explanation itself; do not describe the drawing. No markdown, lists, URLs or code."""
 
 
-def open_secret_store(settings: Settings) -> SecretStore:
-    """The SecretStore named by OSMO_SECRET_STORE: the Fernet file (the default) or Infisical."""
+def open_secret_store(settings: Settings, keychain: Keychain | None = None) -> SecretStore:
+    """The SecretStore named by OSMO_SECRET_STORE: the Fernet file (the default, its key in the OS `keychain` when
+    there is one) or Infisical."""
     if settings.secret_store == "file":
-        return FileSecretStore(settings.credentials_file, settings.credentials_key)
+        return FileSecretStore(settings.credentials_file, settings.credentials_key, keychain)
     if settings.infisical is None:
         raise ValueError("OSMO_SECRET_STORE=infisical needs the INFISICAL_* settings")
     return infisical_store.connect(settings.infisical)
@@ -281,8 +286,17 @@ def create_app(
     secret_store: SecretStore | None = None,
     registry: ModelRegistry | None = None,
     context_limits: Mapping[str, int] | None = None,
+    keychain: Keychain | None = None,
 ) -> FastAPI:
-    credentials = CredentialStore(secret_store or open_secret_store(settings))
+    # The OS keychain (macOS Keychain, Windows Credential Manager, Secret Service) when this machine has one; where
+    # it has none, an encrypted file beside the credentials (or memory, when they are kept in memory).
+    os_store = keychain if keychain is not None else (os_keychain() if settings.keychain else None)
+    if settings.credentials_file is None:
+        secrets_keychain: Keychain = os_store if os_store is not None else MemoryKeychain()
+    else:
+        secrets_keychain = machine_keychain(os_store, settings.credentials_file.with_name("secrets.enc"))
+    saved_logins = LoginStore(settings.logins_file, secrets_keychain)
+    credentials = CredentialStore(secret_store or open_secret_store(settings, os_store))
     credentials.migrate()
     refresher = TokenRefresher(credentials, http_client, settings.oauth_clients)
     # core_ai's OAuth calls are sync: subscription logins and refreshes use this client, in threads.
@@ -296,7 +310,8 @@ def create_app(
     desktops = Desktops()
     browsers = BrowserSessions(
         settings.browser_path, board, profile=settings.browser_profile, visible=settings.browser_visible, rules=settings.browser_rules,
-        connect=settings.browser_connect, signer=load_bot_auth(settings.web_bot_auth_key, settings.web_bot_auth_agent),
+        connect=settings.browser_connect, signer=load_bot_auth(settings.web_bot_auth_key, settings.web_bot_auth_agent, secrets_keychain),
+        logins=saved_logins,
     )
     vaults = VaultIndex(settings.vaults, settings.vault_index_file)
     calendar = CalendarStore(settings.database_file)
@@ -362,6 +377,7 @@ def create_app(
     app.include_router(create_provider_router(credentials, http_client, settings.oauth_clients, subscription_store.info, access.connect))
     app.include_router(create_subscription_router(subscription_store, logins, access.connect, subscriptions))
     app.include_router(create_thread_router(storage))
+    app.include_router(logins_router(saved_logins, browsers))
     app.include_router(create_approval_router(broker))
     app.include_router(create_run_router(agents))
     app.include_router(create_agent_model_router(agents))

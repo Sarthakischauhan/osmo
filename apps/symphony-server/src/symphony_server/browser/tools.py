@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from symphony_server.agent.collab import OSMO_SETTLED
 from symphony_server.browser.blocks import Block
 from symphony_server.browser.cdp import BrowserError
+from symphony_server.logins import LoginError, origin_of
 from symphony_server.browser.guard import site_of
 from core_ai.content import image_part
 
@@ -77,6 +78,13 @@ class HandoffArgs(BaseModel):
         description="bot_check: a CAPTCHA, 'verify you are human' page or block page; sign_in: the user must sign in; other: another step only they can do"
     )
     note: str = Field(default="", max_length=200, description="For sign_in or other: what the user should do, in a few plain words (e.g. 'sign in to your Delta account').")
+
+
+class FillLoginArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    site: str = Field(min_length=1, max_length=253, description="The host of the page you are on (e.g. github.com): the user approves filling their login there.")
+    username: str = Field(default="", max_length=200, description="Which saved account, when the site has more than one (the result of a first call lists them).")
 
 
 class ScreenshotArgs(BaseModel):
@@ -464,6 +472,49 @@ class DialogTool(BrowserTool[DialogArgs]):
         return await session.answer_dialog(command.accept, command.text)
 
 
+class FillLoginTool(BrowserTool[FillLoginArgs]):
+    """browser_fill_login: fill the page's sign-in form from a login the user saved in Osmo, after their approval.
+
+    After 1Password's agentic autofill: the agent asks for a site, the user approves, and the password goes from the
+    OS keychain into the page's field. The agent never sees it: the result names the account and the fields filled."""
+
+    def __init__(self, sessions: BrowserSessions) -> None:
+        description = (
+            "Fill the sign-in form on the page you are on with a login the user saved in Osmo (the user approves each "
+            "fill; you never see the password). Pass the page's host as site. Then submit the form with browser_click. "
+            "If no login is saved for the site, ask the user to sign in with browser_handoff (reason sign_in)."
+        )
+        super().__init__(sessions, "browser_fill_login", description, FillLoginArgs)
+
+    async def act(self, session: BrowserSession, command: FillLoginArgs, live: str) -> dict[str, Any]:
+        store = self.sessions.logins
+        if store is None:
+            raise BrowserError("Osmo has no saved logins here")
+        host = (urlsplit(live).hostname or "").lower()
+        if command.site.strip().lower().removeprefix("www.") != host.removeprefix("www."):
+            raise BrowserError(f"you are on {host or live}, not {command.site}: the user approved filling {command.site} only")
+        origin = origin_of(live)
+        if origin is None or (FILL_HTTPS_ONLY and not origin.startswith("https://")):
+            raise BrowserError("Osmo fills saved logins on https pages only")
+        found = store.for_page(live)
+        if not found:
+            return {"filled": [], "next": f"no login is saved for {host}: ask the user to sign in with browser_handoff (reason sign_in)"}
+        if command.username:
+            found = [login for login in found if login.username == command.username]
+            if not found:
+                raise BrowserError(f"no saved login for {host} has the user name {command.username!r}")
+        elif len(found) > 1:
+            return {"filled": [], "accounts": [login.username for login in found], "next": "call again with the username to use"}
+        login = found[0]
+        try:
+            filled = await session.fill_login(origin, login.username, store.password(login.id))
+        except LoginError as exc:
+            raise BrowserError(str(exc)) from None
+        store.used(login.id)
+        then = "submit the form (browser_click on its sign-in button)" if "password" in filled else "go on to the next step (it asks for the password next): then call browser_fill_login again"
+        return {"filled": filled, "account": login.username, "next": then}
+
+
 class HandoffTool(BrowserTool[HandoffArgs]):
     """browser_handoff: hand the browser to the user for a step only they can do (a bot check, a sign-in) and wait.
 
@@ -572,6 +623,7 @@ def browser_tools(sessions: BrowserSessions) -> list[Tool]:
         DialogTool(sessions),
         ScreenshotTool(sessions),
         HandoffTool(sessions),
+        FillLoginTool(sessions),
     ]
 
 
@@ -593,6 +645,7 @@ BROWSER_TOOL_NAMES = frozenset(
         "browser_dialog",
         "browser_screenshot",
         "browser_handoff",
+        "browser_fill_login",
     }
 )
 # The steps that act on a page (and so can submit, buy or send): the ones site rules allow without asking, or make ask.
@@ -602,8 +655,10 @@ NAVIGATING_TOOLS = frozenset(
     {"browser_open", "browser_click", "browser_type", "browser_press", "browser_select", "browser_back", "browser_forward", "browser_tabs", "browser_dialog", "browser_hover"}
 )
 # The steps that would click or type into a bot check: refused while the page is one (the user does it, browser_handoff).
-GATED_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_select", "browser_hover"})
+GATED_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_select", "browser_hover", "browser_fill_login"})
 HANDOFF_CHOICES = ("Done", "Skip it")
+# Saved logins are filled on https pages only (a password sent over plain http can be read on the way).
+FILL_HTTPS_ONLY = True
 # The run's event sink, for the tool call under way (browser_handoff asks the user through it).
 CURRENT_SINK: ContextVar[EventSink | None] = ContextVar("CURRENT_SINK", default=None)
 # The steps that can go round in circles (the same one again and again on a page that does not change).
@@ -619,6 +674,9 @@ class BrowserApprovalPolicy:
     def decide(self, tool_name: str, arguments: Mapping[str, Any]) -> Literal["allow", "ask"] | None:
         """For a click, typing or key press: "allow" or "ask" by the rule for the page's site; None leaves it to the approval list."""
         del arguments
+        if tool_name == "browser_fill_login":
+            # Each fill of a saved login is the user's call, whatever the site rules or the approval list say.
+            return "ask"
         session = self.sessions.sessions.get(self.thread_id) if self.thread_id is not None else None
         if tool_name not in BROWSER_ACTION_TOOLS or session is None:
             return None

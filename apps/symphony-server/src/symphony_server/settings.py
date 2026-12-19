@@ -14,6 +14,7 @@ from symphony_server.calendar.models import local_zone_name
 from symphony_server.computer_use.drivers import DEFAULT_DRIVERS
 from symphony_server.infisical import DEFAULT_CACHE_TTL_S, DEFAULT_SITE_URL, InfisicalConfig
 from symphony_server.local_access import LOCAL_HOSTS, allowed_hosts
+from symphony_server.logins import DEFAULT_LOGINS_FILE
 from symphony_server.music.library import MusicRoot, parse_music_dirs
 from symphony_server.notes.index import Vault, parse_vaults
 
@@ -31,7 +32,9 @@ DEFAULT_AGENT_MODEL = DEFAULT_MODELS["grok"]
 # user's notes, so it waits too, for the agent and for the voice model alike (voice_bridge gates the voice tools on
 # this list). automation_create schedules unattended agent work, so it waits as well; adding a calendar event does not.
 # browser_press waits like a click (Enter submits); back, forward, select and wait do not.
-DEFAULT_APPROVAL_TOOLS: tuple[str, ...] = ("browser_click", "browser_type", "browser_press", "browser_dialog", "vault_write", "automation_create")
+DEFAULT_APPROVAL_TOOLS: tuple[str, ...] = (
+    "browser_click", "browser_type", "browser_press", "browser_dialog", "browser_fill_login", "vault_write", "automation_create"
+)
 # Osmo's own persistent browser profile, when OSMO_BROWSER_PROFILE=1 (a path there picks another folder).
 DEFAULT_BROWSER_PROFILE = "~/.config/osmo/browser-profile"
 
@@ -94,6 +97,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "browser_dialog": "browser",
     "browser_screenshot": "browser",
     "browser_handoff": "browser",
+    "browser_fill_login": "browser",
     "vault_search": "vault",
     "vault_read": "vault",
     "vault_write": "vault",
@@ -175,6 +179,10 @@ class Settings:
     # Web Bot Auth request signing (both or neither): an Ed25519 key file and the https:// origin of its key directory.
     web_bot_auth_key: str | None = None
     web_bot_auth_agent: str | None = None
+    # Osmo's secrets in the OS keychain (OSMO_KEYCHAIN=0 keeps them in encrypted files instead), and the list of
+    # the logins the user saved (OSMO_LOGINS_FILE; their passwords are in the keychain).
+    keychain: bool = True
+    logins_file: Path | None = None
     # Optional Exa key for web_search; without one Exa answers at a low shared rate limit.
     exa_api_key: str | None = None
     # SQLite file for threads, messages, agent runs, usage and settings; None keeps them in memory.
@@ -227,6 +235,8 @@ class Settings:
             browser_connect=os.getenv("OSMO_BROWSER_CONNECT") or None,
             web_bot_auth_key=os.getenv("OSMO_WEB_BOT_AUTH_KEY") or None,
             web_bot_auth_agent=os.getenv("OSMO_WEB_BOT_AUTH_AGENT") or None,
+            keychain=os.getenv("OSMO_KEYCHAIN", "1") != "0",
+            logins_file=Path(os.getenv("OSMO_LOGINS_FILE") or DEFAULT_LOGINS_FILE).expanduser(),
             exa_api_key=os.getenv("EXA_API_KEY") or None,
             database_file=Path(os.getenv("OSMO_DATABASE_FILE") or DEFAULT_DATABASE_FILE).expanduser(),
             agent_model=os.getenv("OSMO_AGENT_MODEL") or DEFAULT_AGENT_MODEL,

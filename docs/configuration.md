@@ -10,7 +10,8 @@ Provider keys entered in **Connect provider** live only on the server, behind a 
 
 - `file` (default, for local use): one Fernet-encrypted file, `OSMO_CREDENTIALS_FILE`
   (default `~/.config/osmo/credentials.enc`), with the key from `OSMO_CREDENTIALS_KEY` or, when that is
-  unset, a key generated once into `<OSMO_CREDENTIALS_FILE>.key` (mode 0600).
+  unset, the OS keychain (see "Secrets and saved logins" below). An older `<OSMO_CREDENTIALS_FILE>.key` file is moved
+  into the keychain and removed on the first start; on a machine with no keychain the key stays in that file (mode 0600).
 - `infisical`: an [Infisical](https://infisical.com) project, through the official Python SDK
   (`infisicalsdk`) with machine-identity universal auth.
 
@@ -110,6 +111,19 @@ Sites behind Cloudflare, Akamai, DataDome, HUMAN (PerimeterX), Imperva or AWS WA
 - **It hands the step to you.** `browser_handoff` asks you, out loud and on screen ("Needs you in the browser", with Done and Skip it), to get past the check or to sign in, and waits up to 10 minutes. It carries on by itself once the check is gone, you hand the browser back after Take over, or you tap Done. The agent's result says plainly when a site refused it.
 - **It can use a browser sites already know.** The fewest checks come with `OSMO_BROWSER_CONNECT=chrome` (your own Chrome and sign-ins), then `OSMO_BROWSER_VISIBLE=1` with `OSMO_BROWSER_PROFILE=1` (a real window that keeps its sign-ins), then the headless default.
 - **It can say who it is.** With Web Bot Auth set up, every request carries `Signature-Agent`, `Signature-Input` and `Signature` headers that Cloudflare, Akamai, HUMAN and Vercel can check, as ChatGPT agent and Browserbase sign theirs. Make a key with `uv run python -m symphony_server.browser.botauth keygen ~/.config/osmo/web-bot-auth.pem`, serve its key directory at `<origin>/.well-known/http-message-signatures-directory` (`BotAuth.directory_response` builds the body and its signed headers), and register the origin with Cloudflare's bot submission form. A signature only identifies the agent; a site still decides whether to let it in.
+
+### Secrets and saved logins
+
+Osmo keeps its secrets in the operating system's own store, through [keyring](https://pypi.org/project/keyring/): the macOS Keychain, Windows Credential Manager, or the Secret Service (GNOME Keyring, KWallet) on Linux. Every item is under the service name `Osmo`. That covers the key of the credentials file, the passwords of logins you save, and the Web Bot Auth key (`OSMO_WEB_BOT_AUTH_KEY=keychain`, made with `python -m symphony_server.browser.botauth keygen keychain`). With no OS keychain (a server, a container) they go to a Fernet-encrypted `secrets.enc` beside the credentials file instead; `OSMO_KEYCHAIN=0` forces that.
+
+Saved logins work like a password manager's agent autofill (1Password's for Browserbase and Claude): the model never sees a password.
+
+- **Filling:** at a sign-in page the agent calls `browser_fill_login` with the page's host. You approve every fill, whatever the site rules. Osmo checks that the page is that login's own site (same scheme, host and port, `www.` aside; never a parent or sibling domain, never plain http) and puts the user name and password into the page's fields from a separate script world. The tool result names the account and the fields filled, nothing more; `browser_read` never shows field values, and a password field shows dots in the stream.
+- **Saving:** only from your own sign-in. While you have the browser (Take over, or a `browser_handoff`), a watcher in Osmo's own script world notices a sign-in form being sent and the widget offers **Save** (or **Update**) and **Not now**. The offer shows the site and user name, holds the password in memory only, and lapses after 5 minutes. The agent's own fills are never offered.
+- **Importing from Chrome:** export your passwords from Chrome yourself (Settings, Passwords, Export), then run `python -m symphony_server.logins import-chrome "Chrome Passwords.csv"` and delete the CSV. Osmo never reads Chrome's password database or cookies: they are locked to Chrome (on macOS by Chrome's own Keychain item), and reading them would be reaching around Chrome's own protection.
+- **Managing:** `python -m symphony_server.logins list` and `delete ID`, or `GET /api/logins` and `DELETE /api/logins/{id}`. No route or tool returns a password. The list of logins (sites and user names) is `OSMO_LOGINS_FILE`, default `~/.config/osmo/logins.json`.
+
+Subscription sign-in tokens stay in core_ai's token files (`~/.symphony/oauth/`), which the Symphony app reads too; moving them into the keychain needs a change in core_ai.
 
 ### Takeover, profiles, and site rules
 

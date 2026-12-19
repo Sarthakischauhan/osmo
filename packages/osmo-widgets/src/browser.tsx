@@ -72,10 +72,17 @@ export function BrowserWidget({
   tabs,
   dialog,
   block,
+  save_login: saveLogin,
   onInput,
   onClose,
   onTakeOver,
-}: BrowserProps & { onInput?: (input: BrowserInput) => void; onClose?: () => void; onTakeOver?: (user: boolean) => void }) {
+  onSaveLogin,
+}: BrowserProps & {
+  onInput?: (input: BrowserInput) => void;
+  onClose?: () => void;
+  onTakeOver?: (user: boolean) => void;
+  onSaveLogin?: (offerId: string, save: boolean) => void;
+}) {
   const [fullscreen, setFullscreen] = useFullscreen();
   const title = url ? `Agent browser · ${url}` : "Agent browser";
   const userDrives = control === "user";
@@ -178,6 +185,25 @@ export function BrowserWidget({
       {block.waiting && control !== "user" && <span>Osmo is waiting for you: Take over, get past it, then hand back.</span>}
     </p>
   );
+  // The user just signed in themselves: offer to keep the login in Osmo's vault (the OS keychain). Never the password.
+  const saveBanner = status === "live" && saveLogin && (
+    <div className="osmo-browser-save" role="group" aria-label="Save this login">
+      <strong>{saveLogin.update ? "Update your saved login?" : "Save this login to Osmo?"}</strong>
+      <span>
+        {saveLogin.username ? `${saveLogin.username} on ${saveLogin.host}` : saveLogin.host}. It goes to your system keychain, and Osmo fills it only on {saveLogin.host}, after you approve.
+      </span>
+      {onSaveLogin && (
+        <span className="osmo-browser-save-actions">
+          <button type="button" className="osmo-btn" onClick={(event) => { event.stopPropagation(); onSaveLogin(saveLogin.id, true); }}>
+            {saveLogin.update ? "Update" : "Save"}
+          </button>
+          <button type="button" className="osmo-btn osmo-btn-ghost" onClick={(event) => { event.stopPropagation(); onSaveLogin(saveLogin.id, false); }}>
+            Not now
+          </button>
+        </span>
+      )}
+    </div>
+  );
   const viewport = (height: number | undefined) => (
     <div
       ref={page}
@@ -191,6 +217,7 @@ export function BrowserWidget({
     >
       {dialogBanner}
       {blockBanner}
+      {saveBanner}
       {frame ? (
         <img ref={image} src={frame} alt={url ? `The agent browser showing ${url}` : "The agent browser"} draggable={false} onLoad={loaded} />
       ) : (

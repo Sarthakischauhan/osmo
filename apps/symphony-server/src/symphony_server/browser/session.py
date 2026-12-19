@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import secrets
 import logging
 import shutil
 import time
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from symphony_server.browser.cdp import (
     AttachedTarget,
@@ -49,6 +50,7 @@ from symphony_server.browser.cdp import (
 )
 from symphony_server.browser.blocks import PROBE_EXPRESSION, Block, Probe, classify
 from symphony_server.browser.botauth import BotAuth
+from symphony_server.logins import OFFER_SECONDS, LoginStore, SaveOffer, origin_of
 from symphony_server.browser.chrome import OWNER_FILE, BrowserUnavailable, devtools_endpoint, drain, kill_group, listening_url, start_chrome
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
 from symphony_server.protocol import (
@@ -60,7 +62,7 @@ from symphony_server.protocol import (
     WidgetRender,
     WidgetUpdate,
 )
-from symphony_server.widgets import BrowserAgent, BrowserBlock, BrowserDialog, BrowserProps, BrowserTab, PageBox
+from symphony_server.widgets import BrowserAgent, BrowserBlock, BrowserDialog, BrowserProps, BrowserSaveLogin, BrowserTab, PageBox
 
 log = logging.getLogger("symphony.browser")
 
@@ -92,6 +94,10 @@ FIND_MAX = 30
 LOOP_REPEATS = 3
 # How long Osmo waits for a running browser to accept its connection (the user's Chrome asks them first).
 CONNECT_TIMEOUT_SECONDS = 60.0
+# The worlds Osmo's own scripts run in (the page cannot reach them), and the binding a sign-in watcher calls.
+FILL_WORLD = "osmo-fill"
+LOGIN_WORLD = "osmo-logins"
+LOGIN_BINDING = "osmoLoginSubmitted"
 # How long browser_handoff waits for the user to get past a bot check, and how often it looks whether they have.
 HANDOFF_TIMEOUT_SECONDS = 600.0
 HANDOFF_POLL_SECONDS = 2.0
@@ -152,6 +158,15 @@ class BrowserSession:
         self.block: Block | None = None
         # Signs the agent's requests for Web Bot Auth, when that is set up (set by BrowserSessions before guard_network).
         self.signer: BotAuth | None = None
+        # The user's saved logins (browser_fill_login fills from them), an offer to save the login the user just
+        # signed in with themselves, the user name of a sign-in's first step (by origin), and whether the agent is
+        # waiting for the user to do a step (browser_handoff): only then, or while they have taken over, is a
+        # sign-in theirs to save.
+        self.logins: LoginStore | None = None
+        self.offer: SaveOffer | None = None
+        self.first_step: dict[str, str] = {}
+        self.awaiting_user = False
+        self.listening = False
         self.drain: asyncio.Task[None] | None = None
         self.relays: set[asyncio.Task[None]] = set()
         self.closed = False
@@ -309,6 +324,7 @@ class BrowserSession:
         self.cdp.on("Page.frameNavigated", self.on_navigated)
         await self.watch_tabs()
         await self.page("Page.enable")
+        await self.watch_logins(self.target)
         await self.page("Page.startScreencast")
 
     async def page(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -347,6 +363,8 @@ class BrowserSession:
             update["dialog"] = BrowserDialog.model_validate(update["dialog"])
         if update.get("block") is not None:
             update["block"] = BrowserBlock.model_validate(update["block"])
+        if update.get("save_login") is not None:
+            update["save_login"] = BrowserSaveLogin.model_validate(update["save_login"])
         self.props = self.props.model_copy(update=update)
         await self.show(WidgetUpdate(id=self.widget_id, patch=props))
 
@@ -688,6 +706,7 @@ class BrowserSession:
         """The user took the browser over (`user`) or handed it back: tell whoever waits on it."""
         self.taken_over = user
         self.control.set()
+        self.spawn(self.listen_for_sign_in())
 
     async def wait_for_user(self, block: Block | None, answered: asyncio.Future[str]) -> str:
         """Wait (browser_handoff) until the user has done their step: the page is no longer the bot check `block`
@@ -695,6 +714,16 @@ class BrowserSession:
         (`answered`: done, or skip). How it ended: "cleared", "handed_back", "answered" or "timeout"."""
         if block is not None:
             await self.show_block(block, waiting=True)
+        self.awaiting_user = True
+        await self.listen_for_sign_in()
+        try:
+            return await self.wait_loop(block, answered)
+        finally:
+            self.awaiting_user = False
+            if not self.closed:
+                await self.listen_for_sign_in()
+
+    async def wait_loop(self, block: Block | None, answered: asyncio.Future[str]) -> str:
         deadline = time.monotonic() + HANDOFF_TIMEOUT_SECONDS
         took_over = self.taken_over
         while time.monotonic() < deadline:
@@ -715,6 +744,117 @@ class BrowserSession:
                     if await self.check_block(waiting=True) is None:
                         return "cleared"
         return "timeout"
+
+    # ------------------------------------------------------------ saved logins
+
+    async def fill_login(self, origin: str, username: str, password: SecretStr) -> list[str]:
+        """Put a saved login into the page's sign-in fields (which were filled: "username", "password"), in a world
+        of Osmo's own, and only when the page's origin is `origin`. The password goes from the keychain to the page
+        over CDP and nowhere else: not in the result, the widget, the logs or the agent's steps."""
+        tree = await self.page("Page.getFrameTree")
+        frame_id = tree.get("frameTree", {}).get("frame", {}).get("id")
+        if not isinstance(frame_id, str):
+            raise BrowserError("could not find the page's frame")
+        world = await self.page("Page.createIsolatedWorld", {"frameId": frame_id, "worldName": FILL_WORLD})
+        called = await self.page(
+            "Runtime.callFunctionOn",
+            {
+                "functionDeclaration": FILL_FUNCTION,
+                "executionContextId": world.get("executionContextId"),
+                "arguments": [{"value": origin}, {"value": username}, {"value": password.get_secret_value()}],
+                "returnByValue": True,
+            },
+        )
+        value = called.get("result", {}).get("value")
+        if not isinstance(value, dict):
+            raise BrowserError("could not fill the sign-in form")
+        if value.get("problem") == "origin":
+            raise BrowserError("the page is not the saved login's site (it may have moved): read the page again")
+        filled = [str(field) for field in value.get("filled", []) if field in ("username", "password")]
+        if not filled:
+            raise BrowserError("the page has no sign-in field to fill: open the site's sign-in page first")
+        await self.show_agent("type", label="Your saved login")
+        return filled
+
+    async def watch_logins(self, session_id: str) -> None:
+        """Notice when the user signs in themselves on a tab (a form with a password sent), to offer saving it.
+        The watcher runs in a world of Osmo's own, so the page can neither see it nor call it; it can tell Osmo only
+        while the user is signing in (`listen_for_sign_in`)."""
+        if self.logins is None:
+            return
+        with contextlib.suppress(BrowserError):
+            await self.cdp.call(
+                "Page.addScriptToEvaluateOnNewDocument", {"source": SUBMIT_WATCH, "worldName": LOGIN_WORLD, "runImmediately": True}, session_id=session_id
+            )
+        if self.listening:
+            await self.listen_on(session_id, True)
+
+    async def listen_for_sign_in(self) -> None:
+        """Let the tabs' sign-in watchers reach Osmo while the user has the browser (or the agent waits for them),
+        and not otherwise. The Runtime domain the binding needs is on only then: sites can notice it, and while the
+        agent browses there is nothing of the user's to save."""
+        want = self.logins is not None and (self.taken_over or self.awaiting_user) and not self.closed
+        if want == self.listening:
+            return
+        self.listening = want
+        for tab in tuple(self.tabs):
+            await self.listen_on(tab.session_id, want)
+
+    async def listen_on(self, session_id: str, on: bool) -> None:
+        with contextlib.suppress(BrowserError):
+            if on:
+                await self.cdp.call("Runtime.enable", session_id=session_id)
+                await self.cdp.call("Runtime.addBinding", {"name": LOGIN_BINDING, "executionContextName": LOGIN_WORLD}, session_id=session_id)
+            else:
+                await self.cdp.call("Runtime.removeBinding", {"name": LOGIN_BINDING}, session_id=session_id)
+                await self.cdp.call("Runtime.disable", session_id=session_id)
+
+    def on_login_submitted(self, params: dict[str, Any], session_id: str | None) -> None:
+        """A tab's watcher saw a sign-in form sent. Only the user's own (they have the browser, or the agent waits
+        for them), on the tab's own site, becomes an offer to save; the agent's fills never do."""
+        if params.get("name") != LOGIN_BINDING or self.logins is None:
+            return
+        tab = self.tab_of(session_id)
+        if tab is None or not (self.taken_over or self.awaiting_user):
+            return
+        try:
+            sent = json.loads(str(params.get("payload") or ""))
+        except ValueError:
+            return
+        if not isinstance(sent, dict):
+            return
+        origin = origin_of(str(sent.get("origin") or ""))
+        if origin is None or origin != origin_of(tab.url or self.props.url or ""):
+            return
+        username, password = str(sent.get("username") or "")[:200], str(sent.get("password") or "")
+        if not password:
+            if username:
+                self.first_step[origin] = username
+            return
+        username = username or self.first_step.get(origin, "")
+        secret = SecretStr(password)
+        if sent.get("newPassword") or self.logins.matches(origin, username, secret):
+            return
+        current = self.offer
+        if current is not None and (current.origin, current.username, current.password.get_secret_value()) == (origin, username, password):
+            return  # the same sign-in seen twice (its button's click, then the form's submit)
+        update = self.logins.find(origin, username) is not None
+        self.offer = SaveOffer(id=secrets.token_hex(8), origin=origin, username=username, password=secret, update=update, expires=time.time() + OFFER_SECONDS)
+        self.spawn(self.patch({"save_login": self.offer.shown()}))
+
+    async def answer_offer(self, offer_id: str, save: bool) -> str:
+        """The user's answer to the offer to save a login: "saved", "dismissed", or "gone" (expired or not this one)."""
+        offer = self.offer
+        if offer is None or offer.id != offer_id:
+            return "gone"
+        self.offer = None
+        await self.patch({"save_login": None})
+        if time.time() > offer.expires:
+            return "gone"
+        if not save or self.logins is None:
+            return "dismissed"
+        self.logins.save(offer.origin, offer.username, offer.password)
+        return "saved"
 
     # ------------------------------------------------------------ dialogs
 
@@ -783,6 +923,7 @@ class BrowserSession:
         self.cdp.on("Target.targetDestroyed", self.on_target_destroyed)
         self.cdp.on("Page.javascriptDialogOpening", self.on_dialog)
         self.cdp.on("Page.javascriptDialogClosed", self.on_dialog_closed)
+        self.cdp.on("Runtime.bindingCalled", self.on_login_submitted)
         await self.cdp.call("Target.setDiscoverTargets", {"discover": True})
 
     def on_target_created(self, params: dict[str, Any], session_id: str | None) -> None:
@@ -806,6 +947,7 @@ class BrowserSession:
             # Opened before Osmo could hold its requests (a popup in a connected browser): leave a page it may not open.
             await self.cdp.call("Page.navigate", {"url": "about:blank"}, session_id=attached.sessionId)
         await self.switch(tab)
+        await self.watch_logins(tab.session_id)
         self.notices.append(f"the page opened a new tab (tab {tab.number}{', ' + url if url and url != 'about:blank' else ''}): you are on it now")
 
     def on_target_changed(self, params: dict[str, Any], session_id: str | None) -> None:
@@ -893,6 +1035,7 @@ class BrowserSession:
         tab = Tab(self.tab_numbers, created.targetId, attached.sessionId, "about:blank")
         self.tabs.append(tab)
         await self.switch(tab)
+        await self.watch_logins(tab.session_id)
         return await self.navigate(url)
 
     async def close_tab(self, number: int) -> None:
@@ -1224,3 +1367,69 @@ MARKS_EXPRESSION = """(() => {
   return true;
 })()"""
 UNMARK_EXPRESSION = "(() => { document.getElementById('__osmo_marks')?.remove(); return true; })()"
+
+
+# Fills a sign-in form with a saved login: the visible password field (not a new-password one) and the user name
+# field before it (or, on a first step with no password field, the user name field alone). Only on `origin`.
+FILL_FUNCTION = r"""function (origin, username, password) {
+  if (location.origin !== origin) return { problem: 'origin' };
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly;
+  };
+  const texty = (el) => ['text', 'email', 'tel', ''].includes(el.type);
+  const named = (el) => /username|email/.test(el.autocomplete || '') ||
+    /user|login|email|account|identifier|phone/i.test([el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' '));
+  const inputs = [...document.querySelectorAll('input')].filter(visible);
+  const pass = inputs.find((el) => el.type === 'password' && !/new-password/.test(el.autocomplete || ''));
+  let user = null;
+  if (pass) {
+    const before = inputs.slice(0, inputs.indexOf(pass)).filter(texty);
+    user = before.filter(named).pop() || before.pop() || null;
+  } else {
+    user = inputs.filter(texty).find(named) || null;
+  }
+  const set = (el, value) => {
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const filled = [];
+  if (user && username) { set(user, username); filled.push('username'); }
+  if (pass) { set(pass, password); filled.push('password'); }
+  return { filled };
+}"""
+
+# Watches for the user sending a sign-in form (a submit, a click on its button, Enter in its password field), and
+# tells Osmo the site, user name and password through the binding: on a first step with no password, the user name.
+SUBMIT_WATCH = r"""(() => {
+  if (globalThis.__osmoLoginWatch) return;
+  globalThis.__osmoLoginWatch = true;
+  const texty = (el) => ['text', 'email', 'tel'].includes(el.type) && el.value;
+  const tell = (root) => {
+    root = root || document;
+    const binding = globalThis.osmoLoginSubmitted;
+    if (typeof binding !== 'function') return;
+    const inputs = [...root.querySelectorAll('input')];
+    const pass = inputs.find((el) => el.type === 'password' && el.value);
+    const before = pass ? inputs.slice(0, inputs.indexOf(pass)).filter(texty) : inputs.filter(texty);
+    const user = before.pop();
+    if (!pass && !user) return;
+    binding(JSON.stringify({
+      origin: location.origin,
+      username: user ? user.value : '',
+      password: pass ? pass.value : '',
+      newPassword: !!pass && /new-password/.test(pass.autocomplete || ''),
+    }));
+  };
+  document.addEventListener('submit', (event) => tell(event.target), true);
+  document.addEventListener('click', (event) => {
+    const button = event.target && event.target.closest && event.target.closest('button, input[type=submit]');
+    if (button) tell(button.form || button.closest('form'));
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target && event.target.tagName === 'INPUT') tell(event.target.form);
+  }, true);
+})();"""

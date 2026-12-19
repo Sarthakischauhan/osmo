@@ -13,9 +13,10 @@ A signature on its own grants nothing. Sites trust it once the operator publishe
 for Cloudflare, registers it with Cloudflare's bot submission form. Until then, signing is harmless but unrecognised.
 It identifies the agent: it never makes the browser look like a person, and Osmo does not try to.
 
-Keys: `python -m symphony_server.browser.botauth keygen KEY_FILE` writes a new Ed25519 private key (PEM, only the
-owner can read it) and prints its public JWK and key id. OSMO_WEB_BOT_AUTH_KEY is that file and
-OSMO_WEB_BOT_AUTH_AGENT the https:// origin that will serve the key directory.
+Keys: `python -m symphony_server.browser.botauth keygen keychain` makes a new Ed25519 private key in the OS keychain
+(keychain.py) and prints its public JWK and key id; `keygen KEY_FILE` writes it to a PEM file instead (only the owner
+can read it). OSMO_WEB_BOT_AUTH_KEY is `keychain` or that file, and OSMO_WEB_BOT_AUTH_AGENT the https:// origin that
+will serve the key directory.
 """
 
 from __future__ import annotations
@@ -36,12 +37,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
+from symphony_server.keychain import Keychain, os_keychain
+
 # How long a signature is good for: short, as Cloudflare checks no nonces (a minute is plenty for one request).
 SIGNATURE_SECONDS = 60
 DIRECTORY_SECONDS = 300
 LABEL = "sig1"
 DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 DIRECTORY_TYPE = "application/http-message-signatures-directory+json"
+# The keychain account of the signing key, when it is kept there (OSMO_WEB_BOT_AUTH_KEY=keychain).
+KEY_ACCOUNT = "web-bot-auth-key"
 
 
 def b64url(data: bytes) -> str:
@@ -114,34 +119,58 @@ class BotAuth:
         return body, {"Content-Type": DIRECTORY_TYPE, "Signature-Input": f"{LABEL}={parameters}", "Signature": f"{LABEL}=:{signature}:"}
 
 
-def load_bot_auth(key_file: str | None, agent: str | None) -> BotAuth | None:
-    """OSMO_WEB_BOT_AUTH_KEY and OSMO_WEB_BOT_AUTH_AGENT: both set turns signing on, neither leaves it off."""
+def load_bot_auth(key_file: str | None, agent: str | None, keychain: Keychain | None = None) -> BotAuth | None:
+    """OSMO_WEB_BOT_AUTH_KEY (`keychain`, or a key file) and OSMO_WEB_BOT_AUTH_AGENT: both set turns signing on,
+    neither leaves it off."""
     if not key_file and not agent:
         return None
     if not key_file or not agent:
-        raise ValueError("Web Bot Auth needs both OSMO_WEB_BOT_AUTH_KEY (a key file) and OSMO_WEB_BOT_AUTH_AGENT (an https:// origin)")
+        raise ValueError("Web Bot Auth needs both OSMO_WEB_BOT_AUTH_KEY (keychain, or a key file) and OSMO_WEB_BOT_AUTH_AGENT (an https:// origin)")
+    if key_file == "keychain":
+        pem = keychain.get(KEY_ACCOUNT) if keychain is not None else None
+        if pem is None:
+            raise ValueError("OSMO_WEB_BOT_AUTH_KEY=keychain, but the keychain has no Web Bot Auth key: run botauth keygen keychain")
+        key = serialization.load_pem_private_key(pem.encode(), password=None)
+        if not isinstance(key, Ed25519PrivateKey):
+            raise ValueError("the keychain's Web Bot Auth key is not an Ed25519 private key")
+        return BotAuth(key, agent)
     return BotAuth.load(Path(key_file), agent)
 
 
-def keygen(path: Path) -> dict[str, str]:
-    """Write a new Ed25519 private key to `path` (readable by its owner only) and return its public JWK and key id."""
-    if path.exists():
-        raise FileExistsError(f"{path} exists: pick another file (a key is never overwritten)")
+def keygen(path: Path | None, keychain: Keychain | None = None) -> dict[str, str]:
+    """Make a new Ed25519 private key in `keychain` (when `path` is None) or the file `path` (readable by its owner
+    only), and return its public JWK and key id. An existing key is never overwritten."""
     key = Ed25519PrivateKey.generate()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    jwk = public_jwk(key.public_key())
+    if path is None:
+        if keychain is None:
+            raise ValueError("there is no keychain to keep the key in")
+        if keychain.get(KEY_ACCOUNT) is not None:
+            raise FileExistsError(f"the {keychain.label} has a Web Bot Auth key already (a key is never overwritten)")
+        keychain.set(KEY_ACCOUNT, pem.decode())
+        return {"keyid": thumbprint(jwk), "jwk": json.dumps(jwk)}
+    if path.exists():
+        raise FileExistsError(f"{path} exists: pick another file (a key is never overwritten)")
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "wb") as file:
         file.write(pem)
-    jwk = public_jwk(key.public_key())
     return {"keyid": thumbprint(jwk), "jwk": json.dumps(jwk)}
 
 
 def main(argv: list[str]) -> int:
     if len(argv) != 2 or argv[0] != "keygen":
-        print("usage: python -m symphony_server.browser.botauth keygen KEY_FILE", file=sys.stderr)
+        print("usage: python -m symphony_server.browser.botauth keygen keychain|KEY_FILE", file=sys.stderr)
         return 2
-    made = keygen(Path(argv[1]).expanduser())
+    if argv[1] == "keychain":
+        store = os_keychain()
+        if store is None:
+            print("this machine has no OS keychain: pass a key file instead", file=sys.stderr)
+            return 1
+        made = keygen(None, store)
+    else:
+        made = keygen(Path(argv[1]).expanduser())
     print(f"key id: {made['keyid']}\npublic key (JWK): {made['jwk']}")
     return 0
 

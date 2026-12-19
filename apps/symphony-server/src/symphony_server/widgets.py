@@ -152,6 +152,15 @@ class BrowserBlock(_Strict):
     waiting: bool = False
 
 
+class BrowserSaveLogin(_Strict):
+    """An offer to save the login the user just signed in with (`id` answers it): the site and user name only."""
+
+    id: str = Field(min_length=1, max_length=40)
+    host: str = Field(min_length=1, max_length=253)
+    username: str = Field(max_length=200)
+    update: bool = False
+
+
 class BrowserProps(_Strict):
     """The agent browser: `frame` is the latest screencast frame, `url` the page it shows, `rule` the user's
     site rule for that page (allow, ask or deny), `control` who drives it (the user after Take over), `agent`
@@ -167,6 +176,7 @@ class BrowserProps(_Strict):
     tabs: list[BrowserTab] | None = None
     dialog: BrowserDialog | None = None
     block: BrowserBlock | None = None
+    save_login: BrowserSaveLogin | None = None
 
 
 class AgendaItem(_Strict):

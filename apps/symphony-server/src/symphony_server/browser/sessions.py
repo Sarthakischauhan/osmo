@@ -44,6 +44,7 @@ from typing import Any
 
 from symphony_server.agent.link import RUN_THREAD
 from symphony_server.browser.botauth import BotAuth
+from symphony_server.logins import LoginStore
 from symphony_server.browser.cdp import BrowserError
 from symphony_server.browser.chrome import BrowserUnavailable
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
@@ -80,8 +81,10 @@ class BrowserSessions:
         guard: NetworkGuard | None = None,
         connect: str | None = None,
         signer: BotAuth | None = None,
+        logins: LoginStore | None = None,
     ) -> None:
         self.executable, self.board, self.clock, self.connect, self.signer = executable, board, clock, connect, signer
+        self.logins = logins
         self.profile, self.visible, self.rules = profile, visible, rules
         # One guard for every thread's browser, so its verdicts on hosts are shared.
         self.guard = guard if guard is not None else NetworkGuard()
@@ -125,7 +128,7 @@ class BrowserSessions:
             in_use = any(session.keep_profile for session in self.sessions.values())
             profile = self.profile if self.profile is not None and not in_use else None
             session = await BrowserSession.launch(executable, render.widget.id, show, profile, self.visible, self.rules, self.guard)
-        session.signer = self.signer
+        session.signer, session.logins = self.signer, self.logins
         try:
             await session.guard_network()
             await show(render)
@@ -198,6 +201,14 @@ class BrowserSessions:
                 session.user_hosts.add(host)
             session.last_used = self.clock()
             await session.patch({"control": "user" if user else "agent"})
+
+    async def answer_offer(self, offer_id: str, save: bool) -> str:
+        """The user's answer on a browser widget to saving the login they just signed in with: "saved",
+        "dismissed" or "gone" (no such offer, or it expired)."""
+        for session in tuple(self.sessions.values()):
+            if session.offer is not None and session.offer.id == offer_id:
+                return await session.answer_offer(offer_id, save)
+        return "gone"
 
     async def close(self, thread_id: str) -> None:
         """End a thread's browser: kill it and freeze its widget on the last frame."""

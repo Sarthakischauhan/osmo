@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AgentPlan, AgentQuestion } from "../src/components/AgentPrompts";
 import { emptyFeed, reduceFeed } from "../src/feed";
+import { answerLoginOffer } from "../src/lib/logins";
 import { type Runs, mergeListed, reduceRuns, replyToRun, runListSchema, sendNote } from "../src/lib/runs";
 
 const started: ServerEvent = { type: "agent.update", runId: "r1", task: "book dinner", status: "running" };
@@ -110,6 +111,21 @@ describe("the prompts", () => {
     expect(html).toContain("The site wants to check you&#x27;re human");
     expect(html).toContain("Take over, get past it, then hand back");
     expect(renderToStaticMarkup(<BrowserWidget status="live" frame="data:image/jpeg;base64,AA==" block={{ ...block, waiting: false }} />)).not.toContain("Take over, get past it");
+  });
+
+  it("offers to save the user's own sign-in with the site and user name, never a password", () => {
+    const offer = { id: "o1", host: "shop.example", username: "sam@example.com", update: false };
+    const html = renderToStaticMarkup(<BrowserWidget status="live" frame="data:image/jpeg;base64,AA==" save_login={offer} onSaveLogin={() => undefined} />);
+    expect(html).toContain("Save this login to Osmo?");
+    expect(html).toContain("sam@example.com on shop.example");
+    expect(html).toContain(">Not now</button>");
+    expect(renderToStaticMarkup(<BrowserWidget status="live" frame="data:image/jpeg;base64,AA==" save_login={{ ...offer, update: true }} onSaveLogin={() => undefined} />)).toContain(">Update</button>");
+  });
+
+  it("answers the offer on the server", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ result: "saved" }), { status: 200 }));
+    await answerLoginOffer("o1", true, fetcher as unknown as typeof fetch);
+    expect(fetcher).toHaveBeenCalledWith("/api/logins/offers/o1", expect.objectContaining({ method: "POST", body: JSON.stringify({ save: true }) }));
   });
 
   it("carries a hand-off's kind from the event into the feed and the task list", () => {
