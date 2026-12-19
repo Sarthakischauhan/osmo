@@ -14,6 +14,8 @@ export interface BrowserControls {
   input: (widgetId: string, input: BrowserInput) => void;
   close: (widgetId: string) => void;
   takeOver: (widgetId: string, user: boolean) => void;
+  /** Answer the browser's offer to save the login the user just signed in with (`offerId`): save it or not. */
+  saveLogin?: (offerId: string, save: boolean) => void;
 }
 
 export const BrowserControlsContext = createContext<BrowserControls | undefined>(undefined);

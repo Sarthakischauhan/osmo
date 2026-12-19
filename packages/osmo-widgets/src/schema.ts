@@ -91,7 +91,7 @@ const fraction = z.number().min(0).max(1);
  */
 export const browserAgentSchema = z
   .object({
-    kind: z.enum(["click", "type", "scroll", "key", "open"]),
+    kind: z.enum(["click", "type", "scroll", "key", "open", "hover"]),
     seq: z.number().int().min(0),
     x: fraction.optional(),
     y: fraction.optional(),
@@ -113,6 +113,23 @@ export const browserPropsSchema = z
     rule: z.enum(["allow", "ask", "deny"]).optional(),
     control: z.enum(["agent", "user"]).optional(),
     agent: browserAgentSchema.optional(),
+    // More than one tab: the strip above the page (the server sends null when it is back to one).
+    tabs: z
+      .array(z.object({ id: z.number().int().min(1), title: z.string().max(80), url: z.string(), active: z.boolean() }).strict())
+      .nullish(),
+    // A confirm or prompt the page waits on (null once it is answered).
+    dialog: z.object({ kind: z.enum(["confirm", "prompt"]), message: z.string().max(300) }).strict().nullish(),
+    // A site's bot check, CAPTCHA or block page in the agent's way (null once it is gone); `waiting` while the agent
+    // waits for the user to get past it.
+    block: z
+      .object({ kind: z.enum(["challenge", "captcha", "blocked"]), by: z.string().max(60), reason: z.string().max(200), waiting: z.boolean() })
+      .strict()
+      .nullish(),
+    // An offer to save the login the user just signed in with themselves (site and user name only; null once answered).
+    save_login: z
+      .object({ id: z.string().max(40), host: z.string().max(253), username: z.string().max(200), update: z.boolean() })
+      .strict()
+      .nullish(),
   })
   .strict();
 
@@ -154,6 +171,7 @@ export type ChartProps = z.infer<typeof chartPropsSchema>;
 export type HtmlProps = z.infer<typeof htmlPropsSchema>;
 export type BrowserProps = z.infer<typeof browserPropsSchema>;
 export type BrowserAgentAction = z.infer<typeof browserAgentSchema>;
+export type BrowserTab = NonNullable<BrowserProps["tabs"]>[number];
 export type AgendaProps = z.infer<typeof agendaPropsSchema>;
 export type WidgetAction = z.infer<typeof widgetActionSchema>;
 

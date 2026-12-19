@@ -25,6 +25,7 @@ from websockets.asyncio.server import ServerConnection, serve
 import symphony_server.voice.catalog
 from symphony_server.app import create_app
 from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore
+from symphony_server.keychain import Keychain
 from symphony_server.providers import TEXT_PROVIDERS
 from symphony_server.settings import Settings
 
@@ -209,6 +210,7 @@ def make_client(
     secret_store: SecretStore | None = None,
     context_limits: dict[str, int] | None = None,
     registry: ModelRegistry | None = None,
+    keychain: Keychain | None = None,
 ) -> TestClient:
     """The app with every outbound HTTP call answered by `handler` (by default: fail the test)."""
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -221,6 +223,7 @@ def make_client(
         secret_store=secret_store,
         context_limits=context_limits,
         registry=registry,
+        keychain=keychain,
     )
     # The address the desktop app uses: LocalAccess refuses any other Host.
     return LocalClient(app, base_url=LOCAL_BASE_URL)
@@ -237,3 +240,11 @@ def xai_key_store(key: str = "test-key") -> SecretStore:
 def client(grok: FakeGrok) -> Iterator[TestClient]:
     with make_client(Settings(), secret_store=xai_key_store()) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def quick_browser_settle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Browser actions wait a moment for what they set off; the fake Chrome sets nothing off."""
+    import symphony_server.browser.session as browser_session
+
+    monkeypatch.setattr(browser_session, "SETTLE_SECONDS", 0.0)
