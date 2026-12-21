@@ -37,7 +37,16 @@ export const CHANNELS = Object.freeze({
   // The overlay only listens; it sends nothing back.
   overlayAction: 'overlay:action',
   overlayClear: 'overlay:clear',
+  // main -> capture window (send): start streaming the primary display (with how), and stop.
+  captureStart: 'capture:start',
+  captureStop: 'capture:stop',
+  // capture window -> main (invoke): a frame of the screen that changed (or a keyframe), and why capture failed.
+  captureFrame: 'capture:frame',
+  captureFailed: 'capture:failed',
 });
+
+/** The most a stream frame may weigh (base64 JPEG), as the server accepts it (protocol.DesktopFrame). */
+export const FRAME_MAX_CHARS = 3_000_000;
 
 /**
  * What a renderer sees of the session.
@@ -177,4 +186,22 @@ export function validateCaptureResult(value) {
   onlyKeys(value, ['error'], 'capture result');
   if (value.error !== undefined && !isText(value.error)) throw new Error('Invalid capture result');
   return value;
+}
+
+/** A frame the capture window sends: the primary display as base64 JPEG, its size, how much of the screen changed since
+ * the last frame (0..1), and whether it is a keyframe of a still screen. Main forwards it as `desktop.frame`. */
+export function validateCaptureFrame(value) {
+  onlyKeys(value, ['image', 'width', 'height', 'motion', 'keyframe'], 'screen frame');
+  const { image, width, height, motion, keyframe } = value;
+  if (typeof image !== 'string' || !image.length || image.length > FRAME_MAX_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new Error('Invalid screen frame image');
+  if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192)) throw new Error('Invalid screen frame size');
+  if (!isFraction(motion)) throw new Error('Invalid screen frame motion');
+  if (keyframe !== undefined && typeof keyframe !== 'boolean') throw new Error('Invalid screen frame keyframe');
+  return { image, width, height, motion, keyframe: keyframe === true };
+}
+
+/** Why the capture window could not stream (shown in the log; computer support goes on without the stream). */
+export function validateCaptureFailure(value) {
+  if (typeof value !== 'string') throw new Error('Invalid capture failure');
+  return value.slice(0, 300);
 }

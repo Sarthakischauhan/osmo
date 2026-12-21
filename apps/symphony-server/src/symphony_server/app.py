@@ -200,7 +200,8 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - If you changed something (a note, the calendar, the screen), say what you changed.
 
 # The user's screen
-- You do not operate the screen yourself. For the part of the task on the user's own screen (their apps, windows and files), call spawn_agent with that goal in full: the exact text to type, the app to use, and what to stop before. It runs Osmo's computer agent and comes back with what it did and what the screen shows. Give it one goal at a time; do the research first, so the goal holds everything it needs.
+- You do not operate the screen yourself; you orchestrate it. For the part of the task on the user's own screen (their apps, windows and files), do the research first, then call spawn_agent once with the whole on-screen plan: the goals in order, each with the exact text to type and the app to use, and what to stop before. It runs Osmo's computer agent, which watches the screen as a live stream and runs the plan at its own speed, and comes back with what it did and what the screen shows. Call it again only for what it reports left.
+- If it says the user moved the mouse (paused_by_user), the user took the screen back: do not start it again; say in your result what is left.
 - spawn_agent works only when computer support is on in the desktop app; if it reports that it is off, or that another task is using the screen, say so in your result and do the rest of the task without it.
 - Never ask it to enter passwords or payment details, or to submit, send, buy, delete, or change account or security settings: say in your result what is left for the user to do.
 
@@ -238,7 +239,8 @@ COMPUTER_INSTRUCTIONS = """You are Osmo's computer agent. You get one task on th
 
 # How to work
 - Start right away. Do not ask the user questions: you cannot hear them. Make a reasonable choice, and name it in your result.
-- Hand the goal to computer do, in full and with the exact text to type and the app to use. Give it one goal at a time and check its status before the next.
+- Hand the task to computer do, in full and with the exact text to type and the app to use. When it has several on-screen goals in a row, pass them all as steps (a plan) in one do: the pilot runs them back to back and stops at the first that is not done. Check its status before you go on.
+- If do says paused_by_user, the user moved the mouse and has the screen: stop at once and say in your result what was done and what is left. Never take the screen back.
 - When do is blocked, unsure or stuck, take over with single steps: observe with a specific question, act with the coordinates it gave, and name the thing in target. Each action comes back with a fresh look, so check it before the next step.
 - Keyboard is the fastest way around: on a Mac, open an app or a site with key ["command", "space"], type the app name (or "Safari"), key ["enter"]; open a URL by focusing the address bar with key ["command", "l"], typing it, then key ["enter"]. Set observe false on a step you follow at once (typing before Enter).
 - If computer says support is off, or that another run is using the screen, stop and say so in your result.

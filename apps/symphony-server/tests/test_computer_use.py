@@ -73,7 +73,7 @@ class FakeDesktop:
         return {"ok": True}
 
     def acts(self) -> list[dict[str, Any]]:
-        return [action for action in self.sent if action["action"] not in ("observe", "screenshot")]
+        return [action for action in self.sent if action["action"] not in ("observe", "screenshot", "annotate")]
 
 
 class Scripted:
@@ -418,7 +418,7 @@ async def test_the_computer_tool_hands_a_goal_to_the_pilot_and_returns_its_repor
     try:
         result = json.loads(await tool.execute(sink=None, args={"action": "do", "goal": "open a new note", "app": "Notes"}))
         assert result["status"] == "done" and result["summary"] == "New note open" and result["app_in_front"] == "Notes"
-        assert json.loads(await tool.execute(sink=None, args={"action": "do"}))["error"] == "do needs goal"
+        assert json.loads(await tool.execute(sink=None, args={"action": "do"}))["error"] == "do needs goal or steps"
         bare = ComputerTool(Access(), desktops)  # type: ignore[arg-type]
         assert "no driver" in json.loads(await bare.execute(sink=None, args={"action": "do", "goal": "x"}))["error"]
         assert "2000" in json.loads(await tool.execute(sink=None, args={"action": "type", "text": "x" * 2001}))["error"]

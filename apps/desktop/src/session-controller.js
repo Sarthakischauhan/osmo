@@ -171,6 +171,15 @@ export function createSessionController({ url, createSocket, audio, desktop, onE
     /** The thread the workspace has open, or undefined for a new chat. */
     setOpenThread(threadId) { openThread = threadId; },
 
+    /** The screen stream's own events (`desktop.frame`, `desktop.user`), already validated by main: sent only while
+     * computer support is on and the session is connected, and dropped otherwise (a frame is only worth it now). */
+    desktopEvent(event) {
+      if (!desktopEnabled || !socket || snapshot.connection !== 'connected') return false;
+      if (event.type !== 'desktop.frame' && event.type !== 'desktop.user') return false;
+      sendJson(socket, event);
+      return true;
+    },
+
     /** Computer support was granted or revoked in main: Symphony is told, now and on the next session. */
     setDesktopEnabled(enabled) {
       desktopEnabled = enabled;

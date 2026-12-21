@@ -22,6 +22,20 @@ export function allowMicrophone(webContents, contents, permission, requestingOri
   return trustedFrame(page, origin);
 }
 
+/** Screen capture (`display-capture`, getDisplayMedia) for the one window `contents` (the hidden capture window), from
+ * this app's page only. Main's display-media handler then hands it the primary display; no other window may capture. */
+export function allowDisplayCapture(webContents, contents, permission, requestingOrigin, details, origin) {
+  if (!contents || webContents !== contents || permission !== 'display-capture') return false;
+  if (details?.isMainFrame === false) return false;
+  const page = details?.requestingUrl || details?.securityOrigin || requestingOrigin;
+  return trustedFrame(page, origin);
+}
+
+/** Whether two Electron frames (WebFrameMain) are the same frame. */
+export function sameFrame(a, b) {
+  return Boolean(a && b && a.processId === b.processId && a.routingId === b.routingId);
+}
+
 // The Spotify Web Playback SDK plays inside its own frame from this origin, within the workspace page.
 export const SPOTIFY_PLAYER_ORIGIN = 'https://sdk.scdn.co';
 

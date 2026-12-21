@@ -116,6 +116,25 @@ class DesktopResult(_Event):
     error: str | None = Field(default=None, max_length=2000)
 
 
+class DesktopFrame(_Event):
+    """A frame of the screen stream (computer_use.stream): the primary display, base64 JPEG, sent while computer support
+    is on whenever it changed (`motion`: how much of the screen, 0..1) or as a keyframe of a still screen."""
+
+    type: Literal["desktop.frame"]
+    image: str = Field(min_length=1, max_length=3_000_000)
+    width: int = Field(gt=0, le=8192)
+    height: int = Field(gt=0, le=8192)
+    motion: float = Field(ge=0, le=1)
+    keyframe: bool = False
+
+
+class DesktopUser(_Event):
+    """The user moved the pointer while computer support was on (not the agent): the screen is theirs first."""
+
+    type: Literal["desktop.user"]
+    kind: Literal["pointer"] = "pointer"
+
+
 class DesktopRequest(_Event):
     type: Literal["desktop.request"] = "desktop.request"
     requestId: str
@@ -177,6 +196,8 @@ ClientEvent = Annotated[
         VoicePreviewRequest,
         DesktopConfigure,
         DesktopResult,
+        DesktopFrame,
+        DesktopUser,
     ],
     Field(discriminator="type"),
 ]

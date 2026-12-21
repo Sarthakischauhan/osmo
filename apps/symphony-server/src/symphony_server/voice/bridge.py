@@ -44,7 +44,9 @@ from symphony_server.protocol import (
     BrowserScroll,
     BrowserTakeover,
     DesktopConfigure,
+    DesktopFrame,
     DesktopResult,
+    DesktopUser,
     Interrupt,
     ModelsEvent,
     MusicState,
@@ -201,6 +203,10 @@ class VoiceBridge:
             self.desktop.configure(event.enabled)
         elif isinstance(event, DesktopResult):
             self.desktop.resolve(event)
+        elif isinstance(event, DesktopFrame):
+            self.desktop.frame(event)
+        elif isinstance(event, DesktopUser):
+            self.desktop.user()
         elif isinstance(event, SessionStart):
             await self.start(event)
         elif isinstance(event, SessionEnd):

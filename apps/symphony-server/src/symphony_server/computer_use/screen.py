@@ -62,6 +62,14 @@ class Observation(BaseModel):
     ms: int = 0
     # A screenshot (base64 JPEG), only when a driver asked for one; never kept past the step.
     image: str | None = None
+    # What the screen stream adds (computer_use.stream), when the desktop app streams the screen; None without it.
+    # `clip`: up to 3 frames (base64 JPEG), oldest first, showing the last step happen: before, during, now.
+    # `moving`: the screen is still changing (loading, animating). `step_changed`: the last step changed the pixels.
+    # `pixels_only`: it changed the pixels but no control the desktop app can read (a canvas, a game, a video).
+    clip: list[str] = Field(default_factory=list, max_length=3)
+    moving: bool | None = None
+    step_changed: bool | None = None
+    pixels_only: bool = False
 
     @classmethod
     def parse(cls, value: dict[str, Any]) -> Observation:

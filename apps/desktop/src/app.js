@@ -5,9 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAudioPort } from './audio-port.js';
 import { createActionOverlay, pointerOn } from './overlay.js';
-import { allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, trustedFrame, validateAction } from './policy.js';
+import { allowDisplayCapture, allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, sameFrame, trustedFrame, validateAction } from './policy.js';
 import { pythonExecutable, socketProtocols, startServer, tokenCookie, withToken } from './server.js';
-import { CHANNELS, validateAudioFrame, validateBoxHeight, validateCaptureResult, validateClientEvent, validateOpenThread, validateOrbMove, validateStart } from './session-contract.js';
+import { CHANNELS, validateAudioFrame, validateBoxHeight, validateCaptureFailure, validateCaptureFrame, validateCaptureResult, validateClientEvent, validateOpenThread, validateOrbMove, validateStart } from './session-contract.js';
+import { createPointerWatch, streamOptions } from './stream.js';
 import { createSessionController } from './session-controller.js';
 import { createAutomationTray } from './tray.js';
 import { SWITCH_ACCELERATOR, createWindowSwitch } from './window-mode.js';
@@ -24,13 +25,15 @@ const STOP_SHORTCUT = 'CommandOrControl+Shift+Escape';
  * computer-support consent and the stop shortcut; the windows only show and ask. A third, hidden window is the
  * session's microphone and speakers: main has no audio of its own, so that page captures and plays over IPC. A fourth,
  * the overlay, covers the primary display while computer support is on and draws what the agent does there; it never
- * takes the mouse or the focus, and only listens.
+ * takes the mouse or the focus, and only listens. A fifth, hidden, is the screen stream: while computer support is on
+ * it captures the primary display and sends the frames that changed, which main forwards to Symphony (stream.js).
  */
 export function runApp() {
   let workspace;
   let floating;
   let audioWindow;
   let overlayWindow;
+  let captureWindow;
   let orbBounds;
   let boxHeight = 0;
   let switcher;
@@ -74,6 +77,23 @@ export function runApp() {
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     pointer: () => pointerOn(screen.getCursorScreenPoint(), screen.getPrimaryDisplay().bounds),
   });
+  // The screen stream (OSMO_SCREEN_STREAM=0 turns it off) and the watch on the user's pointer that goes with it.
+  const streaming = streamOptions();
+  const pointerWatch = createPointerWatch({
+    read: () => screen.getCursorScreenPoint(),
+    busy: () => busy,
+    onUser: () => session.desktopEvent({ type: 'desktop.user', kind: 'pointer' }),
+  });
+  const captureReady = () => captureWindow !== undefined && !captureWindow.isDestroyed() && live(captureWindow.webContents);
+  function startStream() {
+    if (!streaming.enabled) return;
+    pointerWatch.start();
+    if (captureReady()) captureWindow.webContents.send(CHANNELS.captureStart, streaming);
+  }
+  function stopStream() {
+    pointerWatch.stop();
+    if (captureReady()) captureWindow.webContents.send(CHANNELS.captureStop);
+  }
   const session = createSessionController({
     url: `${origin.replace(/^http/, 'ws')}/ws`,
     // The token is known once the server is up; the socket opens only after that.
@@ -89,6 +109,7 @@ export function runApp() {
     enabled = false;
     epoch++;
     worker?.kill();
+    stopStream();
     overlay.clear();
     overlay.hide();
     session.setDesktopEnabled(false);
@@ -177,6 +198,8 @@ export function runApp() {
       return result;
     } finally {
       busy = false;
+      // Input may have moved the pointer: that move is the agent's, not the user's.
+      if (!['screenshot', 'observe'].includes(action.action)) pointerWatch.agentMoved();
       overlay.after(action);
     }
   }
@@ -201,6 +224,7 @@ export function runApp() {
         enabled = true;
         session.setDesktopEnabled(true);
         overlay.show();
+        startStream();
         workspace.webContents.send('desktop:status', status());
       }
     }
@@ -221,6 +245,16 @@ export function runApp() {
   ipcMain.handle(CHANNELS.audioFrame, (event, pcm16) => { authorize(event, audioWindow); audio.frame(validateAudioFrame(pcm16)); });
   // The audio renderer's echo guard heard the user talk over Osmo; it already stopped playback.
   ipcMain.handle(CHANNELS.audioBargeIn, event => { authorize(event, audioWindow); session.bargedIn(); });
+  // The capture window's own: a frame of the screen goes to Symphony only while computer support is on.
+  ipcMain.handle(CHANNELS.captureFrame, (event, frame) => {
+    authorize(event, captureWindow);
+    if (!enabled) return false;
+    return session.desktopEvent({ type: 'desktop.frame', ...validateCaptureFrame(frame) });
+  });
+  ipcMain.handle(CHANNELS.captureFailed, (event, reason) => {
+    authorize(event, captureWindow);
+    console.warn('The screen stream stopped; computer support goes on with screenshots:', validateCaptureFailure(reason));
+  });
   // The orb window's own: double-click opens the workspace; the hover box asks for room and learns which side it got;
   // a drag moves the orb, and the window (with any open box) follows it.
   const place = () => {
@@ -270,7 +304,8 @@ export function runApp() {
     // workspace's music player, and nothing else.
     const allow = (wc, permission, requestingOrigin, details) =>
       allowMicrophone(wc, contents, permission, requestingOrigin, details, origin)
-      || allowMediaKeys(wc, workspace?.webContents, permission, requestingOrigin, details, origin);
+      || allowMediaKeys(wc, workspace?.webContents, permission, requestingOrigin, details, origin)
+      || allowDisplayCapture(wc, captureWindow?.webContents, permission, requestingOrigin, details, origin);
     contents.session.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => allow(wc, permission, requestingOrigin, details));
     contents.session.setPermissionRequestHandler((wc, permission, callback, details) => callback(allow(wc, permission, '', details)));
     secure(audioWindow, { revokeOnNavigation: false });
@@ -280,6 +315,38 @@ export function runApp() {
     // Opt-in local audio metrics without logging raw PCM or recognized speech.
     const audioUrl = process.env.OSMO_AUDIO_DEBUG === '1' ? `${origin}/?debugAudio=1#audio` : `${origin}/#audio`;
     void audioWindow.loadURL(audioUrl);
+  }
+
+  /**
+   * The hidden window that streams the screen: the only one that may capture it, only the primary display, and only
+   * while computer support is on (main starts and stops it). Its frames come back over IPC and main forwards them.
+   */
+  function createCapture() {
+    captureWindow = new BrowserWindow({
+      show: false, width: 200, height: 200, skipTaskbar: true,
+      webPreferences: { ...webPreferences, preload: path.join(here, 'capture-preload.cjs'), backgroundThrottling: false },
+    });
+    const contents = captureWindow.webContents;
+    // getDisplayMedia in that window gets the primary display, with no picker; any other caller gets nothing.
+    contents.session.setDisplayMediaRequestHandler(async (request, callback) => {
+      try {
+        if (!captureReady() || !enabled || !sameFrame(request.frame, contents.mainFrame) || !trustedFrame(request.frame?.url, origin)) { callback({}); return; }
+        const display = screen.getPrimaryDisplay();
+        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+        const source = sources.find(item => item.display_id === String(display.id)) ?? sources[0];
+        callback(source ? { video: source } : {});
+      } catch { callback({}); }
+    }, { useSystemPicker: false });
+    secure(captureWindow, { revokeOnNavigation: false, revokeOnCrash: false });
+    // A crashed capture page only means screenshots again: reload it, and stream again if computer support is on.
+    let reloads = 0;
+    contents.on('render-process-gone', () => {
+      if (reloads++ >= 3 || !captureReady()) return;
+      contents.once('did-finish-load', () => { if (enabled) startStream(); });
+      captureWindow.reload();
+    });
+    captureWindow.on('closed', () => { captureWindow = undefined; });
+    void captureWindow.loadURL(`${origin}/#capture`);
   }
 
   function createWorkspace() {
@@ -381,6 +448,7 @@ export function runApp() {
       createWorkspace();
       createFloating();
       createOverlay();
+      createCapture();
       switcher = createWindowSwitch({ full: workspace, orb: floating });
       switcher.toOrb();
       if (!globalShortcut.register(STOP_SHORTCUT, revoke)) {
