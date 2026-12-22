@@ -165,6 +165,9 @@ class Settings:
     computer_model: str | None = None
     typesafe_api_key: str | None = field(default=None, repr=False)
     jev_model: str = DEFAULT_JEV_MODEL
+    # Seconds the pilot waits, with a countdown on screen, before a confirmed step that sends, buys or deletes
+    # (OSMO_COMPUTER_REVIEW_S, default 3; 0 turns the review window off).
+    computer_review_s: float = 3.0
     # A Chrome or Chromium executable the agent browser launches (OSMO_BROWSER_PATH, else the first one `find_chrome`
     # finds); the browser tools fail without it.
     browser_path: str | None = None
@@ -228,6 +231,7 @@ class Settings:
             computer_model=os.getenv("OSMO_COMPUTER_MODEL") or None,
             typesafe_api_key=os.getenv("TYPESAFE_API_KEY") or None,
             jev_model=os.getenv("OSMO_JEV_MODEL") or DEFAULT_JEV_MODEL,
+            computer_review_s=max(0.0, min(30.0, float(os.getenv("OSMO_COMPUTER_REVIEW_S") or 3.0))),
             browser_path=os.getenv("OSMO_BROWSER_PATH") or find_chrome(),
             browser_profile=browser_profile(os.getenv("OSMO_BROWSER_PROFILE")),
             browser_visible=os.getenv("OSMO_BROWSER_VISIBLE", "0") == "1",

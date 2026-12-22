@@ -119,3 +119,22 @@ test('what main shows on the overlay arrives on the contract channels, and each 
   for (const drop of drops) drop();
   assert.equal(listening.size, 0);
 });
+
+test('the capture window gets its own object: it sends frames and failures, and hears start and stop', async () => {
+  const { api, exposed, invoked, listening } = load('capture-preload.cjs', 'osmoCapture');
+  assert.deepEqual(Object.keys(exposed), ['osmoCapture']);
+  assert.deepEqual(Object.keys(api).sort(), ['failed', 'frame', 'onStart', 'onStop']);
+  const frame = { image: 'abc', width: 10, height: 10, motion: 0.5, keyframe: false };
+  await api.frame(frame);
+  await api.failed('no screen');
+  assert.deepEqual(invoked, [[CHANNELS.captureFrame, frame], [CHANNELS.captureFailed, 'no screen']]);
+  const seen = [];
+  const dropStart = api.onStart(options => seen.push(['start', options]));
+  const dropStop = api.onStop(value => seen.push(['stop', value]));
+  listening.get(CHANNELS.captureStart)({}, { fps: 8 });
+  listening.get(CHANNELS.captureStop)({}, 'ignored');
+  assert.deepEqual(seen, [['start', { fps: 8 }], ['stop', undefined]]);
+  dropStart();
+  dropStop();
+  assert.equal(listening.size, 0);
+});

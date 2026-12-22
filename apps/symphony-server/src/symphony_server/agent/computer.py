@@ -30,8 +30,8 @@ from core_harness import Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from symphony_server.agent.link import RUN_ID, RUN_MODEL, RUN_THREAD
-from symphony_server.computer_use import DriverContext, Goal, Limits, Pilot, build_drivers
-from symphony_server.protocol import DesktopRequest, DesktopResult
+from symphony_server.computer_use import DriverContext, Goal, Limits, Pilot, ScreenStream, build_drivers
+from symphony_server.protocol import DesktopFrame, DesktopRequest, DesktopResult
 from symphony_server.providers import TEXT_PROVIDERS, ModelAccess
 from symphony_server.settings import Settings
 
@@ -43,6 +43,11 @@ SETTLE_S = 0.6
 SCREENSHOT_MAX = 4_000_000
 NOT_ENABLED = "Computer support is off. Ask the user to turn it on in the Osmo desktop app (Computer support), then try again."
 SCREEN_BUSY = "Another agent run ({holder}) is using the screen. Wait until it is done, or ask the user whether to cancel it."
+# How long a run waits for the screen while another run holds it, before it is told the screen is busy.
+SCREEN_WAIT_S = 30.0
+SCREEN_WAIT_POLL_S = 0.25
+# The most goals one `do` plan may hold.
+PLAN_MAX = 12
 DEFAULT_LOOK = "Describe the screen: the app in front, its window, and the controls that matter, with click targets."
 AFTER_ACTION_LOOK = "Did the last action work? Say what changed and describe the controls that matter now, with click targets."
 VISION_PROMPT = (
@@ -60,15 +65,28 @@ class DesktopSession:
         self.emit = emit
         self.enabled = False
         self.pending: dict[str, asyncio.Future[DesktopResult]] = {}
+        # The screen as the desktop app streams it (desktop.frame) while computer support is on; empty without it.
+        self.stream = ScreenStream()
 
     def configure(self, enabled: bool) -> None:
         """Turn computer support on or off; turning it off fails every request still waiting."""
         self.enabled = enabled
         if not enabled:
+            self.stream.clear()
             for future in tuple(self.pending.values()):
                 if not future.done():
                     future.set_exception(RuntimeError("Computer support stopped"))
             self.pending.clear()
+
+    def frame(self, event: DesktopFrame) -> None:
+        """A frame of the screen stream; dropped unless computer support is on."""
+        if self.enabled:
+            self.stream.add(event.image, event.width, event.height, event.motion, event.keyframe)
+
+    def user(self) -> None:
+        """The user moved the pointer: a pilot on this desktop gives the screen back."""
+        if self.enabled:
+            self.stream.user_input()
 
     def resolve(self, result: DesktopResult) -> None:
         future = self.pending.get(result.requestId)
@@ -131,6 +149,25 @@ class Desktops:
         if self.holder == run_id:
             self.holder = None
 
+    async def acquire(self, run_id: str, wait: float = SCREEN_WAIT_S, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> str | None:
+        """Hold the screen for `run_id`, waiting up to `wait` seconds for the run that holds it to finish: runs take the
+        screen in turn instead of failing at once. The run that still holds it when the wait runs out, else None."""
+        waited = 0.0
+        while (holder := self.claim(run_id)) is not None and waited < wait:
+            await sleep(SCREEN_WAIT_POLL_S)
+            waited += SCREEN_WAIT_POLL_S
+        return holder
+
+
+class PlanStep(BaseModel):
+    """One goal of a `do` plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal: str = Field(min_length=1, max_length=2000)
+    text: str = Field(default="", max_length=20000)
+    app: str = Field(default="", max_length=80)
+
 
 class ComputerArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -139,6 +176,7 @@ class ComputerArgs(BaseModel):
     goal: str = Field(default="", max_length=2000, description="do: what to get done on screen, in full (\"open Notes and make a new note with this text\").")
     app: str = Field(default="", max_length=80, description="do: the app to use, by its name (\"Notes\"), when the goal needs one.")
     confirmed: bool = Field(default=False, description="do: the user already confirmed a step that sends, posts, buys or deletes.")
+    steps: list[PlanStep] = Field(default_factory=list, max_length=PLAN_MAX, description="do: a plan instead of one goal: on-screen goals run in order (each with its own text and app), stopping at the first that is not done.")
     question: str = Field(default="", max_length=2000, description="What to find out on screen (observe), or what to check after the action.")
     target: str = Field(default="", max_length=200, description="What you act on, in a few words (\"the Safari icon\"); the user sees it on screen beside the cursor.")
     x: float = Field(default=0, ge=0, le=1)
@@ -152,7 +190,7 @@ class ComputerArgs(BaseModel):
 
 
 # The arguments each action must be given, and what the desktop app is sent for it.
-REQUIRED: dict[str, set[str]] = {"do": {"goal"}, "click": {"x", "y"}, "type": {"text"}, "key": {"keys"}, "scroll": {"amount"}}
+REQUIRED: dict[str, set[str]] = {"click": {"x", "y"}, "type": {"text"}, "key": {"keys"}, "scroll": {"amount"}}
 SENT: dict[str, set[str]] = {"click": {"action", "x", "y", "button"}, "type": {"action", "text"}, "key": {"action", "keys"}, "scroll": {"action", "amount"}}
 # The longest label the desktop app shows beside its cursor.
 LABEL_MAX = 200
@@ -164,7 +202,7 @@ def label(target: str) -> str:
     return " ".join(visible.split())[:LABEL_MAX].rstrip()
 
 DESCRIPTION = """Operate the user's real screen (their Mac or PC) through the Osmo desktop app, when computer support is on.
-- do: get a goal done on screen (goal, and text to type, app to use when there are). A fast pilot reads the app's controls and clicks, types and presses keys until the goal is done, then reports what it did and what the screen shows. Use it first for anything on screen. Its status says what happened: done, blocked, unsure, needs_confirmation (ask nothing; say in your result what the user must confirm), stuck or limit.
+- do: get a goal done on screen (goal, and text to type, app to use when there are). A fast pilot watches the screen as a live stream, reads the app's controls and clicks, types and presses keys until the goal is done, then reports what it did and what the screen shows. Use it first for anything on screen. For several goals in a row, pass them as steps (a plan): they run one after another at the pilot's speed and stop at the first that is not done. Its status says what happened: done, blocked, unsure, needs_confirmation (ask nothing; say in your result what the user must confirm), paused_by_user (the user moved the mouse: stop and say what is left), stuck or limit.
 - observe: look at the screen and answer `question` (what is where, with click targets as normalized x,y in 0..1).
 - click (x, y, button), type (text, ASCII only), key (keys: one chord such as ["command", "space"] or ["enter"]), scroll (amount), wait (seconds).
 - Every action is followed by a fresh look that answers `question` (or says what changed), so you see the result in the same step.
@@ -174,9 +212,10 @@ DESCRIPTION = """Operate the user's real screen (their Mac or PC) through the Os
 class ComputerTool(Tool):
     """The agent's tool for the user's screen (see the module docstring)."""
 
-    def __init__(self, access: ModelAccess, desktops: Desktops, vision_model: str | None = None, pilot: Pilot | None = None) -> None:
+    def __init__(self, access: ModelAccess, desktops: Desktops, vision_model: str | None = None, pilot: Pilot | None = None, screen_wait: float = SCREEN_WAIT_S) -> None:
         super().__init__(name="computer", description=DESCRIPTION, parameters=ComputerArgs.model_json_schema())
         self.access, self.desktops, self.vision_model, self.pilot = access, desktops, vision_model, pilot
+        self.screen_wait = screen_wait
 
     async def execute(self, *, sink: Any, args: dict[str, Any]) -> str:
         del sink
@@ -186,6 +225,8 @@ class ComputerTool(Tool):
             problems = [f"{'.'.join(map(str, error['loc'])) or 'arguments'}: {error['msg']}" for error in exc.errors()[:3]]
             return json.dumps({"error": "; ".join(problems)})
         missing = REQUIRED.get(command.action, set()) - command.model_fields_set
+        if command.action == "do" and not command.goal and not command.steps:
+            missing = {"goal or steps"}
         if missing:
             return json.dumps({"error": f"{command.action} needs {', '.join(sorted(missing))}"})
         if command.action == "type" and len(command.text) > 2000:
@@ -194,7 +235,7 @@ class ComputerTool(Tool):
         if desktop is None:
             return json.dumps({"error": NOT_ENABLED})
         # Looking is acting too: a look taken while another run moves the mouse is already out of date.
-        if (run_id := RUN_ID.get()) is not None and (holder := self.desktops.claim(run_id)) is not None:
+        if (run_id := RUN_ID.get()) is not None and (holder := await self.desktops.acquire(run_id, self.screen_wait)) is not None:
             return json.dumps({"error": SCREEN_BUSY.format(holder=holder)})
         if command.action == "do":
             return json.dumps(await self.do(desktop, command))
@@ -225,9 +266,11 @@ class ComputerTool(Tool):
         """The goal, driven by the pilot until it is done or cannot go on; its report."""
         if self.pilot is None:
             return {"error": "Computer use has no driver here (OSMO_COMPUTER_DRIVERS); use observe and the single steps."}
-        goal = Goal(goal=command.goal, text=command.text, app=command.app)
         try:
-            outcome = await self.pilot.run(desktop, goal, confirmed=command.confirmed)
+            if command.steps:
+                goals = [Goal(goal=step.goal, text=step.text, app=step.app) for step in command.steps]
+                return (await self.pilot.run_plan(desktop, goals, confirmed=command.confirmed)).report()
+            outcome = await self.pilot.run(desktop, Goal(goal=command.goal, text=command.text, app=command.app), confirmed=command.confirmed)
         except RuntimeError as exc:
             # Usually the first look: Accessibility not allowed, or a desktop app without `observe`.
             return {"error": str(exc), "hint": "If the screen cannot be read this way, use observe and the single steps."}
@@ -248,7 +291,9 @@ class ComputerTool(Tool):
             raise RuntimeError(f"Unknown vision model {model!r}; use a provider:model identifier")
         if not await self.access.prepare(provider):
             raise RuntimeError(f"Connect {provider} in Providers to read the screen with {model}")
-        shot = await desktop.request({"action": "screenshot"})
+        # The stream's newest frame is the screen now, with no round trip; a screenshot only without one.
+        frame = desktop.stream.now()
+        shot: dict[str, Any] = {"image": frame.image, "width": frame.width, "height": frame.height} if frame else await desktop.request({"action": "screenshot"})
         image = shot.get("image")
         if not isinstance(image, str) or not image or len(image) > SCREENSHOT_MAX:
             raise RuntimeError("The desktop app sent no usable screenshot")
@@ -285,4 +330,4 @@ def computer_pilot(settings: Settings, http: Any, access: ModelAccess) -> Pilot 
         jev_model=settings.jev_model,
     )
     drivers = build_drivers(settings.computer_drivers, context)
-    return Pilot(drivers, Limits()) if drivers else None
+    return Pilot(drivers, Limits(), review_s=settings.computer_review_s) if drivers else None
