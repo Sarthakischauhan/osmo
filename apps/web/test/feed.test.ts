@@ -35,7 +35,7 @@ describe("reduceFeed", () => {
     feed = reduceFeed(feed, { type: "transcript.delta", role: "assistant", text: "I just want to know, " });
     feed = reduceFeed(feed, { type: "transcript.delta", role: "user", text: "What do you mean?", itemId: "u1", final: true });
     feed = reduceFeed(feed, { type: "transcript.delta", role: "assistant", text: "or just a chat." });
-    expect(feed.turns.map((turn) => (turn.role === "approval" ? "" : `${turn.role}:${turn.text}`))).toEqual([
+    expect(feed.turns.map((turn) => (turn.role === "user" || turn.role === "assistant" ? `${turn.role}:${turn.text}` : ""))).toEqual([
       "user:What do you mean?",
       "assistant:I just want to know, or just a chat.",
     ]);

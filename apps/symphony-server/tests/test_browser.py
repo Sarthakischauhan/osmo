@@ -191,12 +191,24 @@ class FakeChrome:
 
         asyncio.run_coroutine_threadsafe(send(), self.loop).result(5)
 
+    def push(self, method: str, params: dict[str, Any], session: str | None = "S1") -> None:
+        """Chrome sends an event of its own accord (a dialog, a tab opening), on a page's session or the browser's."""
+        body: dict[str, Any] = {"method": method, "params": params, **({"sessionId": session} if session else {})}
+
+        async def send() -> None:
+            for connection in self.connections:
+                await connection.send(json.dumps(body))
+
+        asyncio.run_coroutine_threadsafe(send(), self.loop).result(5)
+
     async def handle(self, connection: ServerConnection) -> None:
         self.connections.add(connection)
         try:
             async for raw in connection:
                 message = json.loads(raw)
                 method, params = message["method"], message["params"]
+                # A page's events come on the session (tab) the command was sent to.
+                session = message.get("sessionId") or "S1"
                 self.calls.append((method, params))
                 if method in self.stall:
                     continue
@@ -208,9 +220,9 @@ class FakeChrome:
                 # Chrome holds requests only once Fetch interception is on.
                 intercepting = "Fetch.enable" in self.methods()
                 if found is None and intercepting and method == "Page.navigate" and urlsplit(params["url"]).scheme in ("http", "https"):
-                    self.navigations.add(asyncio.ensure_future(self.navigate_through(connection, message["id"], params["url"])))
+                    self.navigations.add(asyncio.ensure_future(self.navigate_through(connection, message["id"], params["url"], session)))
                     continue
-                result, after = ((found(params) if callable(found) else found), []) if found is not None else self.answer(method, params)
+                result, after = ((found(params) if callable(found) else found), []) if found is not None else self.answer(method, params, session)
                 await connection.send(json.dumps({"id": message["id"], "result": result}))
                 for event in after:
                     await connection.send(json.dumps(event))
@@ -244,7 +256,7 @@ class FakeChrome:
         async with asyncio.timeout(5):
             return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(wait(), self.loop))
 
-    async def navigate_through(self, connection: ServerConnection, message_id: int, url: str) -> None:
+    async def navigate_through(self, connection: ServerConnection, message_id: int, url: str, session: str = "S1") -> None:
         """Page.navigate with each hop paused first; a failed hop ends it with Chrome's ERR_BLOCKED_BY_CLIENT."""
         hop = url
         while True:
@@ -256,14 +268,14 @@ class FakeChrome:
             if hop not in self.redirects:
                 break
             hop = self.redirects[hop]
-        result, after = self.answer("Page.navigate", {"url": hop})
+        result, after = self.answer("Page.navigate", {"url": hop}, session)
         await connection.send(json.dumps({"id": message_id, "result": result}))
         for event in after:
             await connection.send(json.dumps(event))
 
-    def answer(self, method: str, params: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    def answer(self, method: str, params: dict[str, Any], session: str = "S1") -> tuple[dict[str, Any], list[dict[str, Any]]]:
         def event(name: str, body: dict[str, Any]) -> dict[str, Any]:
-            return {"method": name, "params": body, "sessionId": "S1"}
+            return {"method": name, "params": body, "sessionId": session}
 
         def frame(number: int) -> list[dict[str, Any]]:
             return [event("Page.screencastFrame", {"data": FRAMES[number - 1], "sessionId": number, "metadata": VIEWPORT})] if number <= len(FRAMES) else []
@@ -368,8 +380,10 @@ async def test_tools_drive_the_page_and_the_widget_streams_every_frame(chrome: F
         "text": "Boots\n$80",
         "elements": [{"ref": 2, "role": "textbox", "name": "Search products"}, {"ref": 3, "role": "button", "name": "Buy now"}],
     }
-    assert await use(sessions, "browser_type", ref=2, target="the search box", text="boots", submit=True) == {"typed_into": "the search box"}
-    assert await use(sessions, "browser_click", ref=3, target="Buy now") == {"clicked": "Buy now"}
+    # An action reports the page it left (Chrome's own page here, which stays put).
+    after = {"url": PAGE, "title": "Shop"}
+    assert await use(sessions, "browser_type", ref=2, target="the search box", text="boots", submit=True) == {"typed_into": "the search box", **after}
+    assert await use(sessions, "browser_click", ref=3, target="Buy now") == {"clicked": "Buy now", **after}
     assert await use(sessions, "browser_scroll", direction="down") == {"scrolled": "down"}
 
     # The widget is rendered once, live and empty, then each frame and the page address update it.

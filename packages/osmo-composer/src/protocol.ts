@@ -160,6 +160,12 @@ export const usageRecordSchema = z.object({
 });
 export type UsageRecord = z.infer<typeof usageRecordSchema>;
 
+export const agentPlanStepSchema = z.object({
+  text: z.string(),
+  status: z.enum(["pending", "active", "done", "skipped"]),
+});
+export type AgentPlanStep = z.infer<typeof agentPlanStepSchema>;
+
 export const serverEventSchema = z.discriminatedUnion("type", [
   // `music_play` / `music_control`: what the app's music player should do.
   musicCommandSchema,
@@ -219,6 +225,19 @@ export const serverEventSchema = z.discriminatedUnion("type", [
     digest: z.string().optional(),
   }),
   z.object({ type: z.literal("approval.resolved"), approvalId: z.string(), runId: z.string(), approved: z.boolean() }),
+  // An agent run's plan (`update_plan`): its steps in order, the whole list each time it changes.
+  z.object({ type: z.literal("agent.plan"), runId: z.string(), steps: z.array(agentPlanStepSchema) }),
+  // An agent run asks the user one question (`ask_user`): answer with `POST /api/runs/{runId}/reply` or by voice.
+  z.object({
+    type: z.literal("agent.question"),
+    runId: z.string(),
+    requestId: z.string(),
+    question: z.string(),
+    choices: z.array(z.string()).default([]),
+    // "handoff": the run waits for the user to do a step in the browser (a site's bot check, a sign-in).
+    kind: z.enum(["question", "handoff"]).default("question"),
+  }),
+  z.object({ type: z.literal("agent.answered"), runId: z.string(), requestId: z.string(), answer: z.string() }),
   // A voice response or agent turn on this thread used tokens; the usage dialog ticks.
   z.object({ type: z.literal("usage"), usage: usageRecordSchema }),
   // Answer to a `voice.preview` request: base64 PCM16 (24 kHz mono, ~2 s) or an error.

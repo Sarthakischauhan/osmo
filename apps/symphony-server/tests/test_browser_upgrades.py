@@ -154,6 +154,8 @@ async def test_back_forward_press_select_and_wait(chrome: FakeChrome) -> None:
     def evaluate(params: dict[str, Any]) -> dict[str, Any]:
         if "location.href" in params["expression"]:
             return {"result": {"value": {"url": PAGE, "title": "Shop", "text": "Boots"}}}
+        if params["expression"] == "document.readyState":
+            return {"result": {"value": "complete"}}
         polls.append(params["expression"])
         return {"result": {"value": len(polls) >= 2}}
 
@@ -177,14 +179,14 @@ async def test_back_forward_press_select_and_wait(chrome: FakeChrome) -> None:
     assert chrome.params("Page.navigateToHistoryEntry") == [{"entryId": 10}]
     assert "no page to go forward" in (await use(sessions, "browser_forward"))["error"]
 
-    assert await use(sessions, "browser_press", key="Escape", target="close the menu") == {"pressed": "Escape"}
+    assert await use(sessions, "browser_press", key="Escape", target="close the menu") == {"pressed": "Escape", "url": PAGE, "title": "Shop"}
     assert [(p["type"], p["key"], p["windowsVirtualKeyCode"]) for p in chrome.params("Input.dispatchKeyEvent")] == [
         ("rawKeyDown", "Escape", 27),
         ("keyUp", "Escape", 27),
     ]
     assert "error" in await use(sessions, "browser_press", key="F12", target="devtools")
 
-    assert await use(sessions, "browser_select", ref=4, option="42") == {"selected": "Size 42"}
+    assert await use(sessions, "browser_select", ref=4, option="42") == {"selected": "Size 42", "url": PAGE, "title": "Shop"}
     assert "Size 42" in (await use(sessions, "browser_select", ref=4, option="45"))["error"]
 
     assert await use(sessions, "browser_wait", text='He said "hi"', seconds=2) == {"found": True}
@@ -220,7 +222,7 @@ async def test_password_and_card_fields_are_marked_and_never_typed_into(chrome: 
         assert f"{kind} field" in refused["error"] and "take over" in refused["error"]
     # Nothing was focused or typed: the secret never reached the page, nor anything sent by the model about it.
     assert chrome.params("Input.insertText") == [] and chrome.params("DOM.focus") == []
-    assert await use(sessions, "browser_type", ref=2, target="search", text="boots") == {"typed_into": "search"}
+    assert await use(sessions, "browser_type", ref=2, target="search", text="boots") == {"typed_into": "search", "url": PAGE, "title": "Shop"}
     await sessions.close_all()
 
 
@@ -396,7 +398,7 @@ async def test_take_over_marks_the_widget_and_refuses_agent_tools(chrome: FakeCh
     assert "taken over" in refused["error"] and chrome.params("Input.dispatchMouseEvent") == []
     await sessions.take_over("thread-take", False)
     assert {"control": "agent"} in shown.updates()
-    assert await use(sessions, "browser_click", ref=3, target="Buy now") == {"clicked": "Buy now"}
+    assert await use(sessions, "browser_click", ref=3, target="Buy now") == {"clicked": "Buy now", "url": PAGE, "title": "Shop"}
     await sessions.take_over("thread-none", True)  # no browser there: nothing happens
     await sessions.close_all()
 

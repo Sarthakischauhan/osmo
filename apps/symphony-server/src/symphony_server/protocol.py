@@ -280,6 +280,40 @@ class AgentUpdate(_Event):
     result: str | None = None
 
 
+class AgentPlanStep(BaseModel):
+    text: str
+    status: Literal["pending", "active", "done", "skipped"]
+
+
+class AgentPlan(_Event):
+    """A background run showed (or updated) its plan: the steps it means to take and where it is."""
+
+    type: Literal["agent.plan"] = "agent.plan"
+    runId: str
+    steps: list[AgentPlanStep]
+
+
+class AgentQuestion(_Event):
+    """A background run asks the user something and waits (`POST /api/runs/{runId}/reply`, or `answer_agent`).
+    `kind` is "handoff" when it waits for the user to do a step in the browser (a bot check, a sign-in)."""
+
+    type: Literal["agent.question"] = "agent.question"
+    runId: str
+    requestId: str
+    question: str
+    choices: list[str] = []
+    kind: Literal["question", "handoff"] = "question"
+
+
+class AgentAnswered(_Event):
+    """A run's question was answered (here or on another screen): its prompt goes away."""
+
+    type: Literal["agent.answered"] = "agent.answered"
+    runId: str
+    requestId: str
+    answer: str
+
+
 class ApprovalRequest(_Event):
     """An agent run waits for the user to approve a risky step (`POST /api/approvals/{approvalId}`)."""
 
@@ -318,6 +352,9 @@ ServerEvent = Union[
     VoicePreviewResult,
     ThreadEvent,
     AgentUpdate,
+    AgentPlan,
+    AgentQuestion,
+    AgentAnswered,
     ApprovalRequest,
     ApprovalResolved,
     DesktopRequest,
