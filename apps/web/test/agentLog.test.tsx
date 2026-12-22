@@ -105,6 +105,9 @@ describe("the floating orb", () => {
     expect(html).toContain("Approve");
     expect(html).toContain("Deny");
     for (const text of ["osmo-answer-bar", "Searching the web"]) expect(html).not.toContain(text);
+    // One radius for the bar, its label and its buttons: never the pill the answer gets.
+    expect(html).toContain('data-shape="block"');
+    expect(css).toMatch(/\.osmo-floating-box\[data-variant="approval"\] \{[^}]*--radius-button: var\(--radius, 3px\);[^}]*border-color: #f5a524;[^}]*background: var\(--background\);/);
   });
 
   it("shows the tool being called in place of the answer while it runs", () => {

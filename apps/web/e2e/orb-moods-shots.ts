@@ -104,7 +104,11 @@ async function main() {
       }, theme);
       await page.goto(`http://127.0.0.1:${PORT}/#orb`);
       // The window is transparent on the desktop; a plain backdrop stands in for the desktop behind it.
-      await page.addStyleTag({ content: `html.osmo-orb-window, html.osmo-orb-window body { background: ${theme === "dark" ? "#16161c" : "#e9e9ee"} !important; }` });
+      // Linux has none of the app's system fonts (San Francisco, Segoe UI), so a plain sans stands in for them here.
+      await page.addStyleTag({
+        content: `html.osmo-orb-window, html.osmo-orb-window body { background: ${theme === "dark" ? "#16161c" : "#e9e9ee"} !important; }
+          :root { --font-sans: "Inter", "Noto Sans", "Liberation Sans", Arial, sans-serif !important; }`,
+      });
       await page.locator(".osmo-floating-orb").waitFor();
       const status = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { status(v: unknown): void } }).__orb.status(value), next);
       const event = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { event(v: unknown): void } }).__orb.event(value), next);
@@ -150,7 +154,7 @@ async function main() {
 
       listed = { runs: [listedRun("waiting_approval")], approvals: [{ type: "approval.request", approvalId: "a1", runId: "r1", tool: "browser_click", summary: "Book the 7:30 table at Nona's", arguments: "{}" }] };
       await mood(page, "attention");
-      await bar("approval", "block").catch(() => bar("approval", "pill"));
+      await bar("approval", "block");
       await scene(page, theme, "07-attention", [300, 900]);
 
       listed = { runs: [listedRun("completed")], approvals: [] };

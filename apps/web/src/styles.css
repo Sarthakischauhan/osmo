@@ -660,14 +660,18 @@ html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-windo
 .osmo-status-bar { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .osmo-status-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--foreground); animation: osmo-status-dot 1.2s ease-in-out infinite; }
 @keyframes osmo-status-dot { 50% { opacity: .25; transform: scale(.7); } }
-/* A run waiting for approval: the bar turns yellow, says "Needs you" and holds Approve / Deny. */
-.osmo-floating-box[data-variant="approval"] { border-color: #f59e0b; background: color-mix(in oklab, #f59e0b 16%, var(--background)); }
-.osmo-needs-you { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.osmo-needs-you-label { flex: none; padding: 2px 8px; border-radius: 999px; background: #f59e0b; color: #1c1203; font-size: 11px; font-weight: 600; line-height: 16px; }
-.osmo-needs-you-text { min-width: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+/* A run waiting for approval: black with a yellow trim in both themes, "Needs you" in yellow, and the app's own
+   buttons. One radius for the bar, its label and its buttons, however many lines it takes. */
+.osmo-floating-box[data-variant="approval"] {
+  --background: #0a0a0a; --foreground: #ededed; --primary: #ededed; --primary-foreground: #0a0a0a; --muted-foreground: #a1a1a1;
+  --radius-button: var(--radius, 3px);
+  color-scheme: dark; border-color: #f5a524; background: var(--background); color: var(--foreground); font-family: var(--font-sans);
+}
+.osmo-needs-you { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-family: var(--font-sans); }
+.osmo-needs-you-label { flex: none; display: inline-flex; align-items: center; gap: 6px; color: #f5a524; font-size: 12px; font-weight: 600; line-height: 20px; }
+.osmo-needs-you-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: osmo-status-dot 1.2s ease-in-out infinite; }
+.osmo-needs-you-text { min-width: 0; flex: 1 1 auto; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .osmo-needs-you-actions { display: flex; gap: 6px; margin-left: auto; }
-.osmo-needs-you-actions .osmo-btn { height: 24px; padding: 0 10px; font-size: 12px; }
-.osmo-floating-box[data-shape="pill"] .osmo-needs-you-actions .osmo-btn { border-radius: 999px; }
 @keyframes osmo-answer-in { from { opacity: 0; transform: scale(.92); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
 .osmo-answer-bar { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The orb is round to the pointer and the keyboard too: it grows a little under the pointer, gives under a press, and
@@ -685,7 +689,7 @@ html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-windo
 .osmo-floating[data-mood="error"] .osmo-floating-box { border-color: color-mix(in oklab, #fb7185 60%, var(--border)); }
 @media (prefers-reduced-motion: reduce) {
   .osmo-floating-orb, .osmo-floating-orb:hover, .osmo-floating-orb:active, .osmo-floating-orb[data-dragging] { transform: none; transition: none; }
-  .osmo-status-dot { animation: none; }
+  .osmo-status-dot, .osmo-needs-you-dot { animation: none; }
 }
 
 /* Usage dialog (components/UsageDialog.tsx). */

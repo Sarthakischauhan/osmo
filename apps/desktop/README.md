@@ -72,8 +72,10 @@ one, never ends or duplicates the session.
   you stop talking, because core-ai reports the user's transcript only when it is complete.
 
 - The bar beside the orb shows one thing at a time: the tool Osmo is calling while it runs, otherwise the end of
-  what it is saying, and while a task waits for your OK, a yellow bar labelled **Needs you** with Approve and Deny.
-  It is a pill while it holds one line and takes the app's 3px corners once it wraps.
+  what it is saying, and while a task waits for your OK, a black bar with a yellow trim labelled **Needs you**, with
+  the app's Approve and Deny buttons.
+  The answer and the status are a pill while they hold one line and take the app's 3px corners once they wrap;
+  **Needs you** keeps 3px corners throughout.
 - The orb has moods, so it says what is going on without a transcript: a satellite circles it while a background
   task runs, a ring beats while a task waits for your OK, it hops when a task finishes,
   shakes and turns rose when one fails or the call errors, and dims into slow breathing after ten quiet minutes.

@@ -1,5 +1,6 @@
 import { GlassOrb, type OrbMode, type OrbMood } from "@osmo/osmo-composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { Runs } from "@/lib/runs";
 import type { BoxPlacement } from "./desktopBridge";
 import type { AgentActivity, DecideApproval } from "./compact";
@@ -45,9 +46,10 @@ export const ONE_LINE_MAX = 48;
 /**
  * The floating window's whole content: the orb, and beside it (below, or above when the window had no room below) one
  * bar, and nothing else: no transcript, steps, reasoning or agent log. The full window has those. The bar shows one of
- * three things: a run waiting for approval (yellow, "Needs you", with Approve / Deny, so it never waits unseen), else
- * the tool call under way, else what Osmo is saying. It is a pill while it holds one line, and squares off to the app's
- * corners when it wraps. It only shows what the session owner passes in; it never opens a connection or a microphone.
+ * three things: a run waiting for approval (black with a yellow trim, "Needs you", with the app's Approve / Deny buttons,
+ * so it never waits unseen), else the tool call under way, else what Osmo is saying. The answer and the status are a
+ * pill while they hold one line and square off to the app's corners when they wrap; "Needs you" keeps one radius for
+ * the bar, its label and its buttons. It only shows what the session owner passes in; it never opens a connection or a microphone.
  */
 export function FloatingOrb({ mode, mood = mode, outputLevel, inputLevel, activity, answer, status, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -123,18 +125,21 @@ export function FloatingOrb({ mode, mood = mode, outputLevel, inputLevel, activi
         <GlassOrb mode={mood} outputLevel={outputLevel} inputLevel={inputLevel} simulateVoice />
       </button>
       {hasBox && (
-        <div ref={box} className="osmo-floating-box osmo-scroll" data-variant={variant} data-shape={oneLine ? "pill" : "block"} data-placed={placement.placed > 0 || undefined}>
+        <div ref={box} className="osmo-floating-box osmo-scroll" data-variant={variant} data-shape={oneLine && variant !== "approval" ? "pill" : "block"} data-placed={placement.placed > 0 || undefined}>
           {variant === "approval" && asking?.approval !== undefined ? (
             <div className="osmo-needs-you" role="group" aria-label="Needs you">
-              <span className="osmo-needs-you-label">Needs you</span>
+              <span className="osmo-needs-you-label">
+                <span className="osmo-needs-you-dot" aria-hidden />
+                Needs you
+              </span>
               <span className="osmo-needs-you-text">{asking.approval.summary}</span>
               <span className="osmo-needs-you-actions">
-                <button type="button" className="osmo-btn osmo-btn-primary osmo-btn-sm" onClick={() => void onDecide(asking.approval!.approvalId, asking.runId, true)}>
+                <Button size="sm" onClick={() => void onDecide(asking.approval!.approvalId, asking.runId, true)}>
                   Approve
-                </button>
-                <button type="button" className="osmo-btn osmo-btn-ghost osmo-btn-sm" onClick={() => void onDecide(asking.approval!.approvalId, asking.runId, false)}>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void onDecide(asking.approval!.approvalId, asking.runId, false)}>
                   Deny
-                </button>
+                </Button>
               </span>
             </div>
           ) : variant === "status" ? (
