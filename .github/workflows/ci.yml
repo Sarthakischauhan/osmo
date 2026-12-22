@@ -94,6 +94,51 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  orb-moods-shots:
+    name: Floating orb mood screenshots
+    runs-on: ubuntu-latest
+    # About 40 frames of the orb window, each rendered in software WebGL.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.2
+      # The screenshot script runs TypeScript directly with Node's type stripping.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Cache Bun packages and the Electron download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/electron
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - name: Build the web app
+        run: make build
+      - name: Screenshot every mood (Chrome, WebGL in software)
+        run: node --experimental-strip-types apps/web/e2e/orb-moods-shots.ts orb-moods-shots
+      - name: Print the previews into the log
+        # Base64 between markers, so the frames can be seen from the log alone, where artifacts can't be downloaded.
+        run: |
+          for file in orb-moods-shots/previews/*.jpg; do
+            echo "=== BEGIN $(basename "$file") ==="
+            base64 -w 0 "$file"
+            echo
+            echo "=== END $(basename "$file") ==="
+          done
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orb-moods-shots
+          path: orb-moods-shots/
+          retention-days: 7
+          if-no-files-found: warn
+
   server:
     name: Server (mypy, tests, simulated agent sessions)
     runs-on: ubuntu-latest

@@ -2,7 +2,7 @@ import type { ServerEvent } from "@osmo/osmo-composer";
 import { describe, expect, it } from "vitest";
 import { NO_SESSION, parseServerEvent } from "../src/desktopSession";
 import { emptyFeed } from "../src/feed";
-import { reduceOrbFeed, savedStart } from "../src/orbWindow";
+import { type PickSource, reduceOrbFeed, savedStart, watchSavedPick } from "../src/orbWindow";
 
 const approval = (approvalId: string, runId: string): Extract<ServerEvent, { type: "approval.request" }> => ({ type: "approval.request", approvalId, runId, tool: "browser_click", summary: "Click Buy", arguments: "{}" });
 const waiting = (feed: ReturnType<typeof reduceOrbFeed>) => feed.turns.flatMap((turn) => (turn.role === "approval" && turn.resolved === undefined ? [turn.approvalId] : []));
@@ -71,5 +71,34 @@ describe("server events from the main process", () => {
 
   it("start from a window with no session", () => {
     expect(NO_SESSION).toMatchObject({ connection: "disconnected", state: "idle", models: [] });
+  });
+});
+
+describe("the orb window's saved pick", () => {
+  class Source implements PickSource {
+    readonly listeners = new Map<string, Set<(event: Event) => void>>();
+    addEventListener(type: string, listener: (event: Event) => void) {
+      this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(listener));
+    }
+    removeEventListener(type: string, listener: (event: Event) => void) {
+      this.listeners.get(type)?.delete(listener);
+    }
+    fire(type: string, event: Partial<StorageEvent> = {}) {
+      for (const listener of this.listeners.get(type) ?? []) listener(event as Event);
+    }
+  }
+
+  it("is read again when the workspace saves a pick, the storage is cleared, or the orb gains focus", () => {
+    const source = new Source();
+    let reads = 0;
+    const stop = watchSavedPick(source, () => reads++, "osmo.voice-pick.v2");
+    source.fire("storage", { key: "osmo.voice-pick.v2" });
+    source.fire("storage", { key: "osmo.voice-memory.v1" });
+    source.fire("storage", { key: null });
+    source.fire("focus");
+    expect(reads).toBe(3);
+    stop();
+    source.fire("storage", { key: "osmo.voice-pick.v2" });
+    expect(reads).toBe(3);
   });
 });

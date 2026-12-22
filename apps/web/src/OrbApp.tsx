@@ -1,13 +1,14 @@
-import { orbMode, readSavedPick, type ServerEvent } from "@osmo/osmo-composer";
+import { orbMode, type ServerEvent } from "@osmo/osmo-composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useAppearance } from "./appearance";
-import { CaptionLinger, captionFor, captionLive } from "./orbCaption";
+import { CaptionLinger, captionFor, captionLive, orbStatus } from "./orbCaption";
 import { agentActivity } from "./compact";
 import type { BoxPlacement, DesktopBridge } from "./desktopBridge";
 import { emptyFeed } from "./feed";
 import { FloatingOrb } from "./FloatingOrb";
+import { orbMood } from "./orbMood";
 import { COMPLETED_LINGER_MS, type Runs, decideApproval, fetchRuns, mergeListed, reduceRuns } from "@/lib/runs";
-import { reduceOrbFeed, savedStart } from "./orbWindow";
+import { reduceOrbFeed, useSavedStart } from "./orbWindow";
 import { useSession } from "./session";
 
 const CLOSED: BoxPlacement & { placed: number } = { side: "below", orbLeft: 0, placed: 0 };
@@ -37,7 +38,8 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
       setThreadId(event.thread.id);
     }
   }, []);
-  const picked = useMemo(() => savedStart(readSavedPick()), []);
+  // Read again whenever the workspace saves a pick: a tap must start the model, voice and effort chosen there last.
+  const picked = useSavedStart();
   const session = useSession({ url: "", ...picked, onEvent });
   const { start, interrupt, state, connection } = session;
 
@@ -73,6 +75,17 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     else linger.current?.update(live);
   }, [hasCaption, live]);
   useEffect(() => () => linger.current?.dispose(), []);
+  // The mood: what the session is doing, and around it how the background work is going.
+  const mode = orbMode(connection, state, false);
+  const [errorAt, setErrorAt] = useState<number>();
+  useEffect(() => {
+    if (session.error !== undefined) setErrorAt(Date.now());
+  }, [session.error]);
+  const lastActive = useRef(Date.now());
+  const running = Object.values(runs).some((run) => run.status === "running" || run.status === "waiting_approval");
+  if (mode !== "idle" || running) lastActive.current = now;
+  const waiting = activity.cards.some((card) => card.approval !== undefined);
+  const mood = orbMood({ mode, runs, waiting, errorAt, lastActive: lastActive.current, now });
   const decide = useCallback(async (approvalId: string, runId: string, approved: boolean) => {
     if (await decideApproval(approvalId, approved)) dispatchFeed({ kind: "event", event: { type: "approval.resolved", approvalId, runId, approved } });
   }, []);
@@ -111,12 +124,14 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
 
   return (
     <FloatingOrb
-      mode={orbMode(connection, state, false)}
+      mode={mode}
+      mood={mood}
       outputLevel={session.outputLevel}
       inputLevel={session.inputLevel}
       runs={runs}
       activity={activity}
       answer={captionShown ? caption?.answer : undefined}
+      status={captionShown ? orbStatus(caption) : undefined}
       theme={theme}
       onDecide={decide}
       onTalk={onTalk}

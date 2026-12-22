@@ -2,7 +2,7 @@ import { LiveCaptionView } from "@osmo/osmo-composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed";
-import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive } from "../src/orbCaption";
+import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive, orbStatus } from "../src/orbCaption";
 import type { Scheduler } from "../src/scheduler";
 import type { ServerEvent } from "@osmo/osmo-composer";
 
@@ -173,5 +173,25 @@ describe("the caption's view", () => {
     const html = renderToStaticMarkup(<LiveCaptionView caption={caption} mode="thinking" />);
     expect(html).toContain('data-phase="transcribing"');
     expect(html).toContain("Transcribing what you said");
+  });
+});
+
+describe("the orb bar's status line", () => {
+  const caption = (steps: { label: string; status: "active" | "done" | "waiting"; kind: "tool" | "run" | "thinking" | "approval" }[]) => ({
+    key: "u1",
+    question: "find flights",
+    pending: false,
+    steps: steps.map((step, i) => ({ ...step, key: `s${i}` })),
+    answer: "",
+  });
+  it("is the newest tool call or run still under way", () => {
+    expect(orbStatus(caption([{ label: "Searched the web", status: "done", kind: "tool" }, { label: "Opening kayak.com", status: "active", kind: "tool" }]))).toBe("Opening kayak.com");
+    expect(orbStatus(caption([{ label: "Find flights · comparing fares", status: "active", kind: "run" }]))).toBe("Find flights · comparing fares");
+  });
+  it("is nothing while Osmo only thinks, waits for an approval or has finished", () => {
+    expect(orbStatus(caption([{ label: "Thinking it through", status: "active", kind: "thinking" }]))).toBeUndefined();
+    expect(orbStatus(caption([{ label: "Book it", status: "waiting", kind: "approval" }]))).toBeUndefined();
+    expect(orbStatus(caption([{ label: "Searched the web", status: "done", kind: "tool" }]))).toBeUndefined();
+    expect(orbStatus(undefined)).toBeUndefined();
   });
 });

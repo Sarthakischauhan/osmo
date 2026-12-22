@@ -32,13 +32,18 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
   const [pickerOpen, setPickerOpen] = useState(false);
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
+  // Only the newest request's answer is shown: a load that started before a choice must not put the old model back.
+  const latest = useRef(0);
   const refreshModel = useCallback(async () => {
+    const id = ++latest.current;
     try {
       const loaded = await api.get();
+      if (id !== latest.current) return;
       setState(loaded);
       setError(undefined);
       onChangedRef.current?.(loaded);
     } catch (failure) {
+      if (id !== latest.current) return;
       setError(failure instanceof Error ? failure.message : "Could not load agent settings");
     }
   }, [api]);
@@ -51,9 +56,10 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
   const choose = async (model: string | null) => {
     setPickerOpen(false);
     setSaving(true);
+    const id = ++latest.current;
     try {
       const saved = await api.set(model);
-      setState(saved);
+      if (id === latest.current) setState(saved);
       onChanged?.(saved);
       setError(undefined);
       toast.success(model === null ? `Agent model: automatic (${modelName(saved.effective)})` : `Agent model: ${modelName(saved.effective)}`);

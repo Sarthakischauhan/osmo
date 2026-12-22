@@ -13,6 +13,8 @@ export interface CaptionStep {
   key: string;
   label: string;
   status: CaptionStepStatus;
+  /** What the step is: a tool call, a background run, a widget, an approval, or the model thinking. */
+  kind?: "tool" | "run" | "widget" | "approval" | "thinking";
 }
 
 export interface LiveCaption {

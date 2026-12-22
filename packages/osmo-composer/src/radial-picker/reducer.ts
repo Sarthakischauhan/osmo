@@ -38,6 +38,16 @@ export function groupProviders(registry: readonly VoiceModel[], providers: reado
   return [...withModels, ...withoutModels];
 }
 
+/** Whether `model` can answer out loud: a transcription-only model is listed but never becomes the selection. */
+export function speaks(model: VoiceModel): boolean {
+  return model.capabilities.speaks !== false;
+}
+
+/** Whether `model` can be the selection now: connected, and able to answer out loud. */
+export function selectable(model: VoiceModel): boolean {
+  return model.locked !== true && speaks(model);
+}
+
 /** Effort levels a model offers, in low → high order. */
 export function effortsOf(model: VoiceModel | undefined): Effort[] {
   const allowed = model?.capabilities.reasoningEffort ?? [];
@@ -84,9 +94,10 @@ export function recallModel(model: VoiceModel, memory: PickMemory, current: Voic
   return onModel(model, memory.models[model.id] ?? { effort: current.effort });
 }
 
-/** The full pick for a provider: its current or last-picked model (else its first usable one), recalled. */
+/** The full pick for a provider: its current or last-picked model (else its first usable one), recalled. Undefined when
+ *  none of its models can be picked (not connected, or transcription only): committing it only opens its models ring. */
 export function recallProvider(group: ProviderGroup, memory: PickMemory, current: VoiceSelection): VoiceSelection | undefined {
-  const usable = group.models.filter((model) => model.locked !== true);
+  const usable = group.models.filter(selectable);
   const model =
     usable.find((m) => m.id === current.model) ?? usable.find((m) => m.id === memory.providers[group.id]) ?? usable[0];
   return model && recallModel(model, memory, current);
@@ -189,7 +200,9 @@ export function reducePicker(state: PickerState, action: PickerAction): PickerSt
     case "hoverModel": {
       if (state.depth < 2 || state.model === action.model || isFrozen(state, "models", action.now)) return state;
       const model = action.groups.find((g) => g.id === state.provider)?.models.find((m) => m.id === action.model);
-      return model ? openThird(state, model, action) : state;
+      if (!model) return state;
+      // A transcription-only model has no voice or effort to pick: it is on the path, with nothing opened past it.
+      return speaks(model) ? openThird(state, model, action) : { ...state, depth: 2, model: model.id };
     }
     case "scroll": {
       const ring = ringSpec(action.ring, action.count);

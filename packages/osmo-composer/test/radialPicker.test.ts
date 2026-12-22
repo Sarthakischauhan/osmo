@@ -343,6 +343,17 @@ describe("transcription-only models (Sarvam realtime STT)", () => {
     expect(defaultPick(withSarvam)).toEqual({ model: "grok-voice-latest", voice: "eve" });
     expect(restorePick(JSON.stringify({ model: "saaras:v4", voice: "x" }), withSarvam)).toEqual(defaultPick(withSarvam));
   });
+  it("a Sarvam provider commit picks nothing: it only opens the models ring", () => {
+    const sarvam = groupProviders(withSarvam).find((g) => g.id === "sarvam");
+    expect(sarvam && recallProvider(sarvam, emptyMemory, value)).toBeUndefined();
+  });
+  it("hovering a transcription-only model opens no voice or effort ring", () => {
+    const groups = groupProviders(withSarvam);
+    const opened = reducePicker(initialPicker, { type: "open", groups, value });
+    const models = reducePicker(opened, { type: "hoverProvider", provider: "sarvam", now: 0, groups, value });
+    expect(models).toMatchObject({ depth: 2, provider: "sarvam" });
+    expect(reducePicker(models, { type: "hoverModel", model: "saaras:v4", now: 0, groups, value })).toMatchObject({ depth: 2, model: "saaras:v4" });
+  });
   it("uses Sarvam's official logomark at runtime and bundles none", () => {
     expect(providerIcons.sarvam).toEqual({ label: "Sarvam AI", logo: "https://assets.sarvam.ai/assets/brand/logos/sarvam-logo-black.svg" });
   });
@@ -503,3 +514,18 @@ describe("one option primitive", () => {
   });
 });
 
+
+describe("models whose provider is not connected", () => {
+  const lockXai = (registry: VoiceModel[]) => registry.map((m) => (m.provider === "xai" ? { ...m, locked: true } : m));
+  it("are never the default while a connected model exists", () => {
+    expect(defaultPick(lockXai(REGISTRY))).toEqual({ model: "m0", voice: "a" });
+    expect(defaultPick(REGISTRY.map((m) => ({ ...m, locked: true })))).toEqual({ model: "grok-voice-latest", voice: "eve" });
+  });
+  it("a saved pick on one falls back to a connected model, and comes back once it is connected again", () => {
+    const saved = JSON.stringify({ model: "grok-voice-latest", voice: "ara" });
+    expect(restorePick(saved, lockXai(REGISTRY))).toEqual({ model: "m0", voice: "a" });
+    expect(restorePick(saved, REGISTRY)).toEqual({ model: "grok-voice-latest", voice: "ara" });
+    // Nothing connected at all: keep the saved pick rather than another locked one.
+    expect(restorePick(saved, REGISTRY.map((m) => ({ ...m, locked: true })))).toEqual({ model: "grok-voice-latest", voice: "ara" });
+  });
+});
