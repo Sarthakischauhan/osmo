@@ -656,9 +656,22 @@ html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-windo
 .osmo-floating[data-side="above"] .osmo-floating-box[data-variant="answer"][data-placed] { transform-origin: 50% 100%; }
 @keyframes osmo-answer-in { from { opacity: 0; transform: scale(.92); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
 .osmo-answer-bar { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.osmo-floating-orb { flex: none; position: relative; margin-left: var(--orb-left, 0px); display: grid; place-items: center; width: 112px; height: 112px; padding: 0; border: 0; border-radius: 3px; background: none; cursor: pointer; }
-.osmo-floating-orb[data-dragging] { cursor: grabbing; }
+/* The orb is round to the pointer and the keyboard too: it grows a little under the pointer, gives under a press, and
+   lifts while dragged. Its focus ring is a circle around the body, not the 112px square. */
+.osmo-floating-orb { flex: none; position: relative; margin-left: var(--orb-left, 0px); display: grid; place-items: center; width: 112px; height: 112px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.2, .9, .3, 1.25); }
+.osmo-floating-orb:hover { transform: scale(1.04); }
+.osmo-floating-orb:active { transform: scale(.95); transition-duration: .08s; }
+.osmo-floating-orb[data-dragging] { cursor: grabbing; transform: scale(1.07); }
+.osmo-floating-orb::after { content: ""; position: absolute; inset: 22px; border-radius: 50%; box-shadow: 0 0 0 2px var(--foreground); opacity: 0; transition: opacity .15s ease-out; pointer-events: none; }
+.osmo-floating-orb:focus-visible::after { opacity: .5; }
 .osmo-floating-orb .orb-canvas { transform: translate(-50%, -50%) scale(1.2); }
+/* The bar takes the mood's color at its edge: amber while a task waits for an OK, rose after an error. */
+.osmo-floating-box { transition: border-color .3s ease-out; }
+.osmo-floating[data-mood="attention"] .osmo-floating-box { border-color: color-mix(in oklab, #f59e0b 60%, var(--border)); }
+.osmo-floating[data-mood="error"] .osmo-floating-box { border-color: color-mix(in oklab, #fb7185 60%, var(--border)); }
+@media (prefers-reduced-motion: reduce) {
+  .osmo-floating-orb, .osmo-floating-orb:hover, .osmo-floating-orb:active, .osmo-floating-orb[data-dragging] { transform: none; transition: none; }
+}
 
 /* Usage dialog (components/UsageDialog.tsx). */
 .osmo-usage { display: flex; flex-direction: column; gap: 20px; width: 720px; padding: 28px; border-radius: var(--radius, 3px); background: var(--background); }

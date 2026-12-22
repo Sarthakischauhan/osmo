@@ -71,6 +71,12 @@ one, never ends or duplicates the session.
   few seconds after the turn ends; hovering it opens the full agent log. Speech is transcribed once
   you stop talking, because core-ai reports the user's transcript only when it is complete.
 
+- The orb has moods, so it says what is going on without a transcript: a satellite circles it while a background
+  task runs, a ring beats while a task waits for your OK (the bar's edge turns amber), it hops when a task finishes,
+  shakes and turns rose when one fails or the call errors, and dims into slow breathing after ten quiet minutes.
+  While Osmo speaks it moves to a made-up voice, since the call's audio level never reaches this window. Hovering it
+  shows what it is doing in a tooltip. The moods are `orbMood` (`apps/web/src/orbMood.ts`) and the presets in
+  `packages/osmo-composer/src/orbVisual.ts`; `apps/web/e2e/orb-moods-shots.ts` screenshots each one.
 - A single click on the orb starts the session only after the double-click window has passed, so a
   double-click only expands. No platform API reports the double-click interval (the DOM has none, and
   Electron has none), so `apps/web/src/singleClick.ts` uses a fixed 500 ms.

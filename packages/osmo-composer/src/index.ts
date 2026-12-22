@@ -8,7 +8,7 @@ export type { OsmoConnection, OsmoSession, OsmoSessionOptions } from "./useOsmoS
 export { OrbComposer } from "./OrbComposer";
 export { GlassOrb, ORB_CANVAS, type GlassOrbProps } from "./GlassOrb";
 export type { OrbComposerProps } from "./OrbComposer";
-export { PRESETS, orbMode, type OrbMode } from "./orbVisual";
+export { MOODS, PRESETS, motionOf, orbMode, voiceEnvelope, type OrbMode, type OrbMood } from "./orbVisual";
 export { LiveCaptionView, type LiveCaptionProps } from "./LiveCaptionView";
 export * from "./captionModel";
 export * from "./radial-picker";

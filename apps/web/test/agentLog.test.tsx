@@ -72,6 +72,15 @@ describe("the floating orb", () => {
       <FloatingOrb mode="idle" outputLevel={() => 0} runs={runs} activity={props.activity ?? agentActivity({}, [], undefined, 0)} answer={props.answer} theme="dark" onDecide={decide} onTalk={() => undefined} onExpand={() => undefined} placement={props.placement ?? { side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
     );
 
+  it("wears its mood and says it in the tooltip", () => {
+    const html = renderToStaticMarkup(
+      <FloatingOrb mode="listening" mood="working" outputLevel={() => 0} runs={runs} activity={{ ...agentActivity({}, [], undefined, 0), running: 2 }} theme="dark" onDecide={decide} onTalk={() => undefined} onExpand={() => undefined} placement={{ side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
+    );
+    expect(html).toContain('data-mood="working"');
+    expect(html).toContain('title="Working on 2 tasks in the background"');
+    expect(html).toContain('aria-label="Talk to Osmo. Working on 2 tasks in the background"');
+  });
+
   it("is the orb alone at rest: no header, Expand, End, transcript or log", () => {
     const html = orb();
     expect(html).toContain("osmo-floating-orb");

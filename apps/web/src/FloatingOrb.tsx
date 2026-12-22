@@ -1,4 +1,4 @@
-import { GlassOrb, type OrbMode } from "@osmo/osmo-composer";
+import { GlassOrb, type OrbMode, type OrbMood } from "@osmo/osmo-composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApprovalPrompt } from "@/components/ApprovalPrompt";
 import type { Runs } from "@/lib/runs";
@@ -6,12 +6,15 @@ import type { BoxPlacement } from "./desktopBridge";
 import type { AgentActivity, DecideApproval } from "./compact";
 import type { Scheduler } from "./scheduler";
 import { OrbDrag } from "./orbDrag";
+import { moodLine } from "./orbMood";
 import { SingleClick } from "./singleClick";
 
 const windowTimers: Scheduler<number> = { after: (callback, ms) => window.setTimeout(callback, ms), cancel: (handle) => window.clearTimeout(handle) };
 
 export interface FloatingOrbProps {
   mode: OrbMode;
+  /** What the orb shows: `mode`, or how the background work is going when nobody is talking (`orbMood`). */
+  mood?: OrbMood;
   outputLevel: () => number;
   /** Mic level 0..1, so the floating orb reacts while the user talks. */
   inputLevel?: () => number;
@@ -40,7 +43,7 @@ export interface FloatingOrbProps {
  * those. The one exception is a run waiting for approval: its Approve / Deny takes the bar, so it never waits unseen.
  * It only shows what the session owner passes in; it never opens a connection or a microphone.
  */
-export function FloatingOrb({ mode, outputLevel, inputLevel, runs, activity, answer, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
+export function FloatingOrb({ mode, mood = mode, outputLevel, inputLevel, runs, activity, answer, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
   const box = useRef<HTMLDivElement>(null);
   const talk = useRef(onTalk);
   talk.current = onTalk;
@@ -55,6 +58,7 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, activity, ans
   const asking = activity.cards.find((card) => card.approval !== undefined);
   const said = answer?.trim() ?? "";
   const hasBox = asking !== undefined || said !== "";
+  const line = moodLine(mood, activity.running + activity.elsewhere);
   // The bar reports its own height, so the window is exactly as tall as it needs.
   useLayoutEffect(() => {
     const element = box.current;
@@ -70,12 +74,14 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, activity, ans
   }, [hasBox, onBoxHeight, said, asking?.runId]);
 
   return (
-    <div className="osmo-floating" data-theme={theme} data-side={placement.side} style={{ ["--orb-left" as string]: `${placement.orbLeft}px` }}>
+    <div className="osmo-floating" data-theme={theme} data-side={placement.side} data-mood={mood} style={{ ["--orb-left" as string]: `${placement.orbLeft}px` }}>
       <button
         type="button"
         className="osmo-floating-orb"
         data-mode={mode}
-        aria-label={mode === "speaking" ? "Interrupt" : "Talk to Osmo"}
+        data-mood={mood}
+        title={line}
+        aria-label={`${mode === "speaking" ? "Interrupt" : "Talk to Osmo"}. ${line}`}
         data-dragging={dragging || undefined}
         onPointerDown={(event) => {
           if (event.button !== 0 || !onMove) return;
@@ -101,7 +107,8 @@ export function FloatingOrb({ mode, outputLevel, inputLevel, runs, activity, ans
           onExpand();
         }}
       >
-        <GlassOrb mode={mode} outputLevel={outputLevel} inputLevel={inputLevel} />
+        {/* No audio reaches this window (it plays in main's audio renderer), so the orb speaks to a made-up voice. */}
+        <GlassOrb mode={mood} outputLevel={outputLevel} inputLevel={inputLevel} simulateVoice />
       </button>
       {hasBox && (
         <div ref={box} className="osmo-floating-box osmo-scroll" data-variant="answer" data-placed={placement.placed > 0 || undefined}>

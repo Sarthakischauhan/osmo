@@ -6,6 +6,7 @@ import { agentActivity } from "./compact";
 import type { BoxPlacement, DesktopBridge } from "./desktopBridge";
 import { emptyFeed } from "./feed";
 import { FloatingOrb } from "./FloatingOrb";
+import { orbMood } from "./orbMood";
 import { COMPLETED_LINGER_MS, type Runs, decideApproval, fetchRuns, mergeListed, reduceRuns } from "@/lib/runs";
 import { reduceOrbFeed, useSavedStart } from "./orbWindow";
 import { useSession } from "./session";
@@ -74,6 +75,17 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     else linger.current?.update(live);
   }, [hasCaption, live]);
   useEffect(() => () => linger.current?.dispose(), []);
+  // The mood: what the session is doing, and around it how the background work is going.
+  const mode = orbMode(connection, state, false);
+  const [errorAt, setErrorAt] = useState<number>();
+  useEffect(() => {
+    if (session.error !== undefined) setErrorAt(Date.now());
+  }, [session.error]);
+  const lastActive = useRef(Date.now());
+  const running = Object.values(runs).some((run) => run.status === "running" || run.status === "waiting_approval");
+  if (mode !== "idle" || running) lastActive.current = now;
+  const waiting = activity.cards.some((card) => card.approval !== undefined);
+  const mood = orbMood({ mode, runs, waiting, errorAt, lastActive: lastActive.current, now });
   const decide = useCallback(async (approvalId: string, runId: string, approved: boolean) => {
     if (await decideApproval(approvalId, approved)) dispatchFeed({ kind: "event", event: { type: "approval.resolved", approvalId, runId, approved } });
   }, []);
@@ -112,7 +124,8 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
 
   return (
     <FloatingOrb
-      mode={orbMode(connection, state, false)}
+      mode={mode}
+      mood={mood}
       outputLevel={session.outputLevel}
       inputLevel={session.inputLevel}
       runs={runs}
