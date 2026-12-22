@@ -67,12 +67,16 @@ async function main() {
         w.__skew = 0;
         Date.now = () => realNow() + (w.__skew as number);
         const statusListeners = new Set<(snapshot: unknown) => void>();
+        const eventListeners = new Set<(event: unknown) => void>();
         let snapshot: Record<string, unknown> = { connection: "disconnected", state: "idle", detail: undefined, error: undefined, startedAt: undefined, thread: undefined, selection: undefined, models: [] };
         const placement = { side: "below", orbLeft: 0 };
         w.__orb = {
           status(next: Record<string, unknown>) {
             snapshot = { ...snapshot, ...next };
             for (const listener of statusListeners) listener(snapshot);
+          },
+          event(event: unknown) {
+            for (const listener of eventListeners) listener(event);
           },
         };
         w.osmoDesktop = {
@@ -86,7 +90,10 @@ async function main() {
             interrupt: async () => {},
             send: async () => {},
             openThread: async () => {},
-            onEvent: () => () => {},
+            onEvent: (callback: (event: unknown) => void) => {
+              eventListeners.add(callback);
+              return () => eventListeners.delete(callback);
+            },
             onStatus: (callback: (snapshot: unknown) => void) => {
               statusListeners.add(callback);
               return () => statusListeners.delete(callback);
@@ -100,6 +107,9 @@ async function main() {
       await page.addStyleTag({ content: `html.osmo-orb-window, html.osmo-orb-window body { background: ${theme === "dark" ? "#16161c" : "#e9e9ee"} !important; }` });
       await page.locator(".osmo-floating-orb").waitFor();
       const status = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { status(v: unknown): void } }).__orb.status(value), next);
+      const event = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { event(v: unknown): void } }).__orb.event(value), next);
+      const bar = (variant: string, shape: string) =>
+        page.waitForFunction(([v, s]) => { const box = document.querySelector(".osmo-floating-box[data-placed]"); return box?.getAttribute("data-variant") === v && box.getAttribute("data-shape") === s; }, [variant, shape], { timeout: 8000 });
 
       await mood(page, "idle");
       await scene(page, theme, "01-idle");
@@ -115,7 +125,24 @@ async function main() {
       await status({ state: "speaking" });
       await mood(page, "speaking");
       await scene(page, theme, "05-speaking", [400, 650, 900]);
+
+      // The bar: the tool being called, then the answer as a one-line pill, then wrapped with square corners.
+      await event({ type: "transcript.delta", role: "user", text: "Find me a dinner spot for Friday", itemId: "u1", final: true });
+      await status({ state: "working" });
+      await event({ type: "state", state: "working", detail: "Searching the web for dinner spots" });
+      await bar("status", "pill");
+      await scene(page, theme, "11-bar-tool-status", [400]);
+      await event({ type: "state", state: "speaking" });
+      await status({ state: "speaking" });
+      await event({ type: "transcript.delta", role: "assistant", text: "Nona's has a table at 7:30." });
+      await bar("answer", "pill");
+      await scene(page, theme, "12-bar-answer-one-line", [400]);
+      await event({ type: "transcript.delta", role: "assistant", text: " It's quiet enough to talk, has no stairs, and is ten minutes from you. Should I book it?" });
+      await bar("answer", "block");
+      await scene(page, theme, "13-bar-answer-wrapped", [400]);
+      await event({ type: "state", state: "listening" });
       await status({ connection: "disconnected", state: "idle" });
+      await page.locator(".osmo-floating-box").waitFor({ state: "detached", timeout: 12000 });
 
       listed = { runs: [listedRun("running")], approvals: [] };
       await mood(page, "working");
@@ -123,6 +150,7 @@ async function main() {
 
       listed = { runs: [listedRun("waiting_approval")], approvals: [{ type: "approval.request", approvalId: "a1", runId: "r1", tool: "browser_click", summary: "Book the 7:30 table at Nona's", arguments: "{}" }] };
       await mood(page, "attention");
+      await bar("approval", "block").catch(() => bar("approval", "pill"));
       await scene(page, theme, "07-attention", [300, 900]);
 
       listed = { runs: [listedRun("completed")], approvals: [] };

@@ -50,15 +50,15 @@ export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
     if (turn.role === "user") continue;
     if (turn.role === "approval") {
       const status: CaptionStepStatus = turn.resolved === undefined ? "waiting" : turn.resolved.approved ? "done" : "failed";
-      steps.push({ key: turn.key, label: turn.summary, status });
+      steps.push({ key: turn.key, label: turn.summary, status, kind: "approval" });
       continue;
     }
-    if (turn.thinking === true) steps.push({ key: `${turn.key}:thinking`, label: "Thinking it through", status: "active" });
-    turn.activities.forEach((activity, i) => steps.push({ key: `${turn.key}:tool${i}`, label: activity.label, status: activity.done ? "done" : "active" }));
-    for (const widget of turn.widgets) steps.push({ key: `${turn.key}:widget:${widget.id}`, label: widgetStep(widget), status: "done" });
+    if (turn.thinking === true) steps.push({ key: `${turn.key}:thinking`, label: "Thinking it through", status: "active", kind: "thinking" });
+    turn.activities.forEach((activity, i) => steps.push({ key: `${turn.key}:tool${i}`, label: activity.label, status: activity.done ? "done" : "active", kind: "tool" }));
+    for (const widget of turn.widgets) steps.push({ key: `${turn.key}:widget:${widget.id}`, label: widgetStep(widget), status: "done", kind: "widget" });
     for (const run of turn.runs) {
       const phase = run.status === "running" ? run.phases[run.phases.length - 1] : undefined;
-      steps.push({ key: `${turn.key}:run:${run.runId}`, label: phase ? `${run.task} · ${phase}` : run.task, status: RUN_STATUS[run.status] });
+      steps.push({ key: `${turn.key}:run:${run.runId}`, label: phase ? `${run.task} · ${phase}` : run.task, status: RUN_STATUS[run.status], kind: "run" });
     }
     if (turn.text.trim() !== "") answer = turn.text;
   }
@@ -69,6 +69,15 @@ export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
     steps: steps.slice(-CAPTION_STEPS),
     answer: answer === "" ? "" : answerTail(answer),
   };
+}
+
+/**
+ * The orb bar's status line while Osmo calls a tool: the newest tool call or background run still under way, else
+ * undefined (the bar then shows the answer). Thinking, widgets and approvals are not tool calls.
+ */
+export function orbStatus(caption: LiveCaption | undefined): string | undefined {
+  const step = [...(caption?.steps ?? [])].reverse().find((s) => s.status === "active" && (s.kind === "tool" || s.kind === "run"));
+  return step?.label;
 }
 
 /** Whether the caption's turn is still going: its transcript is on the way, Osmo is busy with it, or a step is still open. */

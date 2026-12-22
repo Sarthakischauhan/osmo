@@ -71,8 +71,11 @@ one, never ends or duplicates the session.
   few seconds after the turn ends; hovering it opens the full agent log. Speech is transcribed once
   you stop talking, because core-ai reports the user's transcript only when it is complete.
 
+- The bar beside the orb shows one thing at a time: the tool Osmo is calling while it runs, otherwise the end of
+  what it is saying, and while a task waits for your OK, a yellow bar labelled **Needs you** with Approve and Deny.
+  It is a pill while it holds one line and takes the app's 3px corners once it wraps.
 - The orb has moods, so it says what is going on without a transcript: a satellite circles it while a background
-  task runs, a ring beats while a task waits for your OK (the bar's edge turns amber), it hops when a task finishes,
+  task runs, a ring beats while a task waits for your OK, it hops when a task finishes,
   shakes and turns rose when one fails or the call errors, and dims into slow breathing after ten quiet minutes.
   While Osmo speaks it moves to a made-up voice, since the call's audio level never reaches this window. Hovering it
   shows what it is doing in a tooltip. The moods are `orbMood` (`apps/web/src/orbMood.ts`) and the presets in

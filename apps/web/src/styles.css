@@ -649,11 +649,25 @@ html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-windo
 .osmo-floating-box { flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 360px; max-height: 400px; overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-preview); background: var(--background); visibility: hidden; }
 .osmo-floating-box[data-placed] { visibility: visible; }
 .osmo-floating-box > * { flex: none; }
-/* The orb's answer bar: what Osmo is saying, and nothing else. Rounder than a card so it reads as part of the orb, and it
-   grows out of the orb's side when the window has made room for it. */
-.osmo-floating-box[data-variant="answer"] { gap: 0; padding: 10px 14px; border-radius: 16px; }
-.osmo-floating-box[data-variant="answer"][data-placed] { animation: osmo-answer-in .26s cubic-bezier(.2, .9, .3, 1.1) both; transform-origin: 50% 0; }
-.osmo-floating[data-side="above"] .osmo-floating-box[data-variant="answer"][data-placed] { transform-origin: 50% 100%; }
+/* The orb's bar: what Osmo is saying, the tool it is calling, or "Needs you". As wide as its text up to the window's
+   360px (max-content, so it measures the same before the window has grown), centred under the orb, a pill while it
+   holds one line and the app's 3px corners once it wraps. It grows out of the orb's side when the window has made room. */
+.osmo-floating-box[data-variant] { gap: 0; width: max-content; max-width: 360px; align-self: center; padding: 10px 16px; border-radius: var(--radius, 3px); transition: border-radius .18s ease-out, border-color .3s ease-out, background-color .3s ease-out; }
+.osmo-floating-box[data-variant][data-shape="pill"] { border-radius: 999px; }
+.osmo-floating-box[data-variant][data-placed] { animation: osmo-answer-in .26s cubic-bezier(.2, .9, .3, 1.1) both; transform-origin: 50% 0; }
+.osmo-floating[data-side="above"] .osmo-floating-box[data-variant][data-placed] { transform-origin: 50% 100%; }
+/* A tool call under way: its name beside a breathing dot. */
+.osmo-status-bar { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.osmo-status-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--foreground); animation: osmo-status-dot 1.2s ease-in-out infinite; }
+@keyframes osmo-status-dot { 50% { opacity: .25; transform: scale(.7); } }
+/* A run waiting for approval: the bar turns yellow, says "Needs you" and holds Approve / Deny. */
+.osmo-floating-box[data-variant="approval"] { border-color: #f59e0b; background: color-mix(in oklab, #f59e0b 16%, var(--background)); }
+.osmo-needs-you { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.osmo-needs-you-label { flex: none; padding: 2px 8px; border-radius: 999px; background: #f59e0b; color: #1c1203; font-size: 11px; font-weight: 600; line-height: 16px; }
+.osmo-needs-you-text { min-width: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.osmo-needs-you-actions { display: flex; gap: 6px; margin-left: auto; }
+.osmo-needs-you-actions .osmo-btn { height: 24px; padding: 0 10px; font-size: 12px; }
+.osmo-floating-box[data-shape="pill"] .osmo-needs-you-actions .osmo-btn { border-radius: 999px; }
 @keyframes osmo-answer-in { from { opacity: 0; transform: scale(.92); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
 .osmo-answer-bar { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The orb is round to the pointer and the keyboard too: it grows a little under the pointer, gives under a press, and
@@ -667,12 +681,11 @@ html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-windo
 /* The window is the 112px button, so the body is drawn at about 80px: the hop, the pulse ring and the satellite stay
    inside the window instead of being cut off at its edges. */
 .osmo-floating-orb .orb-canvas { transform: translate(-50%, -50%) scale(.85); }
-/* The bar takes the mood's color at its edge: amber while a task waits for an OK, rose after an error. */
-.osmo-floating-box { transition: border-color .3s ease-out; }
-.osmo-floating[data-mood="attention"] .osmo-floating-box { border-color: color-mix(in oklab, #f59e0b 60%, var(--border)); }
+/* After an error the bar's edge turns rose, with the orb. */
 .osmo-floating[data-mood="error"] .osmo-floating-box { border-color: color-mix(in oklab, #fb7185 60%, var(--border)); }
 @media (prefers-reduced-motion: reduce) {
   .osmo-floating-orb, .osmo-floating-orb:hover, .osmo-floating-orb:active, .osmo-floating-orb[data-dragging] { transform: none; transition: none; }
+  .osmo-status-dot { animation: none; }
 }
 
 /* Usage dialog (components/UsageDialog.tsx). */

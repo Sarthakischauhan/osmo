@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { AgentRunStatus, ServerEvent } from "@osmo/osmo-composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -66,10 +67,12 @@ describe("the approval prompt's title", () => {
   });
 });
 
+const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
 describe("the floating orb", () => {
-  const orb = (props: { answer?: string; activity?: typeof activity; placement?: { side: "below" | "above"; orbLeft: number; placed: number } } = {}) =>
+  const orb = (props: { answer?: string; status?: string; activity?: typeof activity; placement?: { side: "below" | "above"; orbLeft: number; placed: number } } = {}) =>
     renderToStaticMarkup(
-      <FloatingOrb mode="idle" outputLevel={() => 0} runs={runs} activity={props.activity ?? agentActivity({}, [], undefined, 0)} answer={props.answer} theme="dark" onDecide={decide} onTalk={() => undefined} onExpand={() => undefined} placement={props.placement ?? { side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
+      <FloatingOrb mode="idle" outputLevel={() => 0} runs={runs} activity={props.activity ?? agentActivity({}, [], undefined, 0)} answer={props.answer} status={props.status} theme="dark" onDecide={decide} onTalk={() => undefined} onExpand={() => undefined} placement={props.placement ?? { side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
     );
 
   it("wears its mood and says it in the tooltip", () => {
@@ -95,11 +98,27 @@ describe("the floating orb", () => {
     expect(orb({ answer: "  " })).not.toContain("osmo-floating-box");
   });
 
-  it("gives the bar to a run waiting for approval, so it never waits unseen", () => {
-    const html = orb({ answer: "Working on it", activity });
+  it("gives the bar to a run waiting for approval, yellow and labelled Needs you, so it never waits unseen", () => {
+    const html = orb({ answer: "Working on it", status: "Searching the web", activity });
+    expect(html).toContain('data-variant="approval"');
+    expect(html).toContain("Needs you");
     expect(html).toContain("Approve");
     expect(html).toContain("Deny");
-    expect(html).not.toContain("osmo-answer-bar");
+    for (const text of ["osmo-answer-bar", "Searching the web"]) expect(html).not.toContain(text);
+  });
+
+  it("shows the tool being called in place of the answer while it runs", () => {
+    const html = orb({ answer: "Let me look", status: "Searching the web" });
+    expect(html).toContain('data-variant="status"');
+    expect(html).toContain("Searching the web");
+    expect(html).not.toContain("Let me look");
+    expect(orb({ answer: "Found three", status: " " })).toContain('data-variant="answer"');
+  });
+
+  it("starts as a pill, which squares off to the app's corners once it wraps", () => {
+    expect(orb({ answer: "Hi" })).toContain('data-shape="pill"');
+    expect(css).toMatch(/\.osmo-floating-box\[data-variant\]\[data-shape="pill"\] \{ border-radius: 999px; \}/);
+    expect(css).toMatch(/\.osmo-floating-box\[data-variant\] \{[^}]*border-radius: var\(--radius, 3px\);/);
   });
 
   it("tells the layout which side the bar is on and where the orb sits in the window", () => {

@@ -1,7 +1,7 @@
 import { orbMode, type ServerEvent } from "@osmo/osmo-composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useAppearance } from "./appearance";
-import { CaptionLinger, captionFor, captionLive } from "./orbCaption";
+import { CaptionLinger, captionFor, captionLive, orbStatus } from "./orbCaption";
 import { agentActivity } from "./compact";
 import type { BoxPlacement, DesktopBridge } from "./desktopBridge";
 import { emptyFeed } from "./feed";
@@ -131,6 +131,7 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
       runs={runs}
       activity={activity}
       answer={captionShown ? caption?.answer : undefined}
+      status={captionShown ? orbStatus(caption) : undefined}
       theme={theme}
       onDecide={decide}
       onTalk={onTalk}
