@@ -88,7 +88,8 @@ export function initialFrame(mode: OrbMood): OrbFrameState {
 /** Ease the shown preset and level toward their targets; returns the smoothed level. */
 export function step(frame: OrbFrameState, mode: OrbMood, rawLevel: number, dt: number, still: boolean): void {
   const target = PRESETS[mode];
-  const k = Math.min(1, dt * 4);
+  // A hop or a shake plays once, at the start: its color arrives with it rather than after it, by way of muddy blends.
+  const k = Math.min(1, dt * (target.lift > 0 || target.shake > 0 ? 10 : 4));
   const p = frame.preset;
   frame.preset = {
     colors: [mixRgb(p.colors[0], target.colors[0], k), mixRgb(p.colors[1], target.colors[1], k), mixRgb(p.colors[2], target.colors[2], k)],
@@ -147,7 +148,7 @@ export interface OrbMotion {
 }
 
 /** How far the satellite circles from the body's centre, in body radii. */
-export const ORBIT_RADIUS = 1.24;
+export const ORBIT_RADIUS = 1.2;
 
 /** Two hops that settle, over the first 1.1 s of a mood. */
 function hop(since: number): number {
