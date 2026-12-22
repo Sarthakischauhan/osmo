@@ -8,6 +8,10 @@ the next server can find: `reap_stale` kills the groups of dead servers and remo
 Osmo's own persistent profile (opt-in, `OSMO_BROWSER_PROFILE`) keeps its logins between sessions: it gets
 the same owner file, and reaping kills a dead server's Chrome on it but never removes it.
 `find_chrome` is where Osmo looks for a browser when `OSMO_BROWSER_PATH` is not set.
+
+Instead of launching a browser, Osmo can drive one that is already running (`OSMO_BROWSER_CONNECT`, see
+`devtools_endpoint`): the user's own Chrome, as Claude in Chrome and browser-use do (their sign-ins, a normal window,
+the browser sites already know), or any DevTools endpoint, such as a cloud browser.
 """
 
 from __future__ import annotations
@@ -22,8 +26,11 @@ import signal
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit
 from collections.abc import Callable, Iterable
 from pathlib import Path
+
+import httpx
 
 from symphony_server.browser.cdp import BrowserError
 
@@ -181,3 +188,68 @@ def reap_stale(persistent: Path | None = None) -> int:
         reaped += 1
         log.info("stopped the browser a stopped server left on the Osmo profile")
     return reaped
+
+
+# Where each Chromium browser keeps its default profile, in the order Osmo looks for one to connect to. Chrome writes
+# DevToolsActivePort there while remote debugging is on (chrome://inspect/#remote-debugging, Chrome 144 and later).
+MAC_USER_DATA = (
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Google/Chrome Beta",
+    "Library/Application Support/Google/Chrome Canary",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/BraveSoftware/Brave-Browser",
+)
+LINUX_USER_DATA = (".config/google-chrome", ".config/google-chrome-beta", ".config/chromium", ".config/microsoft-edge", ".config/BraveSoftware/Brave-Browser")
+ACTIVE_PORT = "DevToolsActivePort"
+TURN_ON_DEBUGGING = (
+    "Osmo is set to use your own Chrome (OSMO_BROWSER_CONNECT=chrome), but Chrome is not running or its remote "
+    "debugging is off: open chrome://inspect/#remote-debugging in Chrome, turn it on, and allow Osmo when Chrome asks"
+)
+
+
+def user_data_dirs(platform: str, home: Path) -> list[Path]:
+    """Where a running Chromium browser's DevToolsActivePort would be on `platform` (a `sys.platform`)."""
+    folders = MAC_USER_DATA if platform == "darwin" else LINUX_USER_DATA if platform.startswith("linux") else ()
+    return [home / folder for folder in folders]
+
+
+def own_chrome_endpoint(platform: str = sys.platform, home: Path | None = None) -> str:
+    """The DevTools WebSocket of the user's own running Chrome, from the DevToolsActivePort it writes.
+
+    Only ever a loopback address: the file says which port, and the path that port's browser expects."""
+    for folder in user_data_dirs(platform, home or Path.home()):
+        try:
+            port_line, path_line, *_ = (folder / ACTIVE_PORT).read_text().splitlines() + ["", ""]
+        except OSError:
+            continue
+        if port_line.strip().isdigit() and path_line.startswith("/devtools/browser/"):
+            return f"ws://127.0.0.1:{int(port_line)}{path_line.strip()}"
+    raise BrowserUnavailable(TURN_ON_DEBUGGING)
+
+
+async def devtools_endpoint(connect: str, client: httpx.AsyncClient | None = None) -> str:
+    """The DevTools WebSocket to drive, from OSMO_BROWSER_CONNECT: `chrome` (the user's own Chrome), a ws(s):// address
+    (a browser's DevTools WebSocket, such as a cloud browser's connect URL) or an http(s):// DevTools server
+    (http://127.0.0.1:9222, whose /json/version names its WebSocket)."""
+    if connect == "chrome":
+        return own_chrome_endpoint()
+    scheme = urlsplit(connect).scheme
+    if scheme in ("ws", "wss"):
+        return connect
+    if scheme not in ("http", "https"):
+        raise BrowserUnavailable(f"OSMO_BROWSER_CONNECT must be chrome, a ws(s):// or an http(s):// address, not {connect!r}")
+    owned = client is None
+    client = client if client is not None else httpx.AsyncClient(timeout=10.0)
+    try:
+        response = await client.get(connect.rstrip("/") + "/json/version")
+        response.raise_for_status()
+        socket = response.json().get("webSocketDebuggerUrl")
+    except (httpx.HTTPError, ValueError) as exc:
+        raise BrowserUnavailable(f"could not reach the browser at {connect}: {exc}") from exc
+    finally:
+        if owned:
+            await client.aclose()
+    if not isinstance(socket, str) or urlsplit(socket).scheme not in ("ws", "wss"):
+        raise BrowserUnavailable(f"the browser at {connect} did not say where its DevTools WebSocket is")
+    return socket

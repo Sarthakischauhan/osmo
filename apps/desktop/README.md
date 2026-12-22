@@ -124,6 +124,19 @@ clicks, types, presses keys and scrolls. A run acts only through the desktop app
 every action, so a reconnect or a server restart does not strand a run); disconnecting or revoking consent stops
 pending native work without granting another thread control.
 
+**The screen stream.** While computer support is on, a fifth, hidden window (`/#capture` of the same page, preload
+`src/capture-preload.cjs`) streams the primary display, the way OpenAI's Skydive watches the screen instead of taking
+a screenshot per step. It opens the display with `getDisplayMedia` (main's display-media handler hands that window the
+primary display with no picker, and no other window may capture), samples it 8 times a second into a 96×54 grey
+probe, and sends a JPEG frame (at most 1280 px wide) only when the probe changed, with how much of the screen moved,
+plus a keyframe of a still screen every 2 s (`apps/web/src/captureRenderer.ts`). Main forwards frames to Symphony as
+`desktop.frame` only while computer support is on; the server keeps a few seconds in memory and never stores them
+(`symphony_server.computer_use.stream`). Main also watches the pointer (`src/stream.js`): when it moves while no agent
+input is running (and not just after one), main sends `desktop.user`, and the pilot stops and leaves the screen to
+you. If capture fails, computer support carries on with screenshots. `OSMO_SCREEN_STREAM=0` turns the stream off; see
+[docs/configuration.md](../../docs/configuration.md) for its other settings. The stream may show the overlay (it is
+not taken off the screen for it); the drivers are told to ignore it.
+
 **Seeing what the agent does.** While computer support is on, a transparent, click-through overlay window
 (`/#overlay` of the same page, drawn by `@osmo/action-overlay` with three.js) covers the primary display and shows
 each action as it happens: the agent's cursor gliding to the target and clicking, the text it types, the keys it

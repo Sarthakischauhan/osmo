@@ -265,3 +265,23 @@ test('the snapshot keeps state, thread, registry and confirmed pick', () => {
   assert.deepEqual(reduceSnapshot(models, { type: 'voice.configured', selection: { model: 'n' } }).selection, { model: 'n' });
   assert.equal(reduceSnapshot(start, { type: 'state', state: 'thinking', detail: 'barge-in' }).detail, undefined);
 });
+
+test('screen stream events go out only while computer support is on and the session is connected', async () => {
+  const { controller, sockets } = await connected();
+  const frame = { type: 'desktop.frame', image: 'aGk=', width: 1, height: 1, motion: 0.5, keyframe: false };
+  assert.equal(controller.desktopEvent(frame), false, 'computer support is off');
+  controller.setDesktopEnabled(true);
+  assert.equal(controller.desktopEvent(frame), true);
+  assert.equal(controller.desktopEvent({ type: 'desktop.user', kind: 'pointer' }), true);
+  // Only the stream's own events take this way to the socket.
+  assert.equal(controller.desktopEvent({ type: 'session.start' }), false);
+  controller.setDesktopEnabled(false);
+  assert.equal(controller.desktopEvent(frame), false);
+  assert.deepEqual(sockets[0].sentJson().filter(event => event.type.startsWith('desktop.') && event.type !== 'desktop.configure'), [frame, { type: 'desktop.user', kind: 'pointer' }]);
+});
+
+test('without a session a frame goes nowhere', () => {
+  const { controller } = fixture();
+  controller.setDesktopEnabled(true);
+  assert.equal(controller.desktopEvent({ type: 'desktop.frame', image: 'aGk=', width: 1, height: 1, motion: 0 }), false);
+});

@@ -70,7 +70,9 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
     if name == "browser_type":
         return f"Typing · {args.get('target', '')}"
     if name == "browser_scroll":
-        return f"Scrolling {args.get('direction', '')}"
+        if args.get("to_text"):
+            return f"Scrolling to “{args.get('to_text', '')}”"
+        return f"Scrolling {args.get('direction', 'down')}"
     if name == "browser_back":
         return "Going back"
     if name == "browser_forward":
@@ -81,6 +83,27 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
         return f"Choosing {args.get('option', '')}"
     if name == "browser_wait":
         return f"Waiting for “{args.get('text', '')}”"
+    if name == "ask_user":
+        return f"Asking you: {args.get('question', '')}"
+    if name == "update_plan":
+        return "Planning the steps"
+    if name == "browser_find":
+        return f"Looking for “{args.get('query', '')}”"
+    if name == "browser_hover":
+        return f"Pointing at {args.get('target', '')}"
+    if name == "browser_tabs":
+        tab_action = str(args.get("action", "list"))
+        if tab_action == "open":
+            return f"Opening {args.get('url', '')} in a new tab"
+        return {"switch": f"Switching to tab {args.get('tab', '')}", "close": f"Closing tab {args.get('tab', '')}"}.get(tab_action, "Checking the tabs")
+    if name == "browser_dialog":
+        return f"{'Accepting' if args.get('accept') else 'Dismissing'} the page's dialog · {args.get('target', '')}"
+    if name == "browser_screenshot":
+        return "Looking at the page"
+    if name == "browser_handoff":
+        return {"bot_check": "Waiting for you to get past the site's check", "sign_in": "Waiting for you to sign in"}.get(
+            str(args.get("reason", "")), "Waiting for you in the browser"
+        )
     if name == "vault_search":
         return f"Searching your notes · {args.get('query', '')}"
     if name == "vault_read":

@@ -1,6 +1,7 @@
 """The fast driver: TypeSafe's Jev, a decision model ("System One"). One call a step (about 0.25 s, input tokens only):
 it picks the next operation and the control to act on from the ones on screen, and says whether the step would be
-hard to undo. It never writes text: it types only the text the agent handed over, and opens only the app it named.
+hard to undo. With the screen stream on, its state also says what the video saw: whether the screen is still changing
+and whether the last step changed it. It never writes text: it types only the text the agent handed over, and opens only the app it named.
 Unsure answers go to the next driver.
 
 API: POST https://api.typesafe.ai/v1/systemone, `Authorization: Bearer <TYPESAFE_API_KEY>`, body
@@ -43,7 +44,7 @@ OPERATIONS: dict[str, str] = {
     "scroll_down": "Scroll down to reveal more of the window.",
     "scroll_up": "Scroll up.",
     "open_app": "Open `app_to_open`. Only when it is given and is not already the app in front.",
-    "wait": "Wait: the screen is still loading or changing.",
+    "wait": "Wait: the screen is still loading or changing (screen_still_changing says so when it is known).",
     "done": "The goal is fully achieved on the screen right now.",
     "blocked": "The goal cannot be reached from here (the needed control is missing, an error shows, or the user must act).",
 }
@@ -116,7 +117,7 @@ class JevDriver:
             "focused_control": focused.id if focused else None,
             "controls": screen.lines(),
             "done_so_far": list(history)[-HISTORY_MAX:],
-        }
+        } | video(screen)
 
     @staticmethod
     def questions(targets: Sequence[Any]) -> dict[str, Any]:
@@ -147,6 +148,19 @@ class JevDriver:
         if not isinstance(answers, dict):
             raise Unsure("Jev's answer had no answers")
         return answers
+
+
+def video(screen: Observation) -> dict[str, Any]:
+    """What the screen stream saw, for Jev's state, when there is a stream: the screen is still moving (wait), the
+    last step changed nothing (try something else), or it changed only pixels no control shows (a canvas)."""
+    facts: dict[str, Any] = {}
+    if screen.moving is not None:
+        facts["screen_still_changing"] = screen.moving
+    if screen.step_changed is not None:
+        facts["last_step_changed_screen"] = screen.step_changed
+        if screen.pixels_only:
+            facts["last_step_changed_only_pixels"] = True
+    return facts
 
 
 def choice(answers: dict[str, Any], name: str) -> tuple[str, float, float]:

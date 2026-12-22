@@ -23,6 +23,7 @@ import { RunsList } from "@/components/home/RunsList";
 import { VoiceField } from "@/components/home/VoiceField";
 import { type ApprovalRequest, type RunView, type Runs, decideApproval, reduceRuns, visibleRuns } from "@/lib/runs";
 import { threadApi } from "@/lib/threads";
+import { answerLoginOffer } from "@/lib/logins";
 import { toast } from "sonner";
 import { type ProviderInfo, lockedProviderAction } from "./ConnectProvider";
 import { useServerCatalog } from "./serverCatalog";
@@ -216,7 +217,7 @@ function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => v
   }, [session.connection]);
   const { sendWidgetAction, sendBrowserInput, closeBrowser, takeOverBrowser } = session;
   const browserControls = useMemo(
-    () => ({ input: sendBrowserInput, close: closeBrowser, takeOver: takeOverBrowser }),
+    () => ({ input: sendBrowserInput, close: closeBrowser, takeOver: takeOverBrowser, saveLogin: (offerId: string, save: boolean) => void answerLoginOffer(offerId, save) }),
     [sendBrowserInput, closeBrowser, takeOverBrowser],
   );
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());

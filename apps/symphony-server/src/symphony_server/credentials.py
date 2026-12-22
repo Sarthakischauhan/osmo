@@ -9,8 +9,9 @@ Implementations never log or return a secret anywhere but `get`.
 `FileSecretStore`: the local default. One Fernet-encrypted JSON file holds every owner's credentials.
 
 - `OSMO_CREDENTIALS_FILE`: the encrypted file (default `~/.config/osmo/credentials.enc`).
-- `OSMO_CREDENTIALS_KEY`: a Fernet key. When unset, a key is generated once into
-  `<OSMO_CREDENTIALS_FILE>.key` (mode 0600) and reused.
+- `OSMO_CREDENTIALS_KEY`: a Fernet key. When unset, the key lives in the OS keychain (keychain.py: the macOS
+  Keychain, Windows Credential Manager, the Secret Service), moved there from an older `<OSMO_CREDENTIALS_FILE>.key`
+  file the first time; on a machine with no OS keychain it is generated once into that file (mode 0600).
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ from typing import Literal, Protocol
 
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ConfigDict, SecretStr, TypeAdapter
+
+from symphony_server.keychain import Keychain, KeychainError, credentials_key
 
 AuthKind = Literal["api_key", "oauth"]
 
@@ -71,8 +74,8 @@ _stored_adapter: TypeAdapter[dict[str, dict[str, ProviderAuth]]] = TypeAdapter(d
 class FileSecretStore:
     """Credentials by owner, encrypted at rest in `path` (memory only when `path` is None)."""
 
-    def __init__(self, path: Path | None, key: str | None = None) -> None:
-        self.path = path
+    def __init__(self, path: Path | None, key: str | None = None, keychain: Keychain | None = None) -> None:
+        self.path, self.keychain = path, keychain
         self.lock = threading.RLock()
         self.fernet = Fernet(key.encode() if key else self.keyfile_key())
         self.owners: dict[str, dict[str, ProviderAuth]] = self.load()
@@ -80,15 +83,10 @@ class FileSecretStore:
     def keyfile_key(self) -> bytes:
         if self.path is None:
             return Fernet.generate_key()
-        keyfile = self.path.with_name(self.path.name + ".key")
-        if keyfile.is_file():
-            return keyfile.read_bytes().strip()
-        keyfile.parent.mkdir(parents=True, exist_ok=True)
-        key = Fernet.generate_key()
-        descriptor = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(key)
-        return key
+        try:
+            return credentials_key(self.keychain, self.path.with_name(self.path.name + ".key"))
+        except KeychainError as exc:
+            raise SecretStoreError(str(exc)) from None
 
     def load(self) -> dict[str, dict[str, ProviderAuth]]:
         if self.path is None or not self.path.is_file():

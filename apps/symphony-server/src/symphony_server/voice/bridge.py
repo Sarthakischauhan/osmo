@@ -34,7 +34,16 @@ from websockets.exceptions import WebSocketException
 
 from symphony_server.agent.approvals import ApprovalBroker
 from symphony_server.agent.computer import DesktopSession
-from symphony_server.agent.runs import AgentDesk, AgentRuns, AgentStatusTool, CancelAgentTool, Notice, RunAgentTool
+from symphony_server.agent.runs import (
+    AgentDesk,
+    AgentRuns,
+    AgentStatusTool,
+    AnswerAgentTool,
+    CancelAgentTool,
+    MessageAgentTool,
+    Notice,
+    RunAgentTool,
+)
 from symphony_server.music.tools import MusicNow
 from symphony_server.observability import voice_usage
 from symphony_server.protocol import (
@@ -44,7 +53,9 @@ from symphony_server.protocol import (
     BrowserScroll,
     BrowserTakeover,
     DesktopConfigure,
+    DesktopFrame,
     DesktopResult,
+    DesktopUser,
     Interrupt,
     ModelsEvent,
     MusicState,
@@ -121,7 +132,10 @@ class VoiceBridge:
         self.transcript = Transcript(storage, instructions)
         self.switch = VoiceSwitch(self)
         sink = VoiceToolSink(self.emit, self.transcript, self.switch.configure)
-        voice_tools = [*tools, RunAgentTool(self.desk), AgentStatusTool(self.desk), CancelAgentTool(self.desk)]
+        voice_tools = [
+            *tools, RunAgentTool(self.desk), AgentStatusTool(self.desk), CancelAgentTool(self.desk),
+            MessageAgentTool(self.desk), AnswerAgentTool(self.desk),
+        ]
         self.broker = broker
         self.calls = VoiceToolCalls(
             voice_tools,
@@ -201,6 +215,10 @@ class VoiceBridge:
             self.desktop.configure(event.enabled)
         elif isinstance(event, DesktopResult):
             self.desktop.resolve(event)
+        elif isinstance(event, DesktopFrame):
+            self.desktop.frame(event)
+        elif isinstance(event, DesktopUser):
+            self.desktop.user()
         elif isinstance(event, SessionStart):
             await self.start(event)
         elif isinstance(event, SessionEnd):

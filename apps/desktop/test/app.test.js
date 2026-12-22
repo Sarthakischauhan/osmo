@@ -442,3 +442,67 @@ test('a drawing that cannot show says why, and a malformed one is refused', asyn
   assert.deepEqual((await request(socket, 'stopped', { action: 'annotate', annotation: point })).result, { shown: false, reason: 'computer_support_off' });
   assert.equal(overlaySent(CHANNELS.overlayAction).length, drawn);
 });
+
+const captureWindow = () => fake.windows.find(win => win.url === `${ORIGIN}/#capture`);
+const captureSent = channel => asked(captureWindow(), channel);
+const FRAME = { image: 'aGVsbG8=', width: 1280, height: 720, motion: 0.3, keyframe: false };
+
+test('the screen stream lives in its own hidden window, with its own bridge, and only it may capture the screen', async () => {
+  const win = captureWindow();
+  assert.equal(win.visible, false);
+  assert.match(win.options.webPreferences.preload, /capture-preload\.cjs$/);
+  assert.equal(win.options.webPreferences.sandbox, true);
+  const check = win.webContents.session.check;
+  const details = { requestingUrl: `${ORIGIN}/#capture`, isMainFrame: true };
+  assert.equal(check(win.webContents, 'display-capture', ORIGIN, details), true);
+  assert.equal(check(workspace().webContents, 'display-capture', ORIGIN, { ...details, requestingUrl: ORIGIN }), false);
+  assert.equal(check(audioWindow().webContents, 'display-capture', ORIGIN, { ...details, requestingUrl: `${ORIGIN}/#audio` }), false);
+});
+
+test('with computer support on, main starts the stream and forwards its frames; stopping stops both', async () => {
+  const socket = await connect();
+  fake.dialogResponse = 1;
+  await call(workspace(), 'desktop:enable', true);
+  const starts = captureSent(CHANNELS.captureStart);
+  assert.deepEqual(starts.at(-1), { enabled: true, fps: 8, keyframeMs: 2000, maxWidth: 1280, quality: 0.6 });
+  assert.equal(await call(captureWindow(), CHANNELS.captureFrame, FRAME), true);
+  assert.deepEqual(socket.json().filter(event => event.type === 'desktop.frame').at(-1), { type: 'desktop.frame', ...FRAME });
+  // No other window may send frames, and a bad frame is refused.
+  await assert.rejects(async () => call(workspace(), CHANNELS.captureFrame, FRAME));
+  await assert.rejects(async () => call(captureWindow(), CHANNELS.captureFrame, { ...FRAME, motion: 3 }));
+  const stops = captureSent(CHANNELS.captureStop).length;
+  fake.shortcuts.get('CommandOrControl+Shift+Escape')();
+  assert.equal(captureSent(CHANNELS.captureStop).length, stops + 1);
+  const sent = socket.json().filter(event => event.type === 'desktop.frame').length;
+  assert.equal(await call(captureWindow(), CHANNELS.captureFrame, FRAME), false);
+  assert.equal(socket.json().filter(event => event.type === 'desktop.frame').length, sent);
+});
+
+test('the capture window gets the primary display with no picker; no other window gets a screen', async () => {
+  fake.dialogResponse = 1;
+  await call(workspace(), 'desktop:enable', true);
+  const handler = captureWindow().webContents.session.displayMedia;
+  assert.deepEqual(captureWindow().webContents.session.displayMediaOptions, { useSystemPicker: false });
+  const sources = fake.sources;
+  fake.sources = [{ id: 'screen:0', display_id: '2' }, { id: 'screen:1', display_id: '1' }];
+  try {
+    const answer = request => new Promise(resolve => handler(request, resolve));
+    assert.deepEqual(await answer({ frame: captureWindow().webContents.mainFrame }), { video: fake.sources[1] });
+    assert.deepEqual(await answer({ frame: workspace().webContents.mainFrame }), {});
+    assert.deepEqual(await answer({ frame: null }), {});
+    fake.shortcuts.get('CommandOrControl+Shift+Escape')();
+    assert.deepEqual(await answer({ frame: captureWindow().webContents.mainFrame }), {}, 'not once computer support is off');
+  } finally { fake.sources = sources; }
+});
+
+test('when the user moves the mouse while computer support is on, Symphony hears that the screen is theirs', async () => {
+  const socket = await connect();
+  fake.dialogResponse = 1;
+  await call(workspace(), 'desktop:enable', true);
+  // Long enough for any agent input an earlier test left running to end, and its own pointer move to pass.
+  await new Promise(resolve => setTimeout(resolve, 700));
+  fake.cursor = { x: fake.cursor.x + 80, y: fake.cursor.y + 40 };
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.ok(socket.json().some(event => event.type === 'desktop.user' && event.kind === 'pointer'));
+  fake.shortcuts.get('CommandOrControl+Shift+Escape')();
+});

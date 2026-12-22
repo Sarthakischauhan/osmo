@@ -69,10 +69,20 @@ export function BrowserWidget({
   rule,
   control,
   agent,
+  tabs,
+  dialog,
+  block,
+  save_login: saveLogin,
   onInput,
   onClose,
   onTakeOver,
-}: BrowserProps & { onInput?: (input: BrowserInput) => void; onClose?: () => void; onTakeOver?: (user: boolean) => void }) {
+  onSaveLogin,
+}: BrowserProps & {
+  onInput?: (input: BrowserInput) => void;
+  onClose?: () => void;
+  onTakeOver?: (user: boolean) => void;
+  onSaveLogin?: (offerId: string, save: boolean) => void;
+}) {
   const [fullscreen, setFullscreen] = useFullscreen();
   const title = url ? `Agent browser · ${url}` : "Agent browser";
   const userDrives = control === "user";
@@ -150,6 +160,50 @@ export function BrowserWidget({
       {status === "live" && !frame && <span className="osmo-browser-progress" aria-hidden="true" />}
     </header>
   );
+  // Tabs show once a page opens a second one (popups, links with a new window, the agent's browser_tabs).
+  const tabStrip = status === "live" && tabs && tabs.length > 1 && (
+    <ol className="osmo-browser-tabs" aria-label="Tabs">
+      {tabs.map((tab) => (
+        <li key={tab.id} aria-current={tab.active ? "page" : undefined} title={tab.url || undefined}>
+          {tab.title || addressOf(tab.url)?.host || "New tab"}
+        </li>
+      ))}
+    </ol>
+  );
+  // A confirm or prompt the page opened holds it until the agent (or the user, driving) answers.
+  const dialogBanner = status === "live" && dialog && (
+    <p className="osmo-browser-dialog" role="status">
+      <strong>{dialog.kind === "prompt" ? "The page asks for an answer" : "The page asks to confirm"}</strong>
+      <span>{dialog.message || "(no message)"}</span>
+    </p>
+  );
+  // A site's bot check: Osmo never solves one. While the agent waits, the user takes over (or uses their own Chrome).
+  const blockBanner = status === "live" && block && (
+    <p className="osmo-browser-block" data-kind={block.kind} role="status">
+      <strong>{block.kind === "blocked" ? "The site refused the browser" : block.kind === "captcha" ? "The page has a CAPTCHA" : "The site wants to check you're human"}</strong>
+      <span>{block.reason}</span>
+      {block.waiting && control !== "user" && <span>Osmo is waiting for you: Take over, get past it, then hand back.</span>}
+    </p>
+  );
+  // The user just signed in themselves: offer to keep the login in Osmo's vault (the OS keychain). Never the password.
+  const saveBanner = status === "live" && saveLogin && (
+    <div className="osmo-browser-save" role="group" aria-label="Save this login">
+      <strong>{saveLogin.update ? "Update your saved login?" : "Save this login to Osmo?"}</strong>
+      <span>
+        {saveLogin.username ? `${saveLogin.username} on ${saveLogin.host}` : saveLogin.host}. It goes to your system keychain, and Osmo fills it only on {saveLogin.host}, after you approve.
+      </span>
+      {onSaveLogin && (
+        <span className="osmo-browser-save-actions">
+          <button type="button" className="osmo-btn" onClick={(event) => { event.stopPropagation(); onSaveLogin(saveLogin.id, true); }}>
+            {saveLogin.update ? "Update" : "Save"}
+          </button>
+          <button type="button" className="osmo-btn osmo-btn-ghost" onClick={(event) => { event.stopPropagation(); onSaveLogin(saveLogin.id, false); }}>
+            Not now
+          </button>
+        </span>
+      )}
+    </div>
+  );
   const viewport = (height: number | undefined) => (
     <div
       ref={page}
@@ -161,6 +215,9 @@ export function BrowserWidget({
       onClick={driving ? click : undefined}
       onKeyDown={driving ? key : undefined}
     >
+      {dialogBanner}
+      {blockBanner}
+      {saveBanner}
       {frame ? (
         <img ref={image} src={frame} alt={url ? `The agent browser showing ${url}` : "The agent browser"} draggable={false} onLoad={loaded} />
       ) : (
@@ -177,6 +234,7 @@ export function BrowserWidget({
           <ExpandIcon />
         </button>,
       )}
+      {tabStrip}
       {!fullscreen && viewport(INLINE_HEIGHT)}
       {fullscreen &&
         createPortal(
@@ -187,6 +245,7 @@ export function BrowserWidget({
                   <CloseIcon />
                 </button>,
               )}
+              {tabStrip}
               {viewport(undefined)}
             </div>
           </div>,
@@ -316,7 +375,7 @@ export function AgentLayer({ agent, frame }: { agent: BrowserAgentAction; frame?
             <svg className="osmo-browser-cursor" viewBox="0 0 20 22" width="20" height="22" focusable="false">
               <path d="M2 1.5v17.2l4.7-4.4 3 6.6 3-1.4-3-6.5h6.6L2 1.5z" />
             </svg>
-            {kind === "click" && agent.label && (
+            {(kind === "click" || kind === "hover") && agent.label && (
               <span key={`label-${seq}`} className="osmo-browser-agent-pill osmo-browser-agent-caption" data-flip={right || undefined}>
                 {agent.label}
               </span>

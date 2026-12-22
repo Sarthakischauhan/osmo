@@ -31,6 +31,7 @@ class Emitter {
 const defaultSession = {
   setPermissionCheckHandler(handler) { this.check = handler; },
   setPermissionRequestHandler(handler) { this.request = handler; },
+  setDisplayMediaRequestHandler(handler, options) { this.displayMedia = handler; this.displayMediaOptions = options; },
   cookies: { set: async cookie => { fake.cookies.push({ cookie, windowsBefore: fake.windows.length }); } },
 };
 export const session = { defaultSession };
@@ -40,7 +41,7 @@ class WebContents extends Emitter {
     super();
     this.sent = [];
     this.session = defaultSession;
-    this.mainFrame = { url: '' };
+    this.mainFrame = { url: '', processId: 1, routingId: (WebContents.ids = (WebContents.ids ?? 0) + 1) };
   }
   send(channel, payload) { this.sent.push([channel, payload]); }
   isDestroyed() { return false; }

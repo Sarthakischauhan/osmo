@@ -116,6 +116,25 @@ class DesktopResult(_Event):
     error: str | None = Field(default=None, max_length=2000)
 
 
+class DesktopFrame(_Event):
+    """A frame of the screen stream (computer_use.stream): the primary display, base64 JPEG, sent while computer support
+    is on whenever it changed (`motion`: how much of the screen, 0..1) or as a keyframe of a still screen."""
+
+    type: Literal["desktop.frame"]
+    image: str = Field(min_length=1, max_length=3_000_000)
+    width: int = Field(gt=0, le=8192)
+    height: int = Field(gt=0, le=8192)
+    motion: float = Field(ge=0, le=1)
+    keyframe: bool = False
+
+
+class DesktopUser(_Event):
+    """The user moved the pointer while computer support was on (not the agent): the screen is theirs first."""
+
+    type: Literal["desktop.user"]
+    kind: Literal["pointer"] = "pointer"
+
+
 class DesktopRequest(_Event):
     type: Literal["desktop.request"] = "desktop.request"
     requestId: str
@@ -177,6 +196,8 @@ ClientEvent = Annotated[
         VoicePreviewRequest,
         DesktopConfigure,
         DesktopResult,
+        DesktopFrame,
+        DesktopUser,
     ],
     Field(discriminator="type"),
 ]
@@ -280,6 +301,40 @@ class AgentUpdate(_Event):
     result: str | None = None
 
 
+class AgentPlanStep(BaseModel):
+    text: str
+    status: Literal["pending", "active", "done", "skipped"]
+
+
+class AgentPlan(_Event):
+    """A background run showed (or updated) its plan: the steps it means to take and where it is."""
+
+    type: Literal["agent.plan"] = "agent.plan"
+    runId: str
+    steps: list[AgentPlanStep]
+
+
+class AgentQuestion(_Event):
+    """A background run asks the user something and waits (`POST /api/runs/{runId}/reply`, or `answer_agent`).
+    `kind` is "handoff" when it waits for the user to do a step in the browser (a bot check, a sign-in)."""
+
+    type: Literal["agent.question"] = "agent.question"
+    runId: str
+    requestId: str
+    question: str
+    choices: list[str] = []
+    kind: Literal["question", "handoff"] = "question"
+
+
+class AgentAnswered(_Event):
+    """A run's question was answered (here or on another screen): its prompt goes away."""
+
+    type: Literal["agent.answered"] = "agent.answered"
+    runId: str
+    requestId: str
+    answer: str
+
+
 class ApprovalRequest(_Event):
     """An agent run waits for the user to approve a risky step (`POST /api/approvals/{approvalId}`)."""
 
@@ -318,6 +373,9 @@ ServerEvent = Union[
     VoicePreviewResult,
     ThreadEvent,
     AgentUpdate,
+    AgentPlan,
+    AgentQuestion,
+    AgentAnswered,
     ApprovalRequest,
     ApprovalResolved,
     DesktopRequest,

@@ -10,7 +10,8 @@ Provider keys entered in **Connect provider** live only on the server, behind a 
 
 - `file` (default, for local use): one Fernet-encrypted file, `OSMO_CREDENTIALS_FILE`
   (default `~/.config/osmo/credentials.enc`), with the key from `OSMO_CREDENTIALS_KEY` or, when that is
-  unset, a key generated once into `<OSMO_CREDENTIALS_FILE>.key` (mode 0600).
+  unset, the OS keychain (see "Secrets and saved logins" below). An older `<OSMO_CREDENTIALS_FILE>.key` file is moved
+  into the keychain and removed on the first start; on a machine with no keychain the key stays in that file (mode 0600).
 - `infisical`: an [Infisical](https://infisical.com) project, through the official Python SDK
   (`infisicalsdk`) with machine-identity universal auth.
 
@@ -79,14 +80,22 @@ The voice model handles quick answers, notes, the calendar, music and voice chan
 
 The voice model answers quick questions with `web_search`, reads and writes notes and the calendar, plays music and changes its voice; it hands longer work, anything to show on screen and anything on the computer to the background agent with `run_agent` and keeps talking while the agent works. The agent shares `web_search`, the notes and the calendar tools, and adds the widget tools (`render_widget`, `update_widget`), `computer` and `screen_draw` (with `desktop` in `OSMO_TOOLS` and computer support on in the desktop app; `screen_draw` points at and explains things on the screen with the action overlay, without touching it) and, with `browser` in `OSMO_TOOLS`, the browser tools. `computer` reads screenshots with `OSMO_DESKTOP_VISION_MODEL` when it is set and otherwise with the run's own model, so an image-capable agent model (Grok, GPT, Claude) needs no extra setting.
 
-Computer use is layered: voice takes the request, the background agent plans it, and the agent hands each on-screen goal to `computer` `do`, which the `computer_use` package in the server drives to the end. Each step it reads the front app's controls through macOS Accessibility (about 0.1 s, no screenshot), asks its drivers for the next step in order, acts only on the app that was in front (the desktop app refuses input once another app is in front, so a window switch never gets an old click), and waits for the screen to settle before it looks again. A step that would send, post, buy or delete stops the run and comes back as `needs_confirmation`. Drivers are pluggable (`computer_use.drivers.register`):
+Computer use is layered: voice takes the request, the background agent plans it, and the agent hands the on-screen part to `computer` `do`, one goal or a whole plan of goals (`steps`) that run back to back and stop at the first that is not done. The `computer_use` package in the server drives it to the end. Each step it reads the front app's controls through macOS Accessibility (about 0.1 s, no screenshot), asks its drivers for the next step in order, acts only on the app that was in front (the desktop app refuses input once another app is in front, so a window switch never gets an old click), and waits for the screen to settle before it looks again. A step that would send, post, buy or delete stops the run and comes back as `needs_confirmation`; once the user has confirmed it, it still waits a short review window with a countdown on the screen. A run that finds another run on the screen waits its turn (up to 30 s) before it is told the screen is busy.
+
+**The screen stream.** As in OpenAI's Skydive, the pilot watches the screen continuously instead of polling it: while computer support is on, the desktop app streams the primary display and sends a frame whenever it changes (and a keyframe of a still screen every 2 s), and the server keeps the last few seconds in memory only. The pilot waits for the pixels to go still after each step (so it also sees pages, canvases and spinners that change without changing their controls), tells Jev and the `model` driver whether the screen is still moving and whether the last step changed anything, and gives the `model` driver a short clip of the last step (before, during, now) in place of a screenshot. `observe` reads the newest frame instead of taking a screenshot. When the user moves the mouse, the pilot stops at once (`paused_by_user`) and the screen is theirs. Without the stream (`OSMO_SCREEN_STREAM=0`, or before the first frame) everything works as before, with polling and screenshots. Drivers are pluggable (`computer_use.drivers.register`):
 
 | Variable | Purpose |
 | --- | --- |
 | `OSMO_COMPUTER_DRIVERS` | Drivers tried in order for each step; default `jev,model`. A driver that is unsure hands the step to the next. |
 | `TYPESAFE_API_KEY` | Turns on the `jev` driver: TypeSafe's Jev decision model picks each step from the controls on screen in about 0.25 s, and only types the text the agent handed over. Without a key `jev` is off. |
 | `OSMO_JEV_MODEL` | The Jev model; default `jev-1.16.0`. |
-| `OSMO_COMPUTER_MODEL` | The model the `model` driver asks (`provider:model`, for example `gemini:gemini-3.8-flash`); else `OSMO_DESKTOP_VISION_MODEL`, else the run's model. It also gets a screenshot when an app shows fewer than 8 readable controls. |
+| `OSMO_COMPUTER_MODEL` | The model the `model` driver asks (`provider:model`, for example `gemini:gemini-3.8-flash`); else `OSMO_DESKTOP_VISION_MODEL`, else the run's model. It also gets a screenshot (or, with the stream, a clip) when an app shows fewer than 8 readable controls, or when the last step changed pixels but no control. |
+| `OSMO_COMPUTER_REVIEW_S` | Seconds a confirmed send, buy, post or delete waits, with a countdown on the screen, before it runs; moving the mouse cancels it. Default `3`, `0` turns it off, at most `30`. |
+| `OSMO_SCREEN_STREAM` | Desktop app: `0` turns the screen stream off. |
+| `OSMO_SCREEN_STREAM_FPS` | Desktop app: how often the screen is sampled for changes; default `8` (1 to 30). Only changed samples are sent. |
+| `OSMO_SCREEN_STREAM_KEYFRAME_MS` | Desktop app: how often a still screen is sent anyway; default `2000`. |
+| `OSMO_SCREEN_STREAM_MAX_WIDTH` | Desktop app: the widest frame sent, in pixels; default `1280`. |
+| `OSMO_SCREEN_STREAM_QUALITY` | Desktop app: JPEG quality of the frames, `0.3` to `0.95`; default `0.6`. |
 
 Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PATH); `OSMO_BROWSER_PATH` overrides detection.
 
@@ -95,10 +104,34 @@ Osmo detects Google Chrome, Chromium, Edge, or Brave (macOS app bundles, then PA
 | `OSMO_BROWSER_VISIBLE=1` | Opens a real browser window as well as streaming it; otherwise headless. |
 | `OSMO_BROWSER_PROFILE=1` | Uses Osmo's persistent profile at `~/.config/osmo/browser-profile`. A folder path selects a different location. |
 | `OSMO_BROWSER_RULES` | Per-site rules, for example `github.com=allow,news.example=ask,bank.example=deny`. |
+| `OSMO_BROWSER_CONNECT=chrome` | Drives your own running Chrome instead of launching one: the agent works in a window of its own there, with your sign-ins, and closing it closes only that window. Turn on remote debugging once at `chrome://inspect/#remote-debugging` (Chrome 144+) and allow Osmo when Chrome asks. A `ws://`/`wss://` DevTools address or an `http://host:port` DevTools server (another running browser, a cloud browser) works too. |
+| `OSMO_WEB_BOT_AUTH_KEY`, `OSMO_WEB_BOT_AUTH_AGENT` | Signs the agent browser's requests with [Web Bot Auth](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) (both or neither): an Ed25519 key file and the `https://` origin that serves its key directory. See below. |
 
 Each session (thread) gets one browser, driven over CDP in its own process group and shown in a live widget. Later runs reuse the page; streaming continues between runs and the widget returns on reconnect. Tools include `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_scroll`, `browser_back`, `browser_forward`, `browser_press` (one named key), `browser_select` (a dropdown option), and `browser_wait` (up to 10 seconds for text).
 
 The browser closes on the widget's **Close** button, server shutdown, or after 30 minutes without use unless a run is active. Tool calls, fullscreen input, opening the thread, and a run ending count as use. Ending a session closes the browser after any active run finishes and stores its result; reconnecting on that thread before then keeps it open. Startup reaps browser processes left by a killed server.
+
+### When a site blocks the agent browser
+
+Sites behind Cloudflare, Akamai, DataDome, HUMAN (PerimeterX), Imperva or AWS WAF challenge browsers that look automated, and a headless Chrome on a fresh profile is the easiest to spot. Osmo does not try to hide that it is automated: no stealth patches, faked fingerprints or user agents, and no CAPTCHA-solving services. It does what Operator and Claude in Chrome do instead:
+
+- **It notices.** After each browser step Osmo checks the page for a bot check ("Just a moment...", "Press & Hold", a CAPTCHA frame) or a block page (403, 429, "Access denied"). The tool result says `blocked`, with who put it up and why, and the widget shows it. Clicking or typing into a check is refused.
+- **It hands the step to you.** `browser_handoff` asks you, out loud and on screen ("Needs you in the browser", with Done and Skip it), to get past the check or to sign in, and waits up to 10 minutes. It carries on by itself once the check is gone, you hand the browser back after Take over, or you tap Done. The agent's result says plainly when a site refused it.
+- **It can use a browser sites already know.** The fewest checks come with `OSMO_BROWSER_CONNECT=chrome` (your own Chrome and sign-ins), then `OSMO_BROWSER_VISIBLE=1` with `OSMO_BROWSER_PROFILE=1` (a real window that keeps its sign-ins), then the headless default.
+- **It can say who it is.** With Web Bot Auth set up, every request carries `Signature-Agent`, `Signature-Input` and `Signature` headers that Cloudflare, Akamai, HUMAN and Vercel can check, as ChatGPT agent and Browserbase sign theirs. Make a key with `uv run python -m symphony_server.browser.botauth keygen ~/.config/osmo/web-bot-auth.pem`, serve its key directory at `<origin>/.well-known/http-message-signatures-directory` (`BotAuth.directory_response` builds the body and its signed headers), and register the origin with Cloudflare's bot submission form. A signature only identifies the agent; a site still decides whether to let it in.
+
+### Secrets and saved logins
+
+Osmo keeps its secrets in the operating system's own store, through [keyring](https://pypi.org/project/keyring/): the macOS Keychain, Windows Credential Manager, or the Secret Service (GNOME Keyring, KWallet) on Linux. Every item is under the service name `Osmo`. That covers the key of the credentials file, the passwords of logins you save, and the Web Bot Auth key (`OSMO_WEB_BOT_AUTH_KEY=keychain`, made with `python -m symphony_server.browser.botauth keygen keychain`). With no OS keychain (a server, a container) they go to a Fernet-encrypted `secrets.enc` beside the credentials file instead; `OSMO_KEYCHAIN=0` forces that.
+
+Saved logins work like a password manager's agent autofill (1Password's for Browserbase and Claude): the model never sees a password.
+
+- **Filling:** at a sign-in page the agent calls `browser_fill_login` with the page's host. You approve every fill, whatever the site rules. Osmo checks that the page is that login's own site (same scheme, host and port, `www.` aside; never a parent or sibling domain, never plain http) and puts the user name and password into the page's fields from a separate script world. The tool result names the account and the fields filled, nothing more; `browser_read` never shows field values, and a password field shows dots in the stream.
+- **Saving:** only from your own sign-in. While you have the browser (Take over, or a `browser_handoff`), a watcher in Osmo's own script world notices a sign-in form being sent and the widget offers **Save** (or **Update**) and **Not now**. The offer shows the site and user name, holds the password in memory only, and lapses after 5 minutes. The agent's own fills are never offered.
+- **Importing from Chrome:** export your passwords from Chrome yourself (Settings, Passwords, Export), then run `python -m symphony_server.logins import-chrome "Chrome Passwords.csv"` and delete the CSV. Osmo never reads Chrome's password database or cookies: they are locked to Chrome (on macOS by Chrome's own Keychain item), and reading them would be reaching around Chrome's own protection.
+- **Managing:** `python -m symphony_server.logins list` and `delete ID`, or `GET /api/logins` and `DELETE /api/logins/{id}`. No route or tool returns a password. The list of logins (sites and user names) is `OSMO_LOGINS_FILE`, default `~/.config/osmo/logins.json`.
+
+Subscription sign-in tokens stay in core_ai's token files (`~/.symphony/oauth/`), which the Symphony app reads too; moving them into the keychain needs a change in core_ai.
 
 ### Takeover, profiles, and site rules
 

@@ -23,7 +23,7 @@ describe("the orb window's approvals", () => {
 });
 
 const said = (role: "user" | "assistant", text: string, itemId: string): ServerEvent => ({ type: "transcript.delta", role, text, itemId, final: true });
-const spoken = (feed: ReturnType<typeof reduceOrbFeed>) => feed.turns.flatMap((turn) => (turn.role === "approval" ? [] : [turn.text]));
+const spoken = (feed: ReturnType<typeof reduceOrbFeed>) => feed.turns.flatMap((turn) => (turn.role === "user" || turn.role === "assistant" ? [turn.text] : []));
 
 describe("the orb window's spoken lines", () => {
   const talked = [said("user", "find shoes", "u1"), said("assistant", "on it", "a1")].reduce((feed, event) => reduceOrbFeed(feed, { kind: "event", event }), emptyFeed);
