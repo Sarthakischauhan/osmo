@@ -1,4 +1,5 @@
-import { type ServerEvent, voiceSelectionSchema } from "@osmo/osmo-composer";
+import { PICK_STORAGE_KEY, readSavedPick, type ServerEvent, voiceSelectionSchema } from "@osmo/osmo-composer";
+import { useMemo, useSyncExternalStore } from "react";
 import type { StartOptions } from "./desktopBridge";
 import { type Feed, reduceFeed } from "./feed";
 import type { ApprovalRequest } from "./lib/runs";
@@ -36,4 +37,39 @@ export function savedStart(saved: string | null): StartOptions {
   } catch {
     return {};
   }
+}
+
+/** What a window needs to hear about the saved pick changing: `storage` (another window wrote it) and coming back into
+ * view (a hidden window may have missed one). */
+export interface PickSource {
+  addEventListener(type: "storage" | "focus", listener: (event: Event) => void): void;
+  removeEventListener(type: "storage" | "focus", listener: (event: Event) => void): void;
+}
+
+/**
+ * Calls `onChange` when the workspace may have saved a new pick: a `storage` event for the pick's key (or a cleared
+ * storage), or the window gaining focus. The orb window stays loaded, only hidden, while the workspace is open, so a
+ * pick read once when it loaded goes stale the first time the user picks another model there.
+ */
+export function watchSavedPick(source: PickSource, onChange: () => void, key = PICK_STORAGE_KEY): () => void {
+  const onStorage = (event: Event) => {
+    const changed = (event as StorageEvent).key;
+    if (changed === null || changed === undefined || changed === key) onChange();
+  };
+  const onFocus = () => onChange();
+  source.addEventListener("storage", onStorage);
+  source.addEventListener("focus", onFocus);
+  return () => {
+    source.removeEventListener("storage", onStorage);
+    source.removeEventListener("focus", onFocus);
+  };
+}
+
+const subscribe = (onChange: () => void) => watchSavedPick(window, onChange);
+const snapshot = () => readSavedPick();
+
+/** The pick the workspace last saved, kept current while this window lives, for the sessions it starts. */
+export function useSavedStart(): StartOptions {
+  const saved = useSyncExternalStore(subscribe, snapshot, () => null);
+  return useMemo(() => savedStart(saved), [saved]);
 }

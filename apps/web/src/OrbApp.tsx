@@ -1,4 +1,4 @@
-import { orbMode, readSavedPick, type ServerEvent } from "@osmo/osmo-composer";
+import { orbMode, type ServerEvent } from "@osmo/osmo-composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useAppearance } from "./appearance";
 import { CaptionLinger, captionFor, captionLive } from "./orbCaption";
@@ -7,7 +7,7 @@ import type { BoxPlacement, DesktopBridge } from "./desktopBridge";
 import { emptyFeed } from "./feed";
 import { FloatingOrb } from "./FloatingOrb";
 import { COMPLETED_LINGER_MS, type Runs, decideApproval, fetchRuns, mergeListed, reduceRuns } from "@/lib/runs";
-import { reduceOrbFeed, savedStart } from "./orbWindow";
+import { reduceOrbFeed, useSavedStart } from "./orbWindow";
 import { useSession } from "./session";
 
 const CLOSED: BoxPlacement & { placed: number } = { side: "below", orbLeft: 0, placed: 0 };
@@ -37,7 +37,8 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
       setThreadId(event.thread.id);
     }
   }, []);
-  const picked = useMemo(() => savedStart(readSavedPick()), []);
+  // Read again whenever the workspace saves a pick: a tap must start the model, voice and effort chosen there last.
+  const picked = useSavedStart();
   const session = useSession({ url: "", ...picked, onEvent });
   const { start, interrupt, state, connection } = session;
 

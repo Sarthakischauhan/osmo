@@ -45,6 +45,7 @@ import {
   recallModel,
   recallProvider,
   reducePicker,
+  speaks,
 } from "./reducer";
 
 export interface RadialPickerProps {
@@ -146,6 +147,15 @@ export function RadialPicker({
   );
 
   const offsetOf = (ring: RingKey) => (glide?.ring === ring ? glide.value : state.offsets[ring]);
+
+  // The keyboard's place in a ring belongs to the path that opened it: another provider's models (or another model's
+  // voices and effort) start again from their selection, not at an index that may not exist in the new list.
+  useEffect(() => {
+    setActive((previous) => (previous.models === undefined && previous.voices === undefined && previous.effort === undefined ? previous : { providers: previous.providers }));
+  }, [state.provider]);
+  useEffect(() => {
+    setActive((previous) => (previous.voices === undefined && previous.effort === undefined ? previous : { providers: previous.providers, models: previous.models }));
+  }, [state.model]);
 
   // ---------------------------------------------------------------- open / close
 
@@ -380,7 +390,8 @@ export function RadialPicker({
       }
       return;
     }
-    if (!pathModel) return;
+    // Voices and effort of a transcription-only model never become the selection either.
+    if (!pathModel || !speaks(pathModel)) return;
     const base = recallModel(pathModel, memory, value);
     if (ring === "voices") {
       const voice = pathModel.voices[index];
@@ -402,6 +413,7 @@ export function RadialPicker({
       orbButton.current?.focus();
       return;
     }
+    if (count === 0) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const next = Math.min(count - 1, Math.max(0, current + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1)));
