@@ -86,11 +86,11 @@ def parse_snapshot(snapshot: dict[str, Any], metrics: dict[str, Any] | None = No
     if scale is not None:
         layout = document.get("layout") or {}
         for node_index, bounds in zip(layout.get("nodeIndex") or [], layout.get("bounds") or [], strict=False):
-            node = by_index.get(node_index)
-            if node is None or len(bounds) != 4:
+            laid_out = by_index.get(node_index)
+            if laid_out is None or len(bounds) != 4:
                 continue
             x, y, w, h = (float(value) / scale for value in bounds)
-            node.box = (x - scroll[0], y - scroll[1], w, h)
+            laid_out.box = (x - scroll[0], y - scroll[1], w, h)
         viewport = css_viewport(metrics)
     return DomFacts(facts, viewport)
 
