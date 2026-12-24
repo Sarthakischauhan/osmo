@@ -1,7 +1,9 @@
 """The fast driver: TypeSafe's Jev, a decision model ("System One"). One call a step (about 0.25 s, input tokens only):
 it picks the next operation and the control to act on from the ones on screen, and says whether the step would be
 hard to undo. With the screen stream on, its state also says what the video saw: whether the screen is still changing
-and whether the last step changed it. It never writes text: it types only the text the agent handed over, and opens only the app it named.
+and whether the last step changed it. On a web page (browser_do) its state carries the page's text too. It never
+writes text: it types only the text the agent handed over (into the field it names, in one step, or the focused one),
+and opens only the app or page the goal named; it is offered only the operations the goal allows.
 Unsure answers go to the next driver.
 
 API: POST https://api.typesafe.ai/v1/systemone, `Authorization: Bearer <TYPESAFE_API_KEY>`, body
@@ -26,6 +28,8 @@ TIMEOUT_S = 10.0
 # The choice question takes at most 255 options; one is "none".
 TARGETS_MAX = 254
 HISTORY_MAX = 8
+# How much of a web page's text Jev's state carries.
+PAGE_TEXT_MAX = 1500
 # How sure an answer must be to act on it (the probability of the chosen option, and the answer's confidence).
 ACT_PROBABILITY, ACT_CONFIDENCE = 0.55, 0.35
 DONE_PROBABILITY = 0.9
@@ -35,7 +39,7 @@ CONSEQUENTIAL = 0.5
 # The operations Jev chooses among, and what each does on the desktop.
 OPERATIONS: dict[str, str] = {
     "click": "Click the control chosen in `target`.",
-    "type_text": "Type `text_to_type` into the focused text field. Only when text_to_type is given, the right field is focused (or was just clicked), and that text is not on screen yet.",
+    "type_text": "Type `text_to_type` into a text field: the one chosen in `target`, or the focused one. Only when text_to_type is given and that text is not in the field yet.",
     "press_enter": "Press Return: submit, confirm, or start a new line.",
     "press_escape": "Press Escape: close a menu, dialog or search.",
     "press_tab": "Press Tab: move to the next field.",
@@ -49,6 +53,8 @@ OPERATIONS: dict[str, str] = {
     "done": "The goal is fully achieved on the screen right now.",
     "blocked": "The goal cannot be reached from here (the needed control is missing, an error shows, or the user must act).",
 }
+# Roles of the fields typing can go into: the desktop app's (macOS Accessibility) and a web page's (ARIA).
+TEXT_ROLES = frozenset({"textfield", "textarea", "searchfield", "combobox", "textbox", "searchbox", "spinbutton"})
 KEY_OPERATIONS: dict[str, list[str]] = {
     "press_enter": ["enter"],
     "press_escape": ["escape"],
@@ -74,7 +80,7 @@ class JevDriver:
         if not screen.elements:
             raise Unsure("no controls on screen to choose from")
         targets = [element for element in screen.elements if element.enabled][:TARGETS_MAX]
-        answers = await self.ask(self.state(goal, screen, history), self.questions(targets))
+        answers = await self.ask(self.state(goal, screen, history), self.questions(targets, operations(goal, screen)))
         operation, probability, confidence = choice(answers, "next")
         threshold = DONE_PROBABILITY if operation == "done" else ACT_PROBABILITY
         if probability < threshold or confidence < ACT_CONFIDENCE:
@@ -90,6 +96,8 @@ class JevDriver:
             if not goal.text:
                 raise Unsure("there is no text to type, and Jev does not write")
             decision.op, decision.text = "type", goal.text
+            # Into the field Jev names, in one step (no click first), when it is sure which; else the focused one.
+            decision.target = text_target(answers, screen)
         elif operation in KEY_OPERATIONS:
             decision.op, decision.keys = "key", KEY_OPERATIONS[operation]
         elif operation in ("scroll_down", "scroll_up"):
@@ -123,15 +131,21 @@ class JevDriver:
             "focused_control": focused.id if focused else None,
             "controls": screen.lines(),
             "done_so_far": list(history)[-HISTORY_MAX:],
-        } | video(screen)
+        } | video(screen) | page(screen)
 
     @staticmethod
-    def questions(targets: Sequence[Any]) -> dict[str, Any]:
-        criteria: dict[str, str | None] = {element.id: f"{element.role} '{element.label or element.value}' at {element.place()}" for element in targets}
+    def questions(targets: Sequence[Any], allowed: dict[str, str] | None = None) -> dict[str, Any]:
+        criteria: dict[str, str | None] = {}
+        for element in targets:
+            criteria[element.id] = f"{element.role} '{element.label or element.value}' at {element.place()}" + (f" ({element.state})" if element.state else "")
         criteria["none"] = "No control on screen fits."
         return {
-            "next": {"type": "choice", "instructions": "Choose the single next operation that moves the goal forward on this screen.", "criteria": OPERATIONS},
-            "target": {"type": "choice", "instructions": "If the next operation is a click, which control to click.", "criteria": criteria},
+            "next": {"type": "choice", "instructions": "Choose the single next operation that moves the goal forward on this screen.", "criteria": allowed or OPERATIONS},
+            "target": {
+                "type": "choice",
+                "instructions": "If the next operation is a click, which control to click. If it is typing, which text field to type into.",
+                "criteria": criteria,
+            },
             "consequential": {
                 "type": "noul",
                 "instructions": "Would the next operation send, post, buy, pay, delete, or otherwise do something that cannot be undone?",
@@ -154,6 +168,41 @@ class JevDriver:
         if not isinstance(answers, dict):
             raise Unsure("Jev's answer had no answers")
         return answers
+
+
+def operations(goal: Goal, screen: Observation) -> dict[str, str]:
+    """The operations that can be done for this goal on this screen: no typing without text to type, no opening an app
+    or a page that was not named, and no new-item shortcut on a web page. Fewer options, fewer dead ends: an operation
+    Jev picks that cannot be done would end the run."""
+    left_out: set[str] = set()
+    if not goal.text:
+        left_out.add("type_text")
+    if not goal.app or screen.kind == "page":
+        left_out.add("open_app")
+    if not goal.url:
+        left_out.add("open_url")
+    if screen.kind == "page":
+        left_out.add("new_item")
+    return {name: text for name, text in OPERATIONS.items() if name not in left_out}
+
+
+def text_target(answers: dict[str, Any], screen: Observation) -> str | None:
+    """The text field Jev chose to type into, when it is sure and the control is one; None means the focused field."""
+    try:
+        target, probability, _ = choice(answers, "target")
+    except Unsure:
+        return None
+    element = screen.element(target) if target != "none" else None
+    if element is None or probability < TARGET_PROBABILITY or element.role.lower() not in TEXT_ROLES or element.focused:
+        return None
+    return element.id
+
+
+def page(screen: Observation) -> dict[str, Any]:
+    """For a web page: that it is one, and its visible text (what the controls do not say: a result, an error)."""
+    if screen.kind != "page":
+        return {}
+    return {"on_web_page": True, "page_text": screen.page[:PAGE_TEXT_MAX]}
 
 
 def video(screen: Observation) -> dict[str, Any]:

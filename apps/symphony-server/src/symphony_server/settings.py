@@ -32,9 +32,10 @@ DEFAULT_AGENT_MODEL = DEFAULT_MODELS["grok"]
 # user's notes, so it waits too, for the agent and for the voice model alike (voice_bridge gates the voice tools on
 # this list). automation_create schedules unattended agent work, so it waits as well; adding a calendar event does not.
 # github_write opens pull requests, issues and comments on the user's GitHub, so it waits; github_read does not.
-# browser_press waits like a click (Enter submits); back, forward, select and wait do not.
+# browser_press waits like a click (Enter submits); back, forward, select and wait do not. browser_do clicks and types
+# a whole goal's steps, so it waits once for the goal (the user's site rules can let a site through, as for a click).
 DEFAULT_APPROVAL_TOOLS: tuple[str, ...] = (
-    "browser_click", "browser_type", "browser_press", "browser_dialog", "browser_fill_login", "vault_write", "automation_create",
+    "browser_click", "browser_type", "browser_press", "browser_dialog", "browser_do", "browser_fill_login", "vault_write", "automation_create",
     "github_write",
 )
 # Osmo's own persistent browser profile, when OSMO_BROWSER_PROFILE=1 (a path there picks another folder).
@@ -87,6 +88,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "ask_user": "osmo",
     "update_plan": "osmo",
     "browser_open": "browser",
+    "browser_do": "browser",
     "browser_read": "browser",
     "browser_click": "browser",
     "browser_type": "browser",

@@ -2,6 +2,10 @@
 
 `open` launches an app by name through NSWorkspace; `expect` refuses input aimed at an app no longer in front.
 
+A click or typing that names a control of the latest look (`ref` and `look`, from screen.py) is done through
+Accessibility first (ax.py: press the button, focus the field, insert the text), with no pointer travel and no
+keystrokes; the result says so (`via`). When that cannot be done it falls back to the pointer and the keyboard.
+
 `run(request)` does one operation and returns its result. Run as a script it reads one request from stdin and prints
 the result; desktop-worker.py imports it instead, so pyautogui and AppKit load once for every action rather than once
 per action (a fresh Python process per click cost most of a second on a Mac)."""
@@ -39,6 +43,21 @@ def front_app():
     return NSWorkspace.sharedWorkspace().frontmostApplication()
 
 
+def accessibility(action, request):
+    """The click or typing done through Accessibility ('accessibility'), or None to use the pointer and keyboard.
+    Only in the desktop worker, which keeps the latest look's controls; a script run has none."""
+    if not request.get('ref'):
+        return None
+    try:
+        import ax
+    except ImportError:
+        return None
+    try:
+        return ax.click(request) if action == 'click' else ax.type_text(request)
+    except Exception:  # noqa: BLE001 - any Accessibility failure falls back to the pointer, which reports its own
+        return None
+
+
 def run(request):
     action = request['action']
     # `expect`: the app the server last saw in front. If another app came forward since (the user switched windows),
@@ -55,6 +74,10 @@ def run(request):
         if not NSWorkspace.sharedWorkspace().launchApplication_(request['app']):
             raise Refused(f"No app called {request['app']}")
         return {'ok': True}
+    if action in ('click', 'type'):
+        done = accessibility(action, request)
+        if done is not None:
+            return {'ok': True, 'via': done}
     pyautogui = gui()
     if action == 'click':
         bounds = request['bounds']

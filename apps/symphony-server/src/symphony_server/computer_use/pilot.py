@@ -69,6 +69,8 @@ class StepReport:
     ms: int
     ok: bool = True
     error: str = ""
+    # How the desktop did it, when it says: "accessibility" (pressed or filled the control itself, no pointer).
+    via: str = ""
 
 
 @dataclass
@@ -92,7 +94,9 @@ class Outcome:
             "seconds": round(self.seconds, 1),
             "streamed": self.streamed,
             "steps": [
-                {"did": step.did, "by": step.driver, "ms": step.ms} | ({"error": step.error} if step.error else {})
+                {"did": step.did, "by": step.driver, "ms": step.ms}
+                | ({"via": step.via} if step.via else {})
+                | ({"error": step.error} if step.error else {})
                 for step in self.steps
             ],
         }
@@ -230,6 +234,7 @@ class Pilot:
                 return outcome("stuck", f"Repeated the same step ({did}) without getting anywhere")
             before = screen
             acted_at = self.clock()
+            via = ""
             if decision.op == "wait":
                 if stream is not None:
                     await stream.still(WAIT_S, acted_at, self.sleep)
@@ -238,8 +243,7 @@ class Pilot:
             else:
                 actions += 1
                 try:
-                    for request in requests_for(decision, screen):
-                        await desktop.request(request)
+                    via = await carry_out(desktop, decision, screen)
                 except ValueError as exc:
                     steps.append(StepReport(did, decision.driver, ms, ok=False, error=str(exc)))
                     history.append(f"could not {decision.op}: {exc}")
@@ -254,7 +258,7 @@ class Pilot:
                     history.append(f"did not {did}: another app came forward")
                     screen = await look(desktop)
                     continue
-            steps.append(StepReport(did, decision.driver, ms))
+            steps.append(StepReport(did, decision.driver, ms, via=via))
             history.append(did)
             screen = await self.settle(desktop, screen, decision, stream, acted_at)
 
@@ -329,6 +333,15 @@ class Pilot:
             changed = changed or again.signature() != before.signature()
             screen = again
         return screen
+
+
+async def carry_out(desktop: Desktop, decision: Decision, screen: Observation) -> str:
+    """Send the desktop the requests for `decision`, in order; how the last one was done (`via`), when it says."""
+    via = ""
+    for request in requests_for(decision, screen):
+        result = await desktop.request(request)
+        via = str(result.get("via", ""))
+    return via
 
 
 def first_step(goal: Goal, screen: Observation) -> Decision | None:
