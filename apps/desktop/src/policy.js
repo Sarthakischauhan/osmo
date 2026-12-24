@@ -54,7 +54,7 @@ export function validateAction(value) {
   // `observe` reads the front app's controls (screen.py); `open` launches an app by name. `expect` names the app the
   // server last saw in front: input aimed at it is refused once another app is in front (input.py).
   const allowed = {
-    screenshot: ['action'], observe: ['action'], open: ['action', 'app', 'label'],
+    screenshot: ['action'], observe: ['action'], open: ['action', 'app', 'label'], open_url: ['action', 'url', 'label'],
     click: ['action', 'x', 'y', 'button', 'label', 'expect'],
     type: ['action', 'text', 'label', 'expect'], key: ['action', 'keys', 'label', 'expect'], scroll: ['action', 'amount', 'label', 'expect'],
     annotate: ['action', 'annotation'],
@@ -71,6 +71,7 @@ export function validateAction(value) {
   if (action === 'scroll' && (!Number.isInteger(value.amount) || Math.abs(value.amount) > 10 || value.amount === 0)) throw new Error('Scroll must be a nonzero integer in -10..10');
   // An app name as Launch Services takes it: letters, digits, spaces and a few marks, never a path.
   if (action === 'open' && (typeof value.app !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N} .&'+()-]{0,79}$/u.test(value.app))) throw new Error('Invalid app name');
+  if (action === 'open_url' && !webAddress(value.url)) throw new Error('Only http and https addresses can be opened');
   if (value.expect !== undefined && (!value.expect || typeof value.expect !== 'object' || Array.isArray(value.expect)
     || Object.keys(value.expect).some(key => key !== 'pid') || !Number.isInteger(value.expect.pid) || value.expect.pid <= 0)) throw new Error('Invalid expected app');
   // The label is only shown, never acted on: one the overlay can't show is dropped, and never fails the action.
@@ -103,6 +104,14 @@ function validateAnnotate(value) {
  * (code points, as the server counts them). Empty when nothing is left. */
 export function cleanLabel(label) {
   return [...label.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 200).join('').trim();
+}
+
+/** A web page address the system may open in the default browser: http or https, no credentials, of a sane length. */
+export function webAddress(url) {
+  if (typeof url !== 'string' || url.length > 2048) return false;
+  let parsed;
+  try { parsed = new URL(url); } catch { return false; }
+  return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password && parsed.hostname.length > 0;
 }
 
 /** What input.py gets of a validated action: everything but the label, which is only for the overlay. */

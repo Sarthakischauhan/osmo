@@ -7,8 +7,26 @@ export const modelOptionSchema = z.object({
   provider: z.string(),
   providerLabel: z.string(),
   via: z.enum(["subscription", "api_key"]),
+  /** Catalog price, USD per million tokens; absent when the catalog has none. */
+  inputPerM: z.number().nullish(),
+  outputPerM: z.number().nullish(),
+  cachedPerM: z.number().nullish(),
 });
 export type ModelOption = z.infer<typeof modelOptionSchema>;
+
+/** What Osmo's model calls cost lately (`spend` on `GET /agent-model`). */
+export const spendSchema = z.object({
+  days: z.number(),
+  totalUsd: z.number(),
+  voiceUsd: z.number(),
+  agentUsd: z.number(),
+  unpricedCalls: z.number(),
+  tasks: z.number(),
+  perTaskUsd: z.number().nullable(),
+  models: z.array(z.object({ model: z.string(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), usd: z.number(), unpriced: z.number().default(0) })),
+  recentTasks: z.array(z.object({ runId: z.string(), task: z.string(), status: z.string(), calls: z.number(), usd: z.number(), models: z.array(z.string()), seconds: z.number().nullish(), at: z.number() })),
+});
+export type Spend = z.infer<typeof spendSchema>;
 
 export const agentModelStateSchema = z.object({
   chosen: z.string().nullable(),
@@ -16,6 +34,8 @@ export const agentModelStateSchema = z.object({
   source: z.enum(["chosen", "configured", "automatic"]),
   options: z.array(modelOptionSchema),
   notes: z.array(z.string()).default([]),
+  price: modelOptionSchema.nullish(),
+  spend: spendSchema.nullish(),
 });
 export type AgentModelState = z.infer<typeof agentModelStateSchema>;
 
@@ -58,4 +78,17 @@ export function groupOptions(options: readonly ModelOption[]): { provider: strin
 /** "gemini:gemini-2.5-pro" → "gemini-2.5-pro". */
 export function modelName(id: string): string {
   return id.split(":", 2)[1] ?? id;
+}
+
+/** A price per million tokens as people read it: "$2", "$0.3", "$0.075". */
+function rate(value: number): string {
+  if (Number.isInteger(value)) return `$${value}`;
+  return `$${Number(value.toFixed(3))}`;
+}
+
+/** "$2 in · $6 out · $0.3 cached per 1M tokens", or undefined when the catalog has no price. */
+export function priceLine(option: Pick<ModelOption, "inputPerM" | "outputPerM" | "cachedPerM"> | null | undefined): string | undefined {
+  if (option?.inputPerM == null || option.outputPerM == null) return undefined;
+  const cached = option.cachedPerM != null ? ` · ${rate(option.cachedPerM)} cached` : "";
+  return `${rate(option.inputPerM)} in · ${rate(option.outputPerM)} out${cached} per 1M tokens`;
 }

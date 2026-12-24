@@ -46,6 +46,10 @@
         "to": "screen.py"
       },
       {
+        "from": "src/desktop_worker.py",
+        "to": "desktop_worker.py"
+      },
+      {
         "from": "../web/dist",
         "to": "web"
       },

@@ -1,9 +1,9 @@
 import { app, BrowserWindow, components, session as electronSession, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, systemPreferences, Tray } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAudioPort } from './audio-port.js';
+import { createDesktopWorker } from './desktop-worker.js';
 import { createActionOverlay, pointerOn } from './overlay.js';
 import { allowDisplayCapture, allowMediaKeys, allowMicrophone, inputCommand, localAppUrl, sameFrame, trustedFrame, validateAction } from './policy.js';
 import { pythonExecutable, socketProtocols, startServer, tokenCookie, withToken } from './server.js';
@@ -41,7 +41,6 @@ export function runApp() {
   let enabled = false;
   let epoch = 0;
   let busy = false;
-  let worker;
   let backend;
   // This launch's secret for the server (see server.js): kept in memory, never logged or written anywhere.
   let token;
@@ -108,7 +107,7 @@ export function runApp() {
   function revoke() {
     enabled = false;
     epoch++;
-    worker?.kill();
+    worker.stop();
     stopStream();
     overlay.clear();
     overlay.hide();
@@ -130,34 +129,13 @@ export function runApp() {
         || !trustedFrame(event.senderFrame?.url, origin)) throw new Error('Untrusted desktop caller');
   }
 
-  /** Runs one of the desktop's Python scripts (input.py acts, screen.py only reads) on `payload`; its JSON output. */
-  function runScript(name, payload) {
-    return new Promise((resolve, reject) => {
-      const script = app.isPackaged ? path.join(process.resourcesPath, name) : path.join(here, name);
-      const child = spawn(pythonExecutable(), [script], { stdio: ['pipe', 'pipe', 'pipe'] });
-      worker = child;
-      let error = '';
-      let output = '';
-      const timer = setTimeout(() => child.kill(), 15000);
-      child.stderr.on('data', chunk => { error = (error + chunk).slice(-2000); });
-      // A screen read is at most a few hundred elements; anything far larger is not ours to parse.
-      child.stdout.on('data', chunk => { output = (output + chunk).slice(0, 2_000_000); });
-      child.stdin.on('error', () => {});
-      child.once('error', reject);
-      child.once('close', code => {
-        clearTimeout(timer);
-        if (worker === child) worker = undefined;
-        if (code !== 0) {
-          reject(new Error(error.trim().split('\n').pop() || 'Desktop input stopped; install pyautogui and check OS permissions'));
-          return;
-        }
-        try { resolve(JSON.parse(output)); } catch { resolve({ ok: true }); }
-      });
-      child.stdin.end(JSON.stringify(payload));
-    });
-  }
-
-  const input = (action, bounds) => runScript('input.py', { ...action, bounds });
+  /** The desktop's Python (desktop_worker.py), kept running: looks and input go to one process, so pyautogui and
+   * pyobjc load once rather than once per action. Started with computer support, stopped with it. */
+  const worker = createDesktopWorker({
+    python: pythonExecutable,
+    script: app.isPackaged ? path.join(process.resourcesPath, 'desktop_worker.py') : path.join(here, 'desktop_worker.py'),
+  });
+  const input = (action, bounds) => worker.request('input', { ...action, bounds });
 
   /** A native action Symphony asked for (`desktop.request`): only while consent is active, one at a time. */
   async function execute(value) {
@@ -188,7 +166,13 @@ export function runApp() {
         result = { image: source.thumbnail.toJPEG(75).toString('base64'), width: size.width, height: size.height };
       } else if (action.action === 'observe') {
         // The front app's controls, from Accessibility: read-only, and no pixels leave the machine.
-        result = await runScript('screen.py', {});
+        result = await worker.request('screen', {});
+      } else if (action.action === 'open_url') {
+        // A web page in the user's default browser, by the system (no shell): one step instead of a click, a shortcut,
+        // typing the address and Enter. policy.js allows only http and https addresses.
+        if (!enabled || version !== epoch) throw new Error('Computer support stopped');
+        await shell.openExternal(action.url, { activate: true });
+        result = { ok: true };
       } else {
         // Re-check immediately before input; revoking consent invalidates all in-flight requests.
         if (!enabled || version !== epoch) throw new Error('Computer support stopped');
@@ -225,6 +209,7 @@ export function runApp() {
         session.setDesktopEnabled(true);
         overlay.show();
         startStream();
+        worker.warm();
         workspace.webContents.send('desktop:status', status());
       }
     }

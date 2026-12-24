@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from symphony_server.computer_use.screen import Observation
 
@@ -22,11 +23,13 @@ LABEL_MAX = 200
 @dataclass
 class Goal:
     """What the agent hands over: the goal in words, the exact `text` to type when there is some (drivers that cannot
-    write, such as Jev, type only this), and the `app` to use when the goal names one."""
+    write, such as Jev, type only this), the `app` to use when the goal names one, and the `url` of a web page to open
+    (in the default browser) when the goal is on one."""
 
     goal: str
     text: str = ""
     app: str = ""
+    url: str = ""
 
 
 @dataclass
@@ -42,6 +45,8 @@ class Decision:
     keys: list[str] = field(default_factory=list)
     amount: int = 0
     app: str = ""
+    # `open` with a url opens that web page in the default browser instead of an app.
+    url: str = ""
     confidence: float = 1.0
     consequential: bool = False
     note: str = ""
@@ -58,10 +63,24 @@ class Decision:
         if self.op == "scroll":
             return f"scrolled {'up' if self.amount > 0 else 'down'}"
         if self.op == "open":
-            return f"opened {self.app}"
+            return f"opened {self.url}" if self.url else f"opened {self.app}"
         if self.op == "wait":
             return "waited"
         return f"{self.op}: {self.note}" if self.note else self.op
+
+
+URL_MAX = 2048
+
+
+def web_address(url: str) -> bool:
+    """Whether the desktop app opens `url`: an http or https page with a host and no credentials (policy.js)."""
+    if not url or len(url) > URL_MAX:
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname) and parts.username is None and parts.password is None
 
 
 def ascii_text(text: str) -> str:
@@ -100,6 +119,10 @@ def requests_for(decision: Decision, screen: Observation) -> list[dict[str, Any]
     if decision.op == "scroll":
         amount = max(-10, min(10, decision.amount or -5))
         return [{"action": "scroll", "amount": amount, "expect": expect}]
+    if decision.op == "open" and decision.url:
+        if not web_address(decision.url):
+            raise ValueError("only http and https pages can be opened")
+        return [{"action": "open_url", "url": decision.url, "label": decision.url[:LABEL_MAX]}]
     if decision.op == "open":
         if not decision.app:
             raise ValueError("no app to open")

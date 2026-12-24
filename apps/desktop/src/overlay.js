@@ -96,8 +96,8 @@ export function createActionOverlay({ enabled, ready, send, setVisible, setOpaci
      * overlay off the screen, so the vision model never sees it. Never throws.
      */
     async before(action) {
-      // Reading the controls (observe) and opening an app draw nothing and need no lead.
-      if (!active() || action.action === 'observe' || action.action === 'open') return;
+      // Reading the controls (observe) and opening an app or a page draw nothing and need no lead.
+      if (!active() || action.action === 'observe' || action.action === 'open' || action.action === 'open_url') return;
       if (action.action === 'screenshot') {
         dimmed = true;
         quietly(() => setOpacity(0));
