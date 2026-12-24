@@ -2,6 +2,7 @@
 
 Read-only: no input, no shell, nothing written. Prints one JSON object:
   {"app": {"name", "bundle", "pid"}, "window": str, "elements": [...], "truncated": bool, "ms": int}
+desktop-worker.py imports `read` instead of running this script, so AppKit loads once for every look.
 Each element: {"id": "e<n>", "role", "label", "value"?, "rect": [x, y, w, h] as 0..1 of the primary display,
 "enabled", "focused"}. Its `id` is only good for this one observation: the server acts on its rect, and checks the
 same app is still in front before it does (input.py's `expect`).
@@ -63,7 +64,8 @@ def rect(element):
     return point.x, point.y, extent.width, extent.height
 
 
-def main():
+def read():
+    """The front app and the controls of its focused window, as one JSON-ready dict."""
     started = time.monotonic()
     if not AXIsProcessTrusted():
         raise SystemExit('Allow Osmo in System Settings → Privacy & Security → Accessibility, then try again.')
@@ -115,13 +117,17 @@ def main():
             children = attribute(element, 'AXChildren') or []
             # Reversed onto the stack, so elements come out in reading order.
             stack.extend((child, depth + 1) for child in reversed(list(children)))
-    print(json.dumps({
+    return {
         'app': {'name': text(front.localizedName()), 'bundle': text(front.bundleIdentifier()), 'pid': pid},
         'window': text(attribute(window, 'AXTitle')) if window is not None else '',
         'elements': elements,
         'truncated': truncated,
         'ms': round((time.monotonic() - started) * 1000),
-    }))
+    }
+
+
+def main():
+    print(json.dumps(read()))
 
 
 if __name__ == '__main__':

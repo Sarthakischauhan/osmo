@@ -4,9 +4,13 @@ Model usage and cost: what each voice response and agent turn used, priced from 
 catalog, stored per thread (storage.py `usage`), served at `GET /api/usage` and sent live as `usage`.
 
 Agent turns carry the harness `usage` event (tokens plus `session_cost`, the turn's USD at catalog
-rates, cache reads included since Symphony 0.0.7). The event has no cached-token count, so it stays
-unknown here. Voice responses report input and output tokens only, with no audio/text or cached
-split, so they are stored unpriced until core_ai's voice usage carries that detail.
+rates, cache reads included). The model calls computer use makes on its own (the vision model reading a
+screenshot, the model driver deciding a step) go through `model_call`, attributed to the run whose tools made
+them. Voice responses report input and output tokens only, with no audio/text or cached split, so they are
+priced only where the catalog has the voice model.
+
+Every priced call is also logged on `symphony.usage` (model, tokens, cost, run), and AgentRuns logs each task's
+total when it ends, so the cost of a run can be read off the server log.
 
 Langfuse traces for a voice turn. Disabled unless both project keys are set.
 
@@ -17,18 +21,24 @@ out: only transcripts, tool arguments and tool results are recorded.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Any, Iterator
 
-from core_ai.models.pricing import model_price
+from core_ai.models.pricing import format_cost, model_price, turn_cost
+from core_ai.types import StreamEvent
 from core_ai.voice import ResponseDone
 from fastapi import APIRouter, Query
 from langfuse import Langfuse, propagate_attributes
 from pydantic import BaseModel
 
+from symphony_server.agent.link import RUN_ID, RUN_THREAD
 from symphony_server.storage import Storage, UsageRecord
+
+usage_log = logging.getLogger("symphony.usage")
 
 DAY_S = 86_400
 RANGE_DAYS_MAX = 90
@@ -43,6 +53,7 @@ class AgentUsagePayload(BaseModel):
     model_id: str = ""
     session_cost: float = 0.0
     estimated: bool = False
+    cache_read_tokens: int | None = None
 
 
 def agent_usage(thread_id: str, run_id: str, payload: AgentUsagePayload) -> UsageRecord:
@@ -55,6 +66,7 @@ def agent_usage(thread_id: str, run_id: str, payload: AgentUsagePayload) -> Usag
         inputTokens=payload.prompt_tokens,
         outputTokens=payload.completion_tokens,
         reasoningTokens=payload.reasoning_tokens,
+        cachedTokens=payload.cache_read_tokens,
         costUsd=payload.session_cost if model_price(payload.model_id) is not None else None,
         estimated=payload.estimated,
         createdAt=time.time(),
@@ -62,17 +74,86 @@ def agent_usage(thread_id: str, run_id: str, payload: AgentUsagePayload) -> Usag
 
 
 def voice_usage(thread_id: str, model: str, done: ResponseDone) -> UsageRecord | None:
-    """A voice response's tokens, unpriced; None when the provider reported none."""
+    """A voice response's tokens, priced when the catalog has the model; None when the provider reported none."""
     if done.input_tokens is None and done.output_tokens is None:
         return None
+    inputs, outputs = done.input_tokens or 0, done.output_tokens or 0
     return UsageRecord(
         threadId=thread_id,
         source="voice",
         model=model,
-        inputTokens=done.input_tokens or 0,
-        outputTokens=done.output_tokens or 0,
+        inputTokens=inputs,
+        outputTokens=outputs,
+        costUsd=turn_cost(model, input_tokens=inputs, output_tokens=outputs) if model_price(model) is not None else None,
         createdAt=time.time(),
     )
+
+
+def log_usage(usage: UsageRecord, what: str) -> None:
+    """One model call's line in the server log: what made it, the model, its tokens and its price."""
+    cost = format_cost(usage.costUsd) if usage.costUsd is not None else "unpriced"
+    cached = f" cached={usage.cachedTokens}" if usage.cachedTokens else ""
+    usage_log.info(
+        "%s model=%s in=%d%s out=%d reasoning=%d cost=%s%s%s",
+        what, usage.model, usage.inputTokens, cached, usage.outputTokens, usage.reasoningTokens, cost,
+        f" run={usage.runId}" if usage.runId else "", " (estimated)" if usage.estimated else "",
+    )
+
+
+# Who stores a model call that computer use made on its own (AgentRuns.record_call); None in tests.
+UsageHook = Callable[[UsageRecord], None]
+_usage_hook: UsageHook | None = None
+
+
+def set_usage_hook(hook: UsageHook | None) -> None:
+    global _usage_hook
+    _usage_hook = hook
+
+
+class CallUsage:
+    """The usage events of one model call made outside the harness, added up (a retry that resets the stream starts
+    over), then priced, logged and stored for the run whose tool made it."""
+
+    def __init__(self, model: str, what: str) -> None:
+        self.model, self.what = model, what
+        self.prompt = self.completion = self.reasoning = self.cached = 0
+        self.seen = False
+
+    def add(self, event: StreamEvent) -> None:
+        if event.type == "usage":
+            self.seen = True
+            self.prompt += event.prompt_tokens or 0
+            self.completion += event.completion_tokens or 0
+            self.reasoning += event.reasoning_tokens or 0
+            self.cached += event.cache_read_tokens or 0
+        elif event.type == "retry" and event.retry_resets_stream:
+            self.prompt = self.completion = self.reasoning = self.cached = 0
+
+    def finish(self) -> UsageRecord | None:
+        """Record the call; None when the provider reported no usage (nothing is guessed)."""
+        if not self.seen:
+            return None
+        priced = model_price(self.model) is not None
+        cost = turn_cost(self.model, input_tokens=self.prompt, output_tokens=self.completion, cache_read_tokens=self.cached) if priced else None
+        usage = UsageRecord(
+            threadId=RUN_THREAD.get() or "",
+            runId=RUN_ID.get(),
+            source="agent",
+            model=self.model,
+            inputTokens=self.prompt,
+            cachedTokens=self.cached or None,
+            outputTokens=self.completion,
+            reasoningTokens=self.reasoning,
+            costUsd=cost,
+            createdAt=time.time(),
+        )
+        log_usage(usage, self.what)
+        if _usage_hook is not None and usage.threadId:
+            try:
+                _usage_hook(usage)
+            except Exception:  # storing a usage row must never fail the call it describes
+                usage_log.exception("could not store a model call's usage")
+        return usage
 
 
 class UsageList(BaseModel):

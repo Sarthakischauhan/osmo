@@ -126,9 +126,10 @@ def test_a_follow_up_task_is_told_what_earlier_runs_did(grok: FakeGrok) -> None:
         done = next_event(ws, "agent.update")
         while not (done["runId"] == second and done["status"] == "completed"):
             done = next_event(ws, "agent.update")
-        task = next(text for text in agent.seen if "The task now:" in text)
+        task = next(text for text in agent.seen if "The task now, the only one to do:" in text)
         assert "find hotels in Lisbon (completed): Two hotels: Alder and Birch." in task
-        assert task.endswith("The task now:\nbook the second hotel")
+        assert "already finished" in task
+        assert task.endswith("The task now, the only one to do:\nbook the second hotel")
         # The run keeps the user's task as given; only the model is told the earlier runs.
         assert sorted(run["task"] for run in client.get("/api/runs").json()["runs"]) == ["book the second hotel", "find hotels in Lisbon"]
 

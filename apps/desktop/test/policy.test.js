@@ -102,3 +102,11 @@ test('the agent may draw on the screen (annotate): a plain object of a known kin
     assert.throws(() => validateAction({ action: 'annotate', annotation: { kind: 'point', x: 0, y: 0 }, ...extra }), /Unsupported/);
   }
 });
+test('open_url opens only plain http and https addresses', () => {
+  assert.deepEqual(validateAction({ action: 'open_url', url: 'https://www.youtube.com/results?search_query=doomsday+trailer' }), { action: 'open_url', url: 'https://www.youtube.com/results?search_query=doomsday+trailer' });
+  assert.deepEqual(validateAction({ action: 'open_url', url: 'http://example.com/', label: 'Example' }), { action: 'open_url', url: 'http://example.com/', label: 'Example' });
+  for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'smb://share', 'https://user:pw@example.com', 'x', `https://example.com/${'a'.repeat(2100)}`, 42]) {
+    assert.throws(() => validateAction({ action: 'open_url', url }), /http and https/);
+  }
+  assert.throws(() => validateAction({ action: 'open_url', url: 'https://example.com', app: 'Safari' }), /Unsupported/);
+});

@@ -42,10 +42,11 @@ from symphony_server.agent.runs import (
     CancelAgentTool,
     MessageAgentTool,
     Notice,
+    OpenOnScreenTool,
     RunAgentTool,
 )
 from symphony_server.music.tools import MusicNow
-from symphony_server.observability import voice_usage
+from symphony_server.observability import log_usage, voice_usage
 from symphony_server.protocol import (
     BrowserClick,
     BrowserClose,
@@ -74,7 +75,7 @@ from symphony_server.protocol import (
     client_event_adapter,
 )
 from symphony_server.providers import PROVIDERS, ModelAccess
-from symphony_server.storage import DEFAULT_THREAD_TITLE, Storage, ThreadRecord
+from symphony_server.storage import DEFAULT_THREAD_TITLE, MessageRecord, Storage, ThreadRecord
 from symphony_server.turn_events import action_text
 from symphony_server.voice.catalog import (
     PREVIEW_RATE_LIMIT,
@@ -133,7 +134,7 @@ class VoiceBridge:
         self.switch = VoiceSwitch(self)
         sink = VoiceToolSink(self.emit, self.transcript, self.switch.configure)
         voice_tools = [
-            *tools, RunAgentTool(self.desk), AgentStatusTool(self.desk), CancelAgentTool(self.desk),
+            *tools, RunAgentTool(self.desk), OpenOnScreenTool(self.desk), AgentStatusTool(self.desk), CancelAgentTool(self.desk),
             MessageAgentTool(self.desk), AnswerAgentTool(self.desk),
         ]
         self.broker = broker
@@ -289,6 +290,7 @@ class VoiceBridge:
         model = self.model()
         usage = voice_usage(self.thread.id, f"{model.provider}:{model.id}", done)
         if usage is not None:
+            log_usage(usage, "voice response")
             self.storage.add_usage(usage)
             await self.emit(UsageEvent(usage=usage))
 
@@ -355,10 +357,12 @@ class VoiceBridge:
         return True
 
     async def replay(self, voice: VoiceSession) -> None:
-        """Seed a new voice session with the thread so far."""
+        """Seed a new voice session with the thread's recent turns: those of the last REPLAY_WINDOW_S, at most
+        REPLAY_MAX. The orb keeps whichever thread the app has open, for days; replaying all of it brought last week's
+        asks back into a new session as if they were still to do."""
         if self.thread is None:
             return
-        for message in self.storage.messages(self.thread.id):
+        for message in recent_messages(self.storage.messages(self.thread.id), time.time()):
             await voice.add_message("assistant" if message.role == "assistant" else "user", message.text)
 
     async def close_voice(self) -> None:
@@ -437,6 +441,17 @@ class VoiceBridge:
     async def preview(self, request: VoicePreviewRequest) -> None:
         """Play a voice preview in the browser."""
         await self.emit(await self.previews.play(request, self.state))
+
+
+# How far back a new voice session is seeded from its thread, and with how many messages at most.
+REPLAY_WINDOW_S = 2 * 60 * 60
+REPLAY_MAX = 40
+
+
+def recent_messages(messages: Sequence[MessageRecord], now: float) -> list[MessageRecord]:
+    """The thread's messages a new voice session hears: the last REPLAY_MAX of the last REPLAY_WINDOW_S."""
+    since = now - REPLAY_WINDOW_S
+    return [message for message in messages if message.createdAt >= since][-REPLAY_MAX:]
 
 
 # A picker model switch waits this long for the current answer to finish.

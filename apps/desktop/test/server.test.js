@@ -36,10 +36,11 @@ test('without a token main sends nothing extra; with one it adds the header and 
     { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Osmo-Desktop-Token': 't' } });
 });
 
-test("the app's server gets every one of the server's default tool categories, plus desktop", () => {
+test("the app's server gets every one of the server's default tool categories, plus desktop and browser", () => {
   const settings = readFileSync(new URL('../../symphony-server/src/symphony_server/settings.py', import.meta.url), 'utf8');
   const line = /^DEFAULT_TOOL_CATEGORIES[^=]*= \(([^)]*)\)/m.exec(settings)?.[1];
   assert.ok(line, 'DEFAULT_TOOL_CATEGORIES not found');
   const server = [...line.matchAll(/"([a-z]+)"/g)].map(match => match[1]);
-  assert.deepEqual(DEFAULT_TOOLS.split(',').sort(), [...server, 'desktop'].sort());
+  // The app runs on the user's computer, where Chrome is: the agent browses there (a server elsewhere may have none).
+  assert.deepEqual(DEFAULT_TOOLS.split(',').sort(), [...server, 'browser', 'desktop'].sort());
 });

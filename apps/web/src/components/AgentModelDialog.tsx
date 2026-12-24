@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { type AgentModelState, agentModelApi, groupOptions, modelName } from "../agentModel";
+import { type AgentModelState, type Spend, agentModelApi, groupOptions, modelName, priceLine } from "../agentModel";
+import { formatCost, formatTokens } from "@/lib/usage";
 import type { ProviderInfo } from "../ConnectProvider";
 import { SubscriptionSignIn } from "../SubscriptionSignIn";
 import { DesktopSupport, type useDesktopSupport } from "../desktopSupport";
@@ -73,7 +74,7 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
   const textProviders = providers.filter((provider) => TEXT_PROVIDERS.has(provider.id));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="osmo-agent-settings osmo-scroll max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="osmo-agent-settings osmo-scroll max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader className="osmo-agent-settings-header">
           <div className="osmo-agent-settings-icon"><Settings size={17} aria-hidden /></div>
           <DialogTitle>Settings</DialogTitle>
@@ -87,7 +88,7 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
         <div className="osmo-agent-section-heading"><div><h3>Background agent</h3><p>Research and multi-step tasks run in the background while you keep talking. The agent uses a separate text model from your voice.</p></div></div>
         <section className="osmo-agent-section" aria-label="Agent model selection">
           <div className="osmo-agent-section-heading"><div><h3>Model</h3><p>Used for the next background task.</p></div><span className="osmo-agent-mode">{state?.source === "configured" ? "Configured" : state?.source === "chosen" ? "Selected" : "Automatic"}</span></div>
-          <div className="osmo-agent-current"><span>Current model</span><strong>{state ? modelName(state.effective) : "Loading…"}</strong></div>
+          <div className="osmo-agent-current"><span>Current model</span><strong>{state ? modelName(state.effective) : "Loading…"}{state && priceLine(state.price) && <small className="osmo-agent-price">{priceLine(state.price)}{state.price?.via === "subscription" ? " · billed by your plan" : ""}</small>}</strong></div>
           <p className="sr-only">{state ? `Next task: ${state.effective} (${state.source}${state.source === "configured" ? ", OSMO_AGENT_MODEL" : ""}).` : "Loading model availability…"}</p>
           {state && <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
             <PopoverTrigger asChild>
@@ -108,7 +109,7 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
                   </CommandGroup>
                   {groupOptions(state.options).map((group) => <CommandGroup key={group.provider} heading={`${group.label} · ${group.via === "subscription" ? "subscription" : "API key"}`}>
                     {group.models.map((option) => <CommandItem key={option.id} value={option.id} keywords={[option.label, option.providerLabel]} onSelect={() => void choose(option.id)}>
-                      <span className="osmo-model-copy"><strong>{option.label}</strong></span>{state.chosen === option.id && <Check size={15} aria-label="Selected" />}
+                      <span className="osmo-model-copy"><strong>{option.label}</strong>{priceLine(option) && <small>{priceLine(option)}</small>}</span>{state.chosen === option.id && <Check size={15} aria-label="Selected" />}
                     </CommandItem>)}
                   </CommandGroup>)}
                 </CommandList>
@@ -118,6 +119,7 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
           {state?.notes.map((note) => <p key={note} className="osmo-agent-note">{note}</p>)}
           {error && <p role="alert" className="osmo-agent-error">{error}</p>}
         </section>
+        {state?.spend && <SpendSection spend={state.spend} />}
         <section className="osmo-agent-section" aria-label="Agent authentication">
           <div className="osmo-agent-section-heading"><div><h3>Connections</h3><p>Connect a provider for the agent's text model.</p></div></div>
           <div className="osmo-agent-provider-list">
@@ -136,5 +138,28 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
         </section>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** What Osmo's model calls cost lately: the total, voice and tasks, by model, and the latest tasks. */
+export function SpendSection({ spend }: { spend: Spend }) {
+  return (
+    <section className="osmo-agent-section" aria-label="Usage and cost">
+      <div className="osmo-agent-section-heading"><div><h3>Usage and cost</h3><p>Last {spend.days} days, priced from each model's list price. Calls on a subscription are billed by your plan instead.</p></div></div>
+      <div className="osmo-spend-totals">
+        <div><span>Total</span><strong>{formatCost(spend.totalUsd)}</strong></div>
+        <div><span>Voice</span><strong>{formatCost(spend.voiceUsd)}</strong></div>
+        <div><span>Tasks</span><strong>{formatCost(spend.agentUsd)}</strong></div>
+        <div><span>Per task</span><strong>{spend.perTaskUsd == null ? "–" : formatCost(spend.perTaskUsd)}</strong></div>
+      </div>
+      {spend.unpricedCalls > 0 && <p className="osmo-agent-note">{spend.unpricedCalls} {spend.unpricedCalls === 1 ? "call has" : "calls have"} no list price and {spend.unpricedCalls === 1 ? "is" : "are"} not counted (voice models mostly).</p>}
+      {spend.models.length > 0 && <div className="osmo-spend-table-wrap"><table className="osmo-spend-table"><thead><tr><th>Model</th><th>Calls</th><th>Tokens in / out</th><th>Cost</th></tr></thead><tbody>
+        {spend.models.map((row) => <tr key={row.model}><td>{modelName(row.model)}</td><td>{row.calls}</td><td>{formatTokens(row.inputTokens)} / {formatTokens(row.outputTokens)}</td><td>{row.unpriced === row.calls ? "unpriced" : formatCost(row.usd)}</td></tr>)}
+      </tbody></table></div>}
+      {spend.recentTasks.length > 0 && <div className="osmo-spend-table-wrap"><table className="osmo-spend-table"><thead><tr><th>Recent task</th><th>Time</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
+        {spend.recentTasks.map((task) => <tr key={task.runId}><td title={task.task}>{task.task}</td><td>{task.seconds == null ? task.status : `${task.seconds < 10 ? task.seconds.toFixed(1) : Math.round(task.seconds)} s`}</td><td>{task.calls}</td><td>{formatCost(task.usd)}</td></tr>)}
+      </tbody></table></div>}
+      {spend.models.length === 0 && <p className="osmo-agent-note">No model calls yet.</p>}
+    </section>
   );
 }

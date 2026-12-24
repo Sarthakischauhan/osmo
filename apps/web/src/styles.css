@@ -459,7 +459,8 @@ button.osmo-list-row { cursor: pointer; }
 
 /* Native capabilities share the existing persistent thread sidebar. */
 /* Background agent: the same quiet surfaces, 13px rows and compact radii as the sidebar. */
-.osmo-agent-settings { display: flex; flex-direction: column; gap: 24px; width: 560px; padding: 28px; border-radius: var(--radius, 3px); background: var(--background); }
+/* Never wider or taller than the window: the box scrolls inside instead of running off the screen. */
+.osmo-agent-settings { display: flex; flex-direction: column; gap: 24px; width: min(560px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); box-sizing: border-box; padding: 28px; border-radius: var(--radius, 3px); background: var(--background); }
 .osmo-agent-settings-header { gap: 8px; padding-right: 28px; text-align: left; }
 .osmo-agent-settings-header [data-slot="dialog-title"] { line-height: 24px; }
 .osmo-agent-settings-header [data-slot="dialog-description"] { max-width: 450px; line-height: 20px; }
@@ -480,12 +481,12 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-model-trigger-caption { color: var(--muted-foreground); font-size: 11px; }
 .osmo-model-trigger strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
 .osmo-model-trigger > svg { flex: none; color: var(--muted-foreground); }
-.osmo-model-popover { z-index: 70; width: var(--radix-popover-trigger-width); max-width: calc(100vw - 32px); padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); box-shadow: 0 14px 40px rgb(0 0 0 / .24); }
+.osmo-model-popover { z-index: 70; width: var(--radix-popover-trigger-width); max-width: calc(100vw - 32px); max-height: var(--radix-popover-content-available-height, 60vh); padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); box-shadow: 0 14px 40px rgb(0 0 0 / .24); }
 .osmo-model-command { background: var(--popover); color: var(--popover-foreground); }
 .osmo-model-command [data-slot="command-input-wrapper"] { height: 44px; flex: none; padding: 0 12px; border-bottom: 1px solid var(--border); }
 .osmo-model-command [data-slot="command-input"] { min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--foreground); outline: none; box-shadow: none; }
 .osmo-model-command [data-slot="command-input"]:focus, .osmo-model-command [data-slot="command-input"]:focus-visible { border: 0; outline: none; box-shadow: none; }
-.osmo-model-list { max-height: min(300px, 45vh); overscroll-behavior: contain; padding: 5px; }
+.osmo-model-list { max-height: min(300px, 45vh, calc(var(--radix-popover-content-available-height, 100vh) - 48px)); overscroll-behavior: contain; padding: 5px; }
 .osmo-model-command [data-slot="command-group-heading"] { padding: 10px 8px 6px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; }
 .osmo-model-command [data-slot="command-group"] + [data-slot="command-group"] { border-top: 1px solid var(--border); }
 .osmo-model-command [data-slot="command-item"] { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 8px; border-radius: 5px; cursor: pointer; }
@@ -520,6 +521,17 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-agent-error { color: var(--destructive); }
 .osmo-agent-footnote { color: var(--fg-tertiary); }
 @media (max-width: 600px) { .osmo-agent-settings { padding: 20px; gap: 20px; } .osmo-agent-provider-status { font-size: 11px; } }
+.osmo-agent-price { display: block; margin-top: 2px; color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
+.osmo-spend-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.osmo-spend-totals > div { display: grid; gap: 2px; padding: 10px 12px; background: var(--accent); border-radius: var(--radius, 3px); font-size: 12px; }
+.osmo-spend-totals span { color: var(--muted-foreground); font-size: 11px; }
+.osmo-spend-totals strong { font-weight: 500; font-variant-numeric: tabular-nums; }
+.osmo-spend-table-wrap { overflow-x: auto; max-width: 100%; }
+.osmo-spend-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.osmo-spend-table th { padding: 4px 8px 6px 0; color: var(--muted-foreground); font-size: 11px; font-weight: 500; text-align: left; }
+.osmo-spend-table td { padding: 6px 8px 6px 0; border-top: 1px solid var(--border); white-space: nowrap; }
+.osmo-spend-table td:first-child { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) { .osmo-spend-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .osmo-settings-divider { height: 1px; background: var(--border); }
 .osmo-settings-desktop { display: flex; }
 .osmo-settings-footer { padding: 8px; border-top: 1px solid var(--border); }

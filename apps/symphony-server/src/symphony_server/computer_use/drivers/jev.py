@@ -44,6 +44,7 @@ OPERATIONS: dict[str, str] = {
     "scroll_down": "Scroll down to reveal more of the window.",
     "scroll_up": "Scroll up.",
     "open_app": "Open `app_to_open`. Only when it is given and is not already the app in front.",
+    "open_url": "Open `url_to_open` in the browser. Only when it is given and that page is not on screen yet.",
     "wait": "Wait: the screen is still loading or changing (screen_still_changing says so when it is known).",
     "done": "The goal is fully achieved on the screen right now.",
     "blocked": "The goal cannot be reached from here (the needed control is missing, an error shows, or the user must act).",
@@ -97,6 +98,10 @@ class JevDriver:
             if not goal.app:
                 raise Unsure("no app was named to open")
             decision.op, decision.app = "open", goal.app
+        elif operation == "open_url":
+            if not goal.url:
+                raise Unsure("no page was named to open")
+            decision.op, decision.url = "open", goal.url
         elif operation in ("wait", "done", "blocked"):
             decision.op = operation  # type: ignore[assignment]
             if operation == "blocked":
@@ -112,6 +117,7 @@ class JevDriver:
             # Jev only needs to know there is text and what it starts with; it never sees all of it.
             "text_to_type": (goal.text[:200] + ("…" if len(goal.text) > 200 else "")) if goal.text else None,
             "app_to_open": goal.app or None,
+            "url_to_open": goal.url or None,
             "app_in_front": screen.app.name,
             "window": screen.window,
             "focused_control": focused.id if focused else None,

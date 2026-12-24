@@ -34,7 +34,9 @@ Status = Literal["done", "blocked", "unsure", "needs_confirmation", "paused_by_u
 
 # How often the screen is read while it settles, and for how long at most after each kind of step.
 POLL_S = 0.15
-SETTLE_S: dict[str, float] = {"open": 5.0, "click": 1.5, "key": 1.5, "type": 1.0, "scroll": 0.8}
+# A page opened by its address only waits for the browser to come forward and start drawing it: a page with a video
+# or an animation never goes still.
+SETTLE_S: dict[str, float] = {"open": 5.0, "open_url": 2.5, "click": 1.5, "key": 1.5, "type": 1.0, "scroll": 0.8}
 # What a `wait` step waits (with a stream: at most this, until the screen goes still).
 WAIT_S = 1.0
 # The review window before a confirmed step that sends, buys, deletes or posts.
@@ -144,6 +146,11 @@ class Pilot:
         self.drivers, self.limits, self.clock, self.sleep = list(drivers), limits or Limits(), clock, sleep
         self.review_s = review_s
 
+    @property
+    def fast(self) -> bool:
+        """Whether a driver decides steps without a model call (Jev): then a computer run starts on the pilot."""
+        return any(getattr(driver, "name", "") == "jev" for driver in self.drivers)
+
     async def run_plan(self, desktop: Desktop, goals: Sequence[Goal], *, confirmed: bool = False) -> PlanOutcome:
         """Each goal in turn, until one is not done. `confirmed` covers the plan's consequential steps."""
         results: list[tuple[Goal, Outcome]] = []
@@ -166,6 +173,24 @@ class Pilot:
         acted_at = started
         screen = await look(desktop)
         before = screen
+        # The first step needs no decision when the goal names the page or the app: open it straight away (one desktop
+        # request), so a "take me to ..." goal is one step and one check, not a shortcut, typing and Enter.
+        opening = first_step(goal, screen)
+        if opening is not None:
+            did = opening.describe(screen)
+            acted_at = self.clock()
+            try:
+                for request in requests_for(opening, screen):
+                    await desktop.request(request)
+            except (ValueError, RuntimeError) as exc:
+                steps.append(StepReport(did, opening.driver, 0, ok=False, error=str(exc)))
+                history.append(f"could not {did}: {exc}")
+            else:
+                steps.append(StepReport(did, opening.driver, 0))
+                history.append(did)
+                actions += 1
+                before = screen
+                screen = await self.settle(desktop, screen, opening, stream, acted_at)
 
         def outcome(status: Status, summary: str) -> Outcome:
             return Outcome(status, summary, screen.app.name, screen.window, self.clock() - started, steps, stream is not None)
@@ -287,7 +312,7 @@ class Pilot:
 
     async def settle(self, desktop: Desktop, before: Observation, decision: Decision, stream: ScreenStream | None = None, acted_at: float = 0.0) -> Observation:
         """The screen once it stops changing after `decision`, or as it is when the cap runs out."""
-        cap = SETTLE_S.get(decision.op, 0.0)
+        cap = SETTLE_S.get("open_url" if decision.op == "open" and decision.url else decision.op, 0.0)
         if stream is not None and stream.live:
             # Watch the pixels go still, then read the controls once.
             await stream.still(cap, acted_at, self.sleep)
@@ -304,6 +329,16 @@ class Pilot:
             changed = changed or again.signature() != before.signature()
             screen = again
         return screen
+
+
+def first_step(goal: Goal, screen: Observation) -> Decision | None:
+    """The step a goal starts with whatever is on screen: its page opened, or its app brought forward when another app
+    is in front. None when it names neither, or its app is already in front."""
+    if goal.url:
+        return Decision(op="open", driver="pilot", url=goal.url)
+    if goal.app and goal.app.strip().casefold() != screen.app.name.strip().casefold():
+        return Decision(op="open", driver="pilot", app=goal.app.strip())
+    return None
 
 
 def watching(desktop: Desktop) -> ScreenStream | None:

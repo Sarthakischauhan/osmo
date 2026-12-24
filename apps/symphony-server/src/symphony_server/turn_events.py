@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
@@ -117,4 +118,21 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
         return f"Adding {args.get('title', '')} to your calendar"
     if name == "automation_create":
         return f"Scheduling {args.get('title', '')}"
+    if name == "github_read":
+        return f"Checking GitHub · {args.get('repo', '')}".rstrip(" ·")
+    if name == "github_write":
+        verb = {"create_pull": "Opening a pull request", "create_issue": "Opening an issue", "comment": "Commenting"}.get(str(args.get("action")), "Writing on GitHub")
+        return f"{verb} · {args.get('repo', '')}".rstrip(" ·")
+    # The voice model's hand-offs read as Osmo getting on with it, never as starting an agent or a task.
+    if name == "run_agent":
+        return "Getting started"
+    if name == "open_on_screen":
+        url = str(args.get("url") or "")
+        return f"Opening {urlsplit(url).hostname or url}" if url else f"Opening {args.get('app', '')}"
+    if name in ("message_agent", "answer_agent"):
+        return "Passing that on"
+    if name == "agent_status":
+        return "Checking how it is going"
+    if name == "cancel_agent":
+        return "Stopping that"
     return f"Running {name}"

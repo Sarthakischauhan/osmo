@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from symphony_server.agent.link import RUN_ID, RUN_MODEL, RUN_THREAD
 from symphony_server.computer_use import DriverContext, Goal, Limits, Pilot, ScreenStream, build_drivers
+from symphony_server.observability import CallUsage
 from symphony_server.protocol import DesktopFrame, DesktopRequest, DesktopResult
 from symphony_server.providers import TEXT_PROVIDERS, ModelAccess
 from symphony_server.settings import Settings
@@ -167,6 +168,7 @@ class PlanStep(BaseModel):
     goal: str = Field(min_length=1, max_length=2000)
     text: str = Field(default="", max_length=20000)
     app: str = Field(default="", max_length=80)
+    url: str = Field(default="", max_length=2048)
 
 
 class ComputerArgs(BaseModel):
@@ -175,6 +177,7 @@ class ComputerArgs(BaseModel):
     action: Literal["do", "observe", "click", "type", "key", "scroll", "wait"]
     goal: str = Field(default="", max_length=2000, description="do: what to get done on screen, in full (\"open Notes and make a new note with this text\").")
     app: str = Field(default="", max_length=80, description="do: the app to use, by its name (\"Notes\"), when the goal needs one.")
+    url: str = Field(default="", max_length=2048, description="do: the web page to open (http or https) when the goal is on one; it opens at once in the default browser.")
     confirmed: bool = Field(default=False, description="do: the user already confirmed a step that sends, posts, buys or deletes.")
     steps: list[PlanStep] = Field(default_factory=list, max_length=PLAN_MAX, description="do: a plan instead of one goal: on-screen goals run in order (each with its own text and app), stopping at the first that is not done.")
     question: str = Field(default="", max_length=2000, description="What to find out on screen (observe), or what to check after the action.")
@@ -202,7 +205,7 @@ def label(target: str) -> str:
     return " ".join(visible.split())[:LABEL_MAX].rstrip()
 
 DESCRIPTION = """Operate the user's real screen (their Mac or PC) through the Osmo desktop app, when computer support is on.
-- do: get a goal done on screen (goal, and text to type, app to use when there are). A fast pilot watches the screen as a live stream, reads the app's controls and clicks, types and presses keys until the goal is done, then reports what it did and what the screen shows. Use it first for anything on screen. For several goals in a row, pass them as steps (a plan): they run one after another at the pilot's speed and stop at the first that is not done. Its status says what happened: done, blocked, unsure, needs_confirmation (ask nothing; say in your result what the user must confirm), paused_by_user (the user moved the mouse: stop and say what is left), stuck or limit.
+- do: get a goal done on screen (goal, and text to type, app to use or web page url to open when there are; a url opens at once, so pass one whenever you know the page). A fast pilot watches the screen as a live stream, reads the app's controls and clicks, types and presses keys until the goal is done, then reports what it did and what the screen shows. Use it first for anything on screen. For several goals in a row, pass them as steps (a plan): they run one after another at the pilot's speed and stop at the first that is not done. Its status says what happened: done, blocked, unsure, needs_confirmation (ask nothing; say in your result what the user must confirm), paused_by_user (the user moved the mouse: stop and say what is left), stuck or limit.
 - observe: look at the screen and answer `question` (what is where, with click targets as normalized x,y in 0..1).
 - click (x, y, button), type (text, ASCII only), key (keys: one chord such as ["command", "space"] or ["enter"]), scroll (amount), wait (seconds).
 - Every action is followed by a fresh look that answers `question` (or says what changed), so you see the result in the same step.
@@ -268,9 +271,9 @@ class ComputerTool(Tool):
             return {"error": "Computer use has no driver here (OSMO_COMPUTER_DRIVERS); use observe and the single steps."}
         try:
             if command.steps:
-                goals = [Goal(goal=step.goal, text=step.text, app=step.app) for step in command.steps]
+                goals = [Goal(goal=step.goal, text=step.text, app=step.app, url=step.url) for step in command.steps]
                 return (await self.pilot.run_plan(desktop, goals, confirmed=command.confirmed)).report()
-            outcome = await self.pilot.run(desktop, Goal(goal=command.goal, text=command.text, app=command.app), confirmed=command.confirmed)
+            outcome = await self.pilot.run(desktop, Goal(goal=command.goal, text=command.text, app=command.app, url=command.url), confirmed=command.confirmed)
         except RuntimeError as exc:
             # Usually the first look: Accessibility not allowed, or a desktop app without `observe`.
             return {"error": str(exc), "hint": "If the screen cannot be read this way, use observe and the single steps."}
@@ -302,9 +305,11 @@ class ComputerTool(Tool):
             Message(role="user", content=[{"type": "text", "text": question}, {"type": "image", "media_type": "image/jpeg", "data": image}]),
         ]
         answer = ""
+        usage = CallUsage(model, "screen look")
         try:
             async with asyncio.timeout(VISION_TIMEOUT_S):
                 async for event in self.access.registry.stream(model_id=model, messages=messages, max_output_tokens=1500):
+                    usage.add(event)
                     if event.type == "text_delta" and event.delta:
                         answer += event.delta
                     elif event.type == "retry" and event.retry_resets_stream:
@@ -313,6 +318,8 @@ class ComputerTool(Tool):
             raise RuntimeError(f"{model} took too long to read the screenshot") from None
         except Exception as exc:  # a provider error is the agent's to report, not a crash of the run
             raise RuntimeError(f"{model} could not read the screenshot: {exc}") from exc
+        finally:
+            usage.finish()
         if not answer.strip():
             raise RuntimeError(f"{model} said nothing about the screenshot; it may not take images (set OSMO_DESKTOP_VISION_MODEL)")
         return {"screen": answer.strip(), "width": shot.get("width"), "height": shot.get("height")}
