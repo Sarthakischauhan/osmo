@@ -7,7 +7,7 @@ import { activeBar, activeMark, computeScrollMetrics, SCROLL_BARS } from "../src
 import { FloatingOrb } from "../src/FloatingOrb";
 import { agentActivity } from "../src/compact";
 import { emptyFeed, reduceFeed } from "../src/feed";
-import { type Runs, reduceRuns, mergeListed } from "../src/lib/runs";
+import { type Runs, reduceRuns } from "../src/lib/runs";
 
 const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): ServerEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });
 const events: ServerEvent[] = [

@@ -32,6 +32,6 @@ export function createWindowSwitch({ full, orb }) {
     toOrb,
     toFull,
     /** The global shortcut: whichever window is not showing. */
-    toggle() { mode === 'full' ? toOrb() : toFull(); },
+    toggle() { if (mode === 'full') toOrb(); else toFull(); },
   };
 }

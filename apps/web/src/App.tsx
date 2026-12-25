@@ -50,7 +50,6 @@ import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoic
 
 const NO_PROVIDERS: ProviderInfo[] = [];
 
-const USER_NAME: string | undefined = import.meta.env.VITE_OSMO_USER_NAME || undefined;
 const api = threadApi();
 
 type FeedAction = { kind: "event"; event: ServerEvent } | { kind: "load"; feed: Feed };
@@ -59,17 +58,17 @@ function feedReducer(state: Feed, action: FeedAction): Feed {
 }
 
 export function App() {
-  const [theme, setTheme] = useAppearance();
+  const [theme] = useAppearance();
   return (
     <TooltipProvider delayDuration={300}>
       <SidebarProvider>
-        <Osmo theme={theme} setTheme={setTheme} />
+        <Osmo theme={theme} />
       </SidebarProvider>
     </TooltipProvider>
   );
 }
 
-function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => void }) {
+function Osmo({ theme }: { theme: Theme }) {
   const desktop = useDesktopSupport();
   const [feed, dispatchFeed] = useReducer(feedReducer, emptyFeed);
   const [threads, setThreads] = useState<Thread[]>([]);
