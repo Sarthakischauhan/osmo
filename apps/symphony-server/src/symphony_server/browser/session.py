@@ -50,6 +50,7 @@ from symphony_server.browser.cdp import (
 )
 from symphony_server.browser.blocks import PROBE_EXPRESSION, Block, Probe, classify
 from symphony_server.browser.botauth import BotAuth
+from symphony_server.browser.snapshot import SENSITIVE_AUTOCOMPLETE, DomFacts, parse_snapshot
 from symphony_server.logins import OFFER_SECONDS, LoginStore, SaveOffer, origin_of
 from symphony_server.browser.chrome import OWNER_FILE, BrowserUnavailable, devtools_endpoint, drain, kill_group, listening_url, start_chrome
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
@@ -433,10 +434,30 @@ class BrowserSession:
             result["more_elements"] = f"{len(elements) - ELEMENTS_MAX} more controls not listed: use browser_find to look for one by its name"
         return result
 
-    async def elements(self) -> list[dict[str, Any]]:
+    async def dom_facts(self) -> DomFacts | None:
+        """The page's DOM in one call (browser/snapshot.py): every node's tag, attributes, whether it holds text and its
+        box. None when the page cannot be snapshotted (the callers then ask node by node, as before)."""
+        try:
+            snapshot, metrics = await asyncio.gather(
+                self.page("DOMSnapshot.captureSnapshot", {"computedStyles": []}), self.page("Page.getLayoutMetrics")
+            )
+        except BrowserError:
+            return None
+        return parse_snapshot(snapshot, metrics)
+
+    async def elements(self, layout: bool = False) -> list[dict[str, Any]]:
+        """The page's controls (see `controls`)."""
+        return (await self.controls(layout))[0]
+
+    async def controls(self, layout: bool = False) -> tuple[list[dict[str, Any]], tuple[float, float] | None]:
         """The controls of the page the agent can act on, from its accessibility tree: each with a ref, its role and
-        name, its state when it has one and `sensitive` for a secret field."""
-        tree = AxTree.model_validate(await self.page("Accessibility.getFullAXTree"))
+        name, its state when it has one and `sensitive` for a secret field. With `layout`, also its `box` (viewport CSS
+        pixels, None when it has none) and `filled` (it holds text: never the text itself), for the pilot; and the viewport
+        those boxes are in (CSS pixels, None when unknown).
+
+        Two calls whatever the page's size: the accessibility tree and the DOM snapshot, side by side."""
+        raw, facts = await asyncio.gather(self.page("Accessibility.getFullAXTree"), self.dom_facts())
+        tree = AxTree.model_validate(raw)
         elements: list[dict[str, Any]] = []
         for node in tree.nodes:
             role = role_of(node)
@@ -449,11 +470,17 @@ class BrowserSession:
             element: dict[str, Any] = {"ref": node.backendDOMNodeId, "role": role, "name": node.name.value if node.name else ""}
             if state:
                 element["state"] = state
-            kind = await self.sensitive(node.backendDOMNodeId) if role in TEXT_ROLES else None
+            known = facts.of(node.backendDOMNodeId) if facts is not None else None
+            kind: str | None = None
+            if role in TEXT_ROLES:
+                kind = known.sensitive() if known is not None else await self.sensitive(node.backendDOMNodeId)
             if kind is not None:
                 element["sensitive"] = kind
+            if layout:
+                element["box"] = known.box if known is not None else await self.box_of(node.backendDOMNodeId)
+                element["filled"] = bool(known and known.filled)
             elements.append(element)
-        return elements
+        return elements, (facts.viewport if facts is not None else None)
 
     def mark_new(self, url: str, elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Mark the controls that were not there on the last look at the same page `new`, and remember this look."""
@@ -1059,8 +1086,9 @@ class BrowserSession:
         size = await self.css_viewport() if marks else None
         if size is not None:
             boxes: list[dict[str, Any]] = []
-            for element in await self.elements():
-                box = await self.box_of(element["ref"])
+            for element in await self.elements(layout=True):
+                box = element.pop("box")
+                element.pop("filled")
                 if box is None or box[2] < 2 or box[3] < 2 or box[0] + box[2] <= 0 or box[1] + box[3] <= 0 or box[0] >= size[0] or box[1] >= size[1]:
                     continue
                 boxes.append({"ref": element["ref"], "x": box[0], "y": box[1], "w": box[2], "h": box[3]})
@@ -1204,17 +1232,6 @@ PRESSABLE_KEYS: dict[str, tuple[str, int]] = {
     "PageDown": ("PageDown", 34),
     "Home": ("Home", 36),
     "End": ("End", 35),
-}
-# Input `autocomplete` tokens of secrets (besides type=password), and what browser_read calls them.
-SENSITIVE_AUTOCOMPLETE = {
-    "current-password": "password",
-    "new-password": "password",
-    "one-time-code": "one-time code",
-    "cc-number": "card",
-    "cc-csc": "card",
-    "cc-exp": "card",
-    "cc-exp-month": "card",
-    "cc-exp-year": "card",
 }
 # The roles of nodes that can hold typed text (the ones checked for being sensitive).
 TEXT_ROLES = frozenset({"textbox", "searchbox", "combobox", "spinbutton"})

@@ -55,8 +55,8 @@ export function validateAction(value) {
   // server last saw in front: input aimed at it is refused once another app is in front (input.py).
   const allowed = {
     screenshot: ['action'], observe: ['action'], open: ['action', 'app', 'label'], open_url: ['action', 'url', 'label'],
-    click: ['action', 'x', 'y', 'button', 'label', 'expect'],
-    type: ['action', 'text', 'label', 'expect'], key: ['action', 'keys', 'label', 'expect'], scroll: ['action', 'amount', 'label', 'expect'],
+    click: ['action', 'x', 'y', 'button', 'label', 'expect', 'ref', 'look'],
+    type: ['action', 'text', 'label', 'expect', 'ref', 'look'], key: ['action', 'keys', 'label', 'expect'], scroll: ['action', 'amount', 'label', 'expect'],
     annotate: ['action', 'annotation'],
   }[action];
   if (!allowed || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('Unsupported desktop action');
@@ -72,6 +72,10 @@ export function validateAction(value) {
   // An app name as Launch Services takes it: letters, digits, spaces and a few marks, never a path.
   if (action === 'open' && (typeof value.app !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N} .&'+()-]{0,79}$/u.test(value.app))) throw new Error('Invalid app name');
   if (action === 'open_url' && !webAddress(value.url)) throw new Error('Only http and https addresses can be opened');
+  // `ref` and `look` name a control of the last observe (screen.py): input.py presses or fills it through Accessibility
+  // when it can (ax.py), else clicks or types at x, y as before. A ref is only an id of that look, never a path or code.
+  if ((value.ref !== undefined || value.look !== undefined) && !(typeof value.ref === 'string' && /^e\d{1,4}$/.test(value.ref)
+    && typeof value.look === 'string' && /^[0-9a-f]{8,32}$/.test(value.look))) throw new Error('Invalid control reference');
   if (value.expect !== undefined && (!value.expect || typeof value.expect !== 'object' || Array.isArray(value.expect)
     || Object.keys(value.expect).some(key => key !== 'pid') || !Number.isInteger(value.expect.pid) || value.expect.pid <= 0)) throw new Error('Invalid expected app');
   // The label is only shown, never acted on: one the overlay can't show is dropped, and never fails the action.

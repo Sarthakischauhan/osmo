@@ -20,6 +20,8 @@ from symphony_server.logins import LoginError, origin_of
 from symphony_server.browser.guard import site_of
 from core_ai.content import image_part
 
+from symphony_server.browser.autopilot import PageDesktop
+from symphony_server.computer_use import Goal, Pilot
 from symphony_server.browser.session import LOOP_REPEATS, PRESSABLE_KEYS, WAIT_MAX_SECONDS, BrowserSession
 from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
 
@@ -69,6 +71,16 @@ class DialogArgs(BaseModel):
     accept: bool = Field(description="True presses OK, false presses Cancel.")
     text: str | None = Field(default=None, max_length=500, description="For a prompt: the text to answer with.")
     target: str = Field(min_length=1, description="What answering does, in a few words, e.g. 'confirm removing the item'. The user sees it when approving.")
+
+
+class DoArgs(BaseModel):
+    """browser_do's arguments."""
+
+    model_config = ConfigDict(extra="forbid")
+    goal: str = Field(min_length=1, max_length=2000, description="What to get done on the page, in full (\"search for flights from SFO to Lisbon on March 3\").")
+    text: str = Field(default="", max_length=20000, description="The exact text to type, if the goal needs typing (Jev types only this text).")
+    url: str = Field(default="", max_length=2048, description="The http or https page to start on, when the goal is on another page than the one open.")
+    confirmed: bool = Field(default=False, description="The user already confirmed a step that sends, posts, buys or deletes.")
 
 
 class HandoffArgs(BaseModel):
@@ -274,6 +286,40 @@ class OpenTool(BrowserTool[OpenArgs]):
         # Each redirect hop is screened again as Chrome makes it (BrowserSession.screen), and the landing by execute.
         await session.show_agent("open", label=urlsplit(command.url).hostname or command.url)
         return {"url": await session.navigate(command.url)}
+
+
+class DoTool(BrowserTool[DoArgs]):
+    """browser_do: a whole goal on the page, driven by the pilot through the page's accessibility tree (approval-gated)."""
+
+    def __init__(self, sessions: BrowserSessions, pilot: Pilot | None) -> None:
+        super().__init__(
+            sessions,
+            "browser_do",
+            "Hand a whole goal on a web page to Osmo's fast pilot (Jev, a fraction of a second a step): it reads the page's "
+            "accessibility tree, clicks, types the text you give and presses keys step by step until the goal is done, "
+            "then reports what it did and where the page is. Use it for clear page tasks (search a site, fill a form, open "
+            "a section); use the single-step tools for what it reports it could not finish. It never types into password, "
+            "code or card fields and stops before a step that sends, posts, buys or deletes unless `confirmed`. "
+            f"{UNTRUSTED}",
+            DoArgs,
+        )
+        self.pilot = pilot
+
+    async def act(self, session: BrowserSession, command: DoArgs, live: str) -> dict[str, Any]:
+        """Run the goal on the page with the pilot; its report and where the page ended up."""
+        if self.pilot is None:
+            return {"error": "the pilot has no driver here (set TYPESAFE_API_KEY for Jev, or OSMO_COMPUTER_DRIVERS); use the single-step browser tools"}
+        if command.url:
+            await check_address(session, command.url)
+        desktop = PageDesktop(session, {site_of(live), site_of(command.url) if command.url else None}, check_address)
+        goal = Goal(goal=command.goal, text=command.text, url=command.url)
+        outcome = await self.pilot.run(desktop, goal, confirmed=command.confirmed)
+        report = outcome.report()
+        report.pop("app_in_front", None)
+        report["page"] = report.pop("window", "")
+        with contextlib.suppress(BrowserError):
+            report["url"] = (await session.read_page()).url
+        return report
 
 
 class ReadTool(BrowserTool[ReadArgs]):
@@ -604,10 +650,11 @@ class ScreenshotTool(BrowserTool[ScreenshotArgs]):
         return [{"type": "text", "text": json.dumps(about)}, dict(image_part(media_type="image/jpeg", data=data))]
 
 
-def browser_tools(sessions: BrowserSessions) -> list[Tool]:
-    """The browser tools, sharing the thread browsers of `sessions`."""
+def browser_tools(sessions: BrowserSessions, pilot: Pilot | None = None) -> list[Tool]:
+    """The browser tools, sharing the thread browsers of `sessions`; `browser_do` runs goals with `pilot`."""
     return [
         OpenTool(sessions),
+        DoTool(sessions, pilot),
         ReadTool(sessions),
         ClickTool(sessions),
         TypeTool(sessions),
@@ -630,6 +677,7 @@ def browser_tools(sessions: BrowserSessions) -> list[Tool]:
 BROWSER_TOOL_NAMES = frozenset(
     {
         "browser_open",
+        "browser_do",
         "browser_read",
         "browser_click",
         "browser_type",
@@ -649,13 +697,13 @@ BROWSER_TOOL_NAMES = frozenset(
     }
 )
 # The steps that act on a page (and so can submit, buy or send): the ones site rules allow without asking, or make ask.
-BROWSER_ACTION_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_dialog"})
+BROWSER_ACTION_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_dialog", "browser_do"})
 # The tools after which the page may be somewhere else (their landing is checked against the rules).
 NAVIGATING_TOOLS = frozenset(
-    {"browser_open", "browser_click", "browser_type", "browser_press", "browser_select", "browser_back", "browser_forward", "browser_tabs", "browser_dialog", "browser_hover"}
+    {"browser_open", "browser_do", "browser_click", "browser_type", "browser_press", "browser_select", "browser_back", "browser_forward", "browser_tabs", "browser_dialog", "browser_hover"}
 )
 # The steps that would click or type into a bot check: refused while the page is one (the user does it, browser_handoff).
-GATED_TOOLS = frozenset({"browser_click", "browser_type", "browser_press", "browser_select", "browser_hover", "browser_fill_login"})
+GATED_TOOLS = frozenset({"browser_do", "browser_click", "browser_type", "browser_press", "browser_select", "browser_hover", "browser_fill_login"})
 HANDOFF_CHOICES = ("Done", "Skip it")
 # Saved logins are filled on https pages only (a password sent over plain http can be read on the way).
 FILL_HTTPS_ONLY = True

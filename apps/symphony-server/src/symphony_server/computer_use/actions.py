@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from symphony_server.computer_use.screen import Observation
+from symphony_server.computer_use.screen import Element, Observation
 
 Operation = Literal["click", "type", "key", "scroll", "open", "wait", "done", "blocked"]
 
@@ -57,7 +57,7 @@ class Decision:
         if self.op == "click":
             return f"clicked {element.name()}" if element else f"clicked at {self.at}" if self.at else "clicked"
         if self.op == "type":
-            return f"typed {len(self.text)} characters"
+            return f"typed {len(self.text)} characters into {element.name()}" if element else f"typed {len(self.text)} characters"
         if self.op == "key":
             return "pressed " + "+".join(self.keys)
         if self.op == "scroll":
@@ -90,27 +90,47 @@ def ascii_text(text: str) -> str:
     return "".join(char for char in plain if char in "\n\t" or 0x20 <= ord(char) <= 0x7E)
 
 
+def control(screen: Observation, element_id: str) -> dict[str, Any]:
+    """What names a control of `screen` in a request (`ref` and `look`), so the desktop app can press or fill it through
+    Accessibility instead of the pointer; nothing when the look gave no token (an older desktop app)."""
+    return {"ref": element_id, "look": screen.look} if screen.look else {}
+
+
+def click_request(element: Element, screen: Observation, expect: dict[str, Any]) -> dict[str, Any]:
+    x, y = element.center()
+    return {"action": "click", "x": x, "y": y, "label": element.name()[:LABEL_MAX], "expect": expect} | control(screen, element.id)
+
+
 def requests_for(decision: Decision, screen: Observation) -> list[dict[str, Any]]:
     """The desktop requests for `decision`, each aimed at the app in front in `screen` (`expect`), so none lands on
-    an app that came forward since. Raises ValueError for a decision that cannot be carried out."""
+    an app that came forward since. A click or typing on a control names it too (`ref`, `look`): the desktop app then
+    presses or fills it through Accessibility, and uses the pointer at its centre only when it cannot. Raises
+    ValueError for a decision that cannot be carried out."""
     expect = {"pid": screen.app.pid}
     if decision.op == "click":
         element = screen.element(decision.target) if decision.target else None
         if element is not None:
-            x, y = element.center()
-            label = element.name()
-        elif decision.at is not None:
+            return [click_request(element, screen, expect)]
+        if decision.at is not None:
             x, y = decision.at
             label = decision.note or "the target"
-        else:
-            raise ValueError(f"no control {decision.target!r} on this screen")
-        return [{"action": "click", "x": min(1.0, max(0.0, x)), "y": min(1.0, max(0.0, y)), "label": label[:LABEL_MAX], "expect": expect}]
+            return [{"action": "click", "x": min(1.0, max(0.0, x)), "y": min(1.0, max(0.0, y)), "label": label[:LABEL_MAX], "expect": expect}]
+        raise ValueError(f"no control {decision.target!r} on this screen")
     if decision.op == "type":
         text = ascii_text(decision.text)
         if not text:
             raise ValueError("nothing to type (the desktop app types ASCII text only)")
         chunks = [text[i : i + TYPE_CHUNK] for i in range(0, len(text), TYPE_CHUNK)]
-        return [{"action": "type", "text": chunk, "expect": expect} for chunk in chunks]
+        # Typing into a named field: into it, wherever the focus is. A field that is not focused yet is clicked first,
+        # for a desktop app that cannot fill it through Accessibility (one that can just focuses it).
+        field = screen.element(decision.target) if decision.target else None
+        if decision.target and field is None:
+            raise ValueError(f"no field {decision.target!r} on this screen")
+        # Typing with no field named goes into the focused one: named too, so it can be filled through Accessibility.
+        into = field or screen.focused()
+        named = control(screen, into.id) if into is not None else {}
+        first = [click_request(field, screen, expect)] if field is not None and not field.focused else []
+        return first + [{"action": "type", "text": chunk, "expect": expect} | named for chunk in chunks]
     if decision.op == "key":
         keys = [key.lower() for key in decision.keys]
         if not 1 <= len(keys) <= 4 or any(key not in KEYS for key in keys):

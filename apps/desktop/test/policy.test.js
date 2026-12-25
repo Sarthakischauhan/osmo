@@ -110,3 +110,12 @@ test('open_url opens only plain http and https addresses', () => {
   }
   assert.throws(() => validateAction({ action: 'open_url', url: 'https://example.com', app: 'Safari' }), /Unsupported/);
 });
+test('a click or typing may name a control of the last look (ref, look), only as that look\'s id', () => {
+  const click = { action: 'click', x: 0.5, y: 0.5, ref: 'e12', look: '0123456789abcdef', expect: { pid: 501 } };
+  assert.deepEqual(inputCommand(validateAction({ ...click, label: 'Send' })), click);
+  assert.deepEqual(validateAction({ action: 'type', text: 'hi', ref: 'e3', look: 'abcdef12' }), { action: 'type', text: 'hi', ref: 'e3', look: 'abcdef12' });
+  for (const ref of [{ ref: 'e12' }, { look: 'abcdef12' }, { ref: '../x', look: 'abcdef12' }, { ref: 'e12345', look: 'abcdef12' }, { ref: 'e1', look: 'XYZ' }, { ref: 3, look: 'abcdef12' }]) {
+    assert.throws(() => validateAction({ action: 'click', x: 0.5, y: 0.5, ...ref }), /Invalid control reference/);
+  }
+  assert.throws(() => validateAction({ action: 'key', keys: ['enter'], ref: 'e1', look: 'abcdef12' }), /Unsupported/);
+});

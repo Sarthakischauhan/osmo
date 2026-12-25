@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -23,6 +23,9 @@ class Element(BaseModel):
     rect: tuple[float, float, float, float]
     enabled: bool = True
     focused: bool = False
+    # What else matters about it, in words ("checked", "expanded", "has text", "off screen"): a web page's controls
+    # carry their accessibility states here; the desktop app's carry none.
+    state: str = Field(default="", max_length=200)
 
     def center(self) -> tuple[float, float]:
         x, y, w, h = self.rect
@@ -57,6 +60,14 @@ class Observation(BaseModel):
 
     app: App
     window: str = ""
+    # "app": the desktop app's look at the app in front. "page": a web page in Osmo's own browser (browser/autopilot.py),
+    # whose controls come from the page's accessibility tree.
+    kind: Literal["app", "page"] = "app"
+    # The look these element ids belong to: the desktop app (or the browser) acts on a control by id only within it,
+    # through Accessibility, and falls back to the pointer at its rect otherwise.
+    look: str = Field(default="", max_length=32)
+    # A web page's visible text, cut short (only for `kind="page"`): what the controls alone do not say.
+    page: str = Field(default="", max_length=4000)
     elements: list[Element] = Field(default_factory=list, max_length=ELEMENTS_MAX)
     truncated: bool = False
     ms: int = 0
@@ -86,7 +97,7 @@ class Observation(BaseModel):
 
     def signature(self) -> str:
         """Changes when what is on screen changes: the app, the window, a control or its value."""
-        parts = [str(self.app.pid), self.window] + [f"{e.role}|{e.label}|{e.value}|{e.focused}|{e.rect}" for e in self.elements]
+        parts = [str(self.app.pid), self.window, self.page] + [f"{e.role}|{e.label}|{e.value}|{e.focused}|{e.state}|{e.rect}" for e in self.elements]
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
     def lines(self) -> list[str]:
@@ -97,5 +108,7 @@ class Observation(BaseModel):
             if element.value:
                 text += f" = '{element.value}'"
             flags = "".join([" (focused)" if element.focused else "", " (disabled)" if not element.enabled else ""])
+            if element.state:
+                flags += f" ({element.state})"
             out.append(f"{element.id} {element.role} {text} [{element.place()}]{flags}".replace("  ", " "))
         return out

@@ -88,6 +88,8 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
         return f"Asking you: {args.get('question', '')}"
     if name == "update_plan":
         return "Planning the steps"
+    if name == "browser_do":
+        return f"Working on the page · {args.get('goal', '')}"
     if name == "browser_find":
         return f"Looking for “{args.get('query', '')}”"
     if name == "browser_hover":

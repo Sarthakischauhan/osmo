@@ -111,15 +111,17 @@ def osmo_tools(
 ) -> list[Tool]:
     """The tools of every category enabled in settings (OSMO_TOOLS)."""
     screen = desktops or Desktops()
+    # One pilot (Jev first) for the user's screen and for pages in Osmo's browser (browser_do).
+    pilot = computer_pilot(settings, client, access)
     tools: list[Tool] = [
-        ComputerTool(access, screen, settings.desktop_vision_model, computer_pilot(settings, client, access)),
+        ComputerTool(access, screen, settings.desktop_vision_model, pilot),
         ScreenDrawTool(screen),
         WebSearchTool(client, settings.exa_api_key),
         RenderWidgetTool(board),
         UpdateWidgetTool(board),
         SetVoiceTool(access),
         *collab_tools(),
-        *browser_tools(browsers),
+        *browser_tools(browsers, pilot),
         *vault_tools(vaults),
         *calendar_tools(calendar, scheduler, board, settings.timezone),
         *music,
@@ -221,7 +223,7 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - Keep labels to a few words, and say the point in your result; do not describe the drawing.
 
 # Browser
-- The browser tools drive Osmo's own browser, which the user sees live. browser_read gives a compact list of the page's controls with refs and states (disabled, checked...), marking what is new since your last read; browser_find looks for one control or text by words. Click and type only what the task needs.
+- The browser tools drive Osmo's own browser, which the user sees live. For a page task with clear steps (search a site, fill a form with given text, open a section), call browser_do with the whole goal (and the exact text to type, and the url to start on): Osmo's fast pilot drives the page through its accessibility tree at a fraction of a second a step and reports what it did. Use the single-step tools for what it reports it could not finish, or when the page needs judgment at each step. browser_read gives a compact list of the page's controls with refs and states (disabled, checked...), marking what is new since your last read; browser_find looks for one control or text by words. Click and type only what the task needs.
 - Each action reports what changed (the address, a new tab, new elements, a dialog), so you rarely need to read the whole page again. If an action says an element is covered, hidden or disabled, deal with that first (close the popup, scroll, fill the earlier field).
 - Popups and links that open a new tab switch you to it; browser_tabs lists, opens, switches and closes tabs. A confirm or prompt dialog blocks the page until you answer it with browser_dialog. browser_screenshot shows you the page with its controls numbered when the text is not enough (charts, images, layout).
 - If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's.

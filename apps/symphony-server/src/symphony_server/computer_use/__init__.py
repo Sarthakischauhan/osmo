@@ -10,7 +10,9 @@ that answers `request(action)`, such as the desktop app's socket) and decides ea
   kept a few seconds in memory, and when the user last moved the pointer. The pilot watches it to know when a step
   has settled, whether it changed anything, and when the user takes over; drivers see its frames instead of a
   screenshot.
-- `actions`: a driver's `Decision`, and the desktop request that carries it out.
+- `actions`: a driver's `Decision`, and the desktop request that carries it out. A click or typing names the control
+  it is for (`ref`, `look`), so the desktop app presses or fills it through Accessibility when it can, and uses the
+  pointer only when it cannot.
 - `drivers`: who decides the next step. `jev` (TypeSafe's Jev decision model, ~0.25 s a step) picks an action and a
   control from the ones on screen; `model` asks any connected model (core_ai), with a screenshot when the controls
   are not enough. Drivers are tried in order: one that is unsure hands the step to the next. More register with
@@ -19,6 +21,9 @@ that answers `request(action)`, such as the desktop app's socket) and decides ea
   input once another app came forward), wait for the screen to settle (watching the stream when there is one), and
   look again; never act on an old look. It stops when the user moves the pointer, and gives a confirmed step that
   sends, buys or deletes a short review window first. `run_plan` runs the agent's plan of goals in a row.
+
+The pilot drives anything that answers `request(action)`: the desktop app, or a web page in Osmo's own browser
+(browser/autopilot.py, `browser_do`), whose looks come from the page's accessibility tree.
 """
 
 from symphony_server.computer_use.actions import Decision, Goal
