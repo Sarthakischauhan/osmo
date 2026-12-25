@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   web:
-    name: Web, packages and desktop main (typecheck, tests, build)
+    name: Web, packages and desktop main (lint, typecheck, tests, build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -33,6 +33,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
+      - name: Lint every workspace (oxlint)
+        run: make lint
       - name: Typecheck every workspace
         run: make typecheck
       - name: Test every workspace

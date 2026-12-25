@@ -1,4 +1,4 @@
-.PHONY: install dev dev-web dev-server build typecheck test server-test server-check start dev-desktop desktop dist-desktop
+.PHONY: install dev dev-web dev-server build lint typecheck test server-test server-check start dev-desktop desktop dist-desktop
 
 install:
 	bun install
@@ -17,6 +17,9 @@ start:
 
 build:
 	bun run --filter @osmo/web build
+
+lint:
+	bun run lint
 
 typecheck:
 	bun run --filter '*' typecheck
