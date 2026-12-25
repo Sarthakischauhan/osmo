@@ -1,9 +1,11 @@
 """Reproducible captures of the running Osmo web app, in both themes.
-python3 -I capture.py OUTDIR"""
+python3 -I capture.py OUTDIR [--mobile]"""
 import sys
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1]
+MOBILE = "--mobile" in sys.argv[2:]
+PREFIX = "m-" if MOBILE else ""
 BASE = "http://127.0.0.1:5173"
 HIDE = "nextjs-portal,[data-sonner-toaster]{display:none!important} *{caret-color:transparent!important} ::-webkit-scrollbar{display:none}"
 
@@ -32,9 +34,11 @@ with sync_playwright() as pw:
                 if act: act(p)
             except Exception as e:
                 print("FAIL", name, e)
+            if MOBILE:
+                p.set_viewport_size({"width": 400, "height": 720}); p.wait_for_timeout(700)
             p.mouse.move(0, 0)
             p.wait_for_timeout(500)
-            p.screenshot(path=f"{OUT}/{name}-{theme}.png")
+            p.screenshot(path=f"{OUT}/{PREFIX}{name}-{theme}.png")
             c.close()
     b.close()
 print("ok")
