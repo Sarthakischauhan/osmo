@@ -23,8 +23,8 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#f8f8f7" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)" />
         <link rel="preload" as="image" href={`${basePath}/stage/stage-day.webp`} media="(prefers-color-scheme: light)" />
         <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       </head>

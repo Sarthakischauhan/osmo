@@ -35,6 +35,53 @@ const providers = [
   },
 ];
 
+const timeline = [
+  {
+    stage: 'Speak',
+    meta: 'Silero VAD v5 · 150\u00a0ms barge-in',
+    line: 'Stream 24\u00a0kHz voice locally while playback ducks automatically.',
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <path d="M4 10v0M7 6.5v7M10 4v12M13 6.5v7M16 10v0" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    stage: 'Dispatch',
+    meta: 'Symphony core_server',
+    line: 'Hand research, PRs, or browser goals to a durable background run.',
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <circle cx="5.5" cy="5.5" r="2.2" />
+        <circle cx="14.5" cy="14.5" r="2.2" />
+        <path d="M7.7 5.5h3.8a3 3 0 0 1 3 3v3.8" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    stage: 'Approve or take over',
+    meta: 'Tasks gate · Jev AX & CDP',
+    line: 'Confirm risky writes, grab the mouse anytime, or handle bot checks.',
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <path d="M10 2.8l6 2.4v4.6c0 3.7-2.5 6.4-6 7.4-3.5-1-6-3.7-6-7.4V5.2l6-2.4Z" strokeLinejoin="round" />
+        <path d="M7.4 10.2l1.8 1.8 3.6-3.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    stage: 'Save locally',
+    meta: 'SQLite · Markdown · Calendar',
+    line: 'Keep transcripts, tagged notes, and scheduled automations on disk.',
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <path d="M5 3.5h6.5L15.5 7.5v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" strokeLinejoin="round" />
+        <path d="M11.5 3.5v4h4M7.5 11.5h5M7.5 14.2h3.5" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+];
+
 const architecture = [
   {
     pkg: 'apps/server',
@@ -92,6 +139,7 @@ export default function Home() {
             <a className="brand" href="#top" translate="no"><span className="orb" aria-hidden="true" />Osmo</a>
             <div className="nav-center">
               <a href="#workspace">Workspace</a>
+              <a href="#flow">Flow</a>
               <a href="#desktop">Desktop</a>
               <a href="#architecture">Stack</a>
               <a href={docs.gettingStarted}>Docs</a>
@@ -117,6 +165,34 @@ export default function Home() {
 
         <section className="wrap section-gap" id="workspace" aria-labelledby="workspace-heading">
           <WorkspaceCarousel basePath={basePath} />
+        </section>
+
+        <section className="wrap section-gap" id="flow" aria-labelledby="flow-heading">
+          <h2 className="section-title" id="flow-heading">From voice to finished work</h2>
+          <p className="section-lead">Every spoken turn moves through one local pipeline—never losing state.</p>
+          <ol className="timeline">
+            {timeline.map((step, i) => (
+              <li className="timeline-step" key={step.stage}>
+                <div className="timeline-rail" aria-hidden="true">
+                  <span className="timeline-node">{step.icon}</span>
+                  {i < timeline.length - 1 && (
+                    <span className="timeline-connector">
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                        <path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
+                  )}
+                </div>
+                <div className="timeline-card">
+                  <div className="timeline-head">
+                    <h3>{step.stage}</h3>
+                    <span className="timeline-meta" translate="no">{step.meta}</span>
+                  </div>
+                  <p>{step.line}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section className="wrap section-gap" id="desktop" aria-labelledby="desktop-heading">
