@@ -4,7 +4,8 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export const metadata = {
   title: 'Osmo: a voice-first workspace you run yourself',
-  description: 'Talk it through with Osmo while a background agent does the research. Live Grok voice, Symphony runs, local Markdown notes and a calendar. Open source.',
+  description:
+    'Live duplex voice with local Silero VAD, durable Symphony background runs, an always-on-top desktop orb, Jev accessibility computer and browser use, 3D action overlays, local Markdown notes, and a calendar. Open source.',
   icons: { icon: `${basePath}/app/favicon.svg` },
 };
 
