@@ -3,8 +3,11 @@ import './site.css';
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export const metadata = {
-  title: 'Osmo: a voice-first workspace you run yourself',
-  description: 'Talk it through with Osmo while a background agent does the research. Live Grok voice, Symphony runs, local Markdown notes and a calendar. Open source.',
+  title: "Osmo | Open-source voice assistant for background tasks",
+  description: "Talk to Osmo while a background agent researches a question. Explore an interactive sample workspace, then run the voice assistant locally.",
+  alternates: { canonical: 'https://osmo.sarchauhan.dev/' },
+  openGraph: { title: "Osmo | Open-source voice assistant for background tasks", description: "Talk to Osmo while a background agent researches a question. Explore an interactive sample workspace, then run the voice assistant locally.", url: 'https://osmo.sarchauhan.dev/', siteName: 'Osmo' },
+  twitter: { card: 'summary', title: "Osmo | Open-source voice assistant for background tasks", description: "Talk to Osmo while a background agent researches a question. Explore an interactive sample workspace, then run the voice assistant locally." },
   icons: { icon: `${basePath}/app/favicon.svg` },
 };
 

@@ -4,20 +4,21 @@
 
 <h1 align="center">Osmo</h1>
 
-<p align="center"><strong>Think out loud. Put ideas to work.</strong></p>
+<p align="center"><strong>An open-source voice assistant that works in the background.</strong></p>
 
 <p align="center">A voice-first AI assistant for your conversations, research, notes, and everyday tasks.<br />Talk naturally, see results on an interactive canvas, and keep going while Osmo works in the background.</p>
 
 <p align="center">
+  <a href="https://osmo.sarchauhan.dev/">Explore the sample workspace</a> ·
   <a href="docs/getting-started.md"><strong>Get started</strong></a> ·
   <a href="apps/desktop/README.md">Desktop app</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-## An assistant to think with—and work alongside
+## Try a background task by voice
 
-Osmo is building toward a **Muse**: an assistant that feels like part of your workspace, not another prompt box. Start with a conversation. Turn it into research, a note, a scheduled task, or a change to your code. Hear the answer when that is enough; open the canvas when you need to see and interact with the work.
+Ask Osmo to research two options, then keep talking while the task runs. Open Tasks to follow progress and the transcript to revisit an answer. The sample workspace runs in your browser. Live voice requires a local server and a connected provider.
 
 ### Speak naturally. Keep your train of thought.
 

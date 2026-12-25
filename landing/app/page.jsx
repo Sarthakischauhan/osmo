@@ -80,7 +80,7 @@ export default function Home() {
       <main id="top">
         <div className="wrap hero">
           <h1>Talk it through. <span>Osmo does the legwork while you keep talking.</span></h1>
-          <div className="row"><a className="pill" href={github}>Get Osmo &rarr;</a></div>
+          <div className="row"><a className="pill" href={`${github}/blob/main/docs/getting-started.md`}>Get Osmo &rarr;</a></div>
         </div>
         <HeroDemo basePath={basePath} />
         <div className="wrap cards" id="features">
@@ -92,9 +92,10 @@ export default function Home() {
           <FeatureCard name="notes" />
           <FeatureCard name="calendar" />
         </div>
+        <p className="wrap guide-link"><a href={`${basePath}/voice-research/`}>Try a background research task by voice →</a></p>
       </main>
       <footer className="wrap">
-        <div><a href="https://sarchauhan.dev">Built by Sarthak Chauhan</a> · <a href={github}>GitHub</a></div>
+        <div><a href="https://www.sarchauhan.dev/">Built by Sarthak Chauhan</a> · <a href={github}>GitHub</a></div>
       </footer>
     </>
   );

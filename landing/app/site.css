@@ -96,3 +96,11 @@ footer a { text-underline-offset: 3px; }
   .n .screen img { width: 1024px; height: 768px; }
 }
 @media (prefers-reduced-motion: reduce) { .orb { animation: none; } body { transition: none; } }
+
+.guide-link { padding-block: 24px 48px; text-align: center; }
+.guide a, .guide-link a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.guide { max-width: 660px; padding-block: clamp(36px, 7vw, 88px); line-height: 1.65; overflow-wrap: anywhere; }
+.guide h1 { margin-block: 32px 24px; font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -.035em; }
+.guide h2 { margin-block: 36px 12px; font-size: 23px; line-height: 1.25; }
+.guide p { margin-block: 16px; font-size: 17px; }
+.guide code { font-size: .92em; }
