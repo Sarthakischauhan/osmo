@@ -309,16 +309,9 @@ kbd { font: 12px/16px var(--font-mono); color: var(--fg-tertiary); }
 .osmo-ok { color: var(--status-ok); }
 .osmo-err { color: var(--status-err); }
 .osmo-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 3px; }
-.osmo-dot-ok { background: var(--status-ok); }
 .osmo-dot-warn { background: var(--status-warn); }
-.osmo-dot-err { background: var(--status-err); }
-.osmo-dot-none { background: var(--fg-tertiary); }
 .osmo-spin { display: inline-block; animation: osmo-spin 1.2s linear infinite; }
 @keyframes osmo-spin { to { transform: rotate(360deg); } }
-.osmo-link { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font-size: 12px; font-weight: 500; }
-.osmo-section-label .osmo-link { color: var(--fg-tertiary); }
-.osmo-link:hover { color: var(--foreground); }
-.osmo-underline { font-size: 13px; text-decoration: underline; }
 
 .osmo-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-button); font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s ease-out, opacity .15s ease-out; }
 .osmo-btn-sm { height: 28px; }
@@ -362,18 +355,12 @@ kbd { font: 12px/16px var(--font-mono); color: var(--fg-tertiary); }
 .osmo-delete-dialog p { color: var(--muted-foreground); font-size: 14px; }
 
 /* Voice home: a 560px column, 72px from the top, 32px between sections. */
-.osmo-home { display: flex; flex-direction: column; gap: 32px; width: min(560px, calc(100% - 32px)); margin: 72px auto 0; }
-.osmo-greeting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.osmo-greeting { font-size: 24px; line-height: 32px; font-weight: 600; }
-.osmo-popover { width: 280px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 3px); background: var(--popover); color: var(--popover-foreground); }
 .osmo-section { display: flex; flex-direction: column; }
 .osmo-section-label { display: flex; justify-content: space-between; margin: 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-tertiary); }
 .osmo-list-row { display: flex; align-items: center; gap: 12px; height: 40px; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: var(--radius-button); background: none; color: var(--foreground); font-size: 13px; text-align: left; transition: background .15s ease-out; }
 button.osmo-list-row { cursor: pointer; }
 .osmo-list-row:hover, .osmo-list-row:focus-visible { background: var(--accent); }
 .osmo-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.osmo-resume { opacity: 0; transition: opacity .15s ease-out; }
-.osmo-recent-row:hover .osmo-resume, .osmo-recent-row:focus-visible .osmo-resume { opacity: 1; }
 .osmo-feed-runs { margin-bottom: 8px; }
 .osmo-run-dialog { border: 1px solid var(--border); border-radius: var(--radius, 3px); background: var(--background); color: var(--foreground); }
 
@@ -474,21 +461,12 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-model-copy strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .osmo-model-copy small { color: var(--muted-foreground); font-size: 11px; }
 .osmo-model-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted-foreground); }
-.osmo-agent-disclosure, .osmo-agent-provider-list { border: 1px solid var(--border); border-radius: var(--radius, 3px); }
-.osmo-agent-disclosure summary, .osmo-agent-provider summary { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; list-style: none; cursor: pointer; font-size: 13px; }
-.osmo-agent-disclosure summary::-webkit-details-marker, .osmo-agent-provider summary::-webkit-details-marker { display: none; }
-.osmo-agent-disclosure summary:hover, .osmo-agent-provider summary:hover { background: var(--accent); }
-.osmo-agent-disclosure summary svg { margin-left: auto; color: var(--fg-tertiary); }
+.osmo-agent-provider-list { border: 1px solid var(--border); border-radius: var(--radius, 3px); }
+.osmo-agent-provider summary { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; list-style: none; cursor: pointer; font-size: 13px; }
+.osmo-agent-provider summary::-webkit-details-marker { display: none; }
+.osmo-agent-provider summary:hover { background: var(--accent); }
 /* Keep the focus indicator inside the search row instead of drawing across its icon and edges. */
-.osmo-agent-disclosure [data-slot="command-input-wrapper"] { height: 40px; }
-.osmo-agent-disclosure [data-slot="command-input-wrapper"]:focus-within { box-shadow: inset 0 0 0 1px var(--ring); }
-.osmo-agent-disclosure [data-slot="command-input"] { height: 100%; min-width: 0; padding: 0; outline: none; box-shadow: none; }
-.osmo-agent-disclosure [data-slot="command-list"] { overscroll-behavior: contain; }
-.osmo-agent-disclosure [data-slot="command-group"] { padding: 4px 8px; }
-.osmo-agent-disclosure [data-slot="command-group"] + [data-slot="command-group"] { border-top: 1px solid var(--border); }
-.osmo-agent-disclosure [data-slot="command-item"] { min-height: 36px; border-bottom: 1px solid var(--border); border-radius: 0; cursor: pointer; }
-.osmo-agent-disclosure [data-slot="command-item"]:last-child { border-bottom: 0; }
-.osmo-agent-disclosure[open] summary svg, .osmo-agent-provider[open] summary svg { transform: rotate(180deg); }
+.osmo-agent-provider[open] summary svg { transform: rotate(180deg); }
 .osmo-agent-provider + .osmo-agent-provider { border-top: 1px solid var(--border); }
 .osmo-agent-provider-name { flex: 1; font-weight: 500; }
 .osmo-agent-provider-status { color: var(--fg-tertiary); font-size: 12px; }
@@ -515,9 +493,6 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-settings-footer { padding: 8px; border-top: 1px solid var(--border); }
 [data-state="collapsed"] .osmo-settings-footer { align-items: center; }
 .osmo-settings-button { width: calc(100% - 16px); }
-.osmo-agent-model { margin: 0 8px; }
-.osmo-agent-model > span:first-of-type { flex: 0 0 auto; }
-.osmo-agent-model .osmo-agent-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--fg-tertiary); font-size: 12px; font-weight: 400; }
 .osmo-desktop-footer { gap: 10px; padding: 12px; border-top: 1px solid var(--border); }
 [data-state="collapsed"] .osmo-desktop-footer { display: none; }
 .desktop-support { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: var(--radius-button); background: var(--accent); padding: 8px 14px; font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -525,9 +500,6 @@ button.osmo-list-row { cursor: pointer; }
 .desktop-support-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--muted-foreground); }
 .desktop-support.active .desktop-support-dot { background: var(--foreground); }
 .desktop-support:disabled { opacity: .5; cursor: wait; }
-.osmo-provider-connections summary { color: var(--muted-foreground); font-size: 12px; padding: 4px 0; cursor: pointer; }
-.osmo-provider-connections button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none; padding: 6px 0; font-size: 12px; cursor: pointer; }
-.osmo-provider-connections button span { color: var(--fg-tertiary); font-size: 11px; }
 .osmo-card-art { float: right; font-size: 9px; margin: 0 0 12px 20px; }
 
 /* Symphony task workbench */
