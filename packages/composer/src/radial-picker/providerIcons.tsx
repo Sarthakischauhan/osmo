@@ -15,7 +15,7 @@ const MODELS_DEV = "https://models.dev/logos";
  * models.dev answers unknown slugs with 200 and a generic "sparkles" icon instead of an error,
  * so a runtime logo is fetched once and checked against that placeholder's first path.
  */
-export const MODELS_DEV_PLACEHOLDER_MARK = "M9.8132 15.9038";
+const MODELS_DEV_PLACEHOLDER_MARK = "M9.8132 15.9038";
 
 export function isPlaceholderLogo(svg: string): boolean {
   return svg.includes(MODELS_DEV_PLACEHOLDER_MARK);

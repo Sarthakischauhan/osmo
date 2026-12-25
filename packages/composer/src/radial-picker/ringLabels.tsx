@@ -1,6 +1,6 @@
 /** What each ring's options say: text, hover title and content, per ring. */
 import type { ReactNode } from "react";
-import type { Effort, VoiceModel, VoiceSelection } from "../protocol";
+import type { Effort, VoiceModel } from "../protocol";
 
 type Voice = VoiceModel["voices"][number];
 import type { RingKey } from "./geometry";
@@ -92,12 +92,4 @@ export function effortLabel(level: Effort): OptionLabel {
       </>
     ),
   };
-}
-
-/** The status line under the orb: provider · model · voice · effort. */
-export function pickSummary(registry: readonly VoiceModel[], value: VoiceSelection, icons: Record<string, ProviderIcon>): string {
-  const model = registry.find((m) => m.id === value.model);
-  return [model ? providerIcon(icons, model.provider).label : undefined, value.model, model?.voices.find((v) => v.id === value.voice)?.label ?? value.voice, value.effort]
-    .filter((part) => part !== undefined)
-    .join(" · ");
 }

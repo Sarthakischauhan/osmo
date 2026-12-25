@@ -105,7 +105,7 @@ export function polar(cx: number, cy: number, radius: number, angleDeg: number):
 }
 
 /** Allowed offsets. With fewer items than slots the group may slide along the arc (offset ≤ 0). */
-export function offsetRange(ring: RingSpec, count: number): { min: number; max: number } {
+function offsetRange(ring: RingSpec, count: number): { min: number; max: number } {
   const spare = count - ring.visible;
   return { min: Math.min(0, spare), max: Math.max(0, spare) };
 }
