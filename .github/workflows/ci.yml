@@ -33,6 +33,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
+      - name: Architecture (package boundaries, AGENTS.md)
+        run: make architecture
       - name: Lint every workspace (oxlint)
         run: make lint
       - name: Typecheck every workspace
