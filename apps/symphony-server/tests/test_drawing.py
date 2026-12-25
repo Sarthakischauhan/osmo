@@ -169,14 +169,14 @@ async def test_a_drawing_is_one_request_with_no_look_after_it_and_a_short_result
 
 
 async def test_a_drawing_the_overlay_did_not_show_says_why() -> None:
-    for reason, told in [
+    for reason, expected in [
         ("overlay_off", "switched off agent drawings"),
         ("computer_support_off", NOT_ENABLED),
         ("overlay_unavailable", "not ready"),
         ("something new", "did not show it"),
     ]:
         tool, _ = rig(Desktop({"shown": False, "reason": reason}))
-        assert told in (await draw(tool, kind="point", x=0.5, y=0.5))["not_shown"]
+        assert expected in (await draw(tool, kind="point", x=0.5, y=0.5))["not_shown"]
     tool, _ = rig(Desktop({"ok": True}))
     assert (await draw(tool, kind="point", x=0.5, y=0.5)) == {"not_shown": "the desktop app did not show it"}
 
