@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createSampler, frameSize, grey, motionBetween, PROBE_HEIGHT, PROBE_WIDTH, shouldSend, type CaptureRuntime } from "../src/captureRenderer";
-import type { CaptureFrame, CaptureOptions } from "../src/captureBridge";
+import { createSampler, frameSize, grey, motionBetween, PROBE_HEIGHT, PROBE_WIDTH, shouldSend, type CaptureRuntime } from "../src/desktop/captureRenderer";
+import type { CaptureFrame, CaptureOptions } from "../src/desktop/captureBridge";
 
 const OPTIONS: CaptureOptions = { fps: 10, keyframeMs: 2000, maxWidth: 1280, quality: 0.6 };
 const probeOf = (value: number) => new Uint8Array(PROBE_WIDTH * PROBE_HEIGHT).fill(value);

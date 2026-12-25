@@ -1,4 +1,4 @@
-import { useDesktopSupport } from "./desktopSupport";
+import { useDesktopSupport } from "./desktop/desktopSupport";
 import { useAppearance, type Theme } from "./appearance";
 import type { WidgetResponse } from "@sarchauhan/chat";
 import "@sarchauhan/chat/styles.css";

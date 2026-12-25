@@ -1,11 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { runAudioRenderer, browserRuntime } from "./audioRenderer";
-import { browserCaptureRuntime, runCaptureRenderer } from "./captureRenderer";
+import { runAudioRenderer, browserRuntime } from "./desktop/audioRenderer";
+import { browserCaptureRuntime, runCaptureRenderer } from "./desktop/captureRenderer";
 import { OrbApp } from "./orb/OrbApp";
-import "./desktopBridge";
-import "./overlayBridge";
+import "./desktop/desktopBridge";
+import "./desktop/overlayBridge";
 import "./tailwind.css";
 import "./styles.css";
 
@@ -27,7 +27,7 @@ if (window.location.hash === "#audio" && audio !== undefined) {
 } else if (root && window.location.hash === "#overlay" && overlay !== undefined) {
   document.documentElement.classList.add("osmo-overlay-window");
   // Its own chunk: only this window loads three.js.
-  void import("./OverlayApp").then(({ OverlayApp }) =>
+  void import("./desktop/OverlayApp").then(({ OverlayApp }) =>
     createRoot(root).render(
       <StrictMode>
         <OverlayApp bridge={overlay} />

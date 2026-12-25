@@ -84,7 +84,7 @@ one, never ends or duplicates the session.
   `packages/composer/src/orbVisual.ts`; `apps/web/e2e/orb-moods-shots.ts` screenshots each one.
 - A single click on the orb starts the session only after the double-click window has passed, so a
   double-click only expands. No platform API reports the double-click interval (the DOM has none, and
-  Electron has none), so `apps/web/src/singleClick.ts` uses a fixed 500 ms.
+  Electron has none), so `apps/web/src/lib/singleClick.ts` uses a fixed 500 ms.
 - The orb adopts the thread the workspace has open (reported over `workspace:thread`); the workspace
   window is the only sender. With no thread open, the session starts a new one.
 
@@ -129,7 +129,7 @@ pending native work without granting another thread control.
 a screenshot per step. It opens the display with `getDisplayMedia` (main's display-media handler hands that window the
 primary display with no picker, and no other window may capture), samples it 8 times a second into a 96×54 grey
 probe, and sends a JPEG frame (at most 1280 px wide) only when the probe changed, with how much of the screen moved,
-plus a keyframe of a still screen every 2 s (`apps/web/src/captureRenderer.ts`). Main forwards frames to Symphony as
+plus a keyframe of a still screen every 2 s (`apps/web/src/desktop/captureRenderer.ts`). Main forwards frames to Symphony as
 `desktop.frame` only while computer support is on; the server keeps a few seconds in memory and never stores them
 (`osmo_server.computer_use.stream`). Main also watches the pointer (`src/stream.js`): when it moves while no agent
 input is running (and not just after one), main sends `desktop.user`, and the pilot stops and leaves the screen to

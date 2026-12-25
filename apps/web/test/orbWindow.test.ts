@@ -1,6 +1,6 @@
 import type { ServerEvent } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
-import { NO_SESSION, parseServerEvent } from "../src/desktopSession";
+import { NO_SESSION, parseServerEvent } from "../src/desktop/desktopSession";
 import { emptyFeed } from "../src/feed";
 import { type PickSource, reduceOrbFeed, savedStart, watchSavedPick } from "../src/orb/orbWindow";
 

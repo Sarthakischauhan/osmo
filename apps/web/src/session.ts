@@ -1,6 +1,6 @@
 import { useOsmoSession } from "@osmo/composer";
-import "./desktopBridge";
-import { createDesktopSession } from "./desktopSession";
+import "./desktop/desktopBridge";
+import { createDesktopSession } from "./desktop/desktopSession";
 
 const bridge = window.osmoDesktop;
 

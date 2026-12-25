@@ -9,7 +9,7 @@ import { type AgentModelState, type Spend, agentModelApi, groupOptions, modelNam
 import { formatCost, formatTokens } from "@/lib/usage";
 import type { ProviderInfo } from "../ConnectProvider";
 import { SubscriptionSignIn } from "../SubscriptionSignIn";
-import { DesktopSupport, type useDesktopSupport } from "../desktopSupport";
+import { DesktopSupport, type useDesktopSupport } from "../desktop/desktopSupport";
 
 const TEXT_PROVIDERS = new Set(["grok", "openai", "anthropic", "gemini", "vercel", "openrouter"]);
 

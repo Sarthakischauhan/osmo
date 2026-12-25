@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AudioBridge } from "../src/audioBridge";
-import { type AudioRuntime, runAudioRenderer } from "../src/audioRenderer";
+import type { AudioBridge } from "../src/desktop/audioBridge";
+import { type AudioRuntime, runAudioRenderer } from "../src/desktop/audioRenderer";
 
 type Callbacks = { start?: () => void; stop?: () => void; play?: (pcm: ArrayBuffer) => void; flush?: () => void; music?: (playing: boolean) => void };
 

@@ -12,7 +12,7 @@ One action: **Run it locally**, which links to docs/getting-started.md. The seco
 ## Magic moment
 The real Osmo client, clickable, inside the hero (Cursor-style live embed). The page's Day/Night switch
 changes the page *and* the embedded app together, through the same `localStorage` storage event that
-Osmo uses to keep its orb window and workspace in sync (apps/web/src/appearance.ts). Nothing is faked:
+Osmo uses to keep its orb window and workspace in sync (apps/web/src/lib/appearance.ts). Nothing is faked:
 - The embed is `vite build` of apps/web at commit 014c157, unmodified.
 - A shim (`public/app/demo-shim.js`) answers API calls from responses recorded off a real Symphony server
   with a sample workspace (scripts/seed.py), shifted to the visitor's today. Voice is off.

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { useAppearance } from "../appearance";
 import { CaptionLinger, captionFor, captionLive, orbStatus } from "./orbCaption";
 import { agentActivity } from "../compact";
-import type { BoxPlacement, DesktopBridge } from "../desktopBridge";
+import type { BoxPlacement, DesktopBridge } from "../desktop/desktopBridge";
 import { emptyFeed } from "../feed";
 import { FloatingOrb } from "./FloatingOrb";
 import { orbMood } from "./orbMood";
