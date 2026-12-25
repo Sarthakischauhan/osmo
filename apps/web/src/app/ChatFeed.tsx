@@ -4,8 +4,8 @@ import { WidgetProvider, type WidgetResponse } from "@sarchauhan/chat";
 import { ScrollDirectionBar } from "@/components/ScrollDirectionBar";
 import type { Theme } from "@/appearance";
 import type { Runs } from "@/lib/runs";
-import type { Feed } from "@/feed";
-import { FeedTurn } from "@/FeedTurn";
+import type { Feed } from "@/feed/feed";
+import { FeedTurn } from "@/feed/FeedTurn";
 
 type ChatFeedProps = {
   feed: Feed;

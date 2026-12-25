@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Runs } from "@/lib/runs";
 import type { BoxPlacement } from "../desktop/desktopBridge";
-import type { AgentActivity, DecideApproval } from "../compact";
+import type { AgentActivity, DecideApproval } from "../feed/compact";
 import type { Scheduler } from "../scheduler";
 import { OrbDrag } from "./orbDrag";
 import { moodLine } from "./orbMood";

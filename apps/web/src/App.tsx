@@ -37,7 +37,7 @@ import { Topbar } from "./app/Topbar";
 import { ChatFeed } from "./app/ChatFeed";
 import { ProviderDialogs, useProviderDialogs } from "./app/ProviderDialogs";
 import { useMusicReporting } from "@/music/useMusicReporting";
-import { Cues } from "./cues";
+import { Cues } from "./feed/cues";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useSession } from "./session";
 import { UsageDialog } from "@/components/UsageDialog";
@@ -46,7 +46,7 @@ import type { SidebarPlace } from "@/components/ThreadSidebar";
 import { CalendarDays, ListTodo, NotebookPen } from "lucide-react";
 import { CalendarView } from "@/components/CalendarView";
 import { musicPlayer } from "@/music/player";
-import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoice, reduceFeed } from "./feed";
+import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoice, reduceFeed } from "./feed/feed";
 
 const NO_PROVIDERS: ProviderInfo[] = [];
 

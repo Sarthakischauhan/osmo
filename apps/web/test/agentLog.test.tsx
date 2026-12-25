@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { ApprovalPrompt } from "../src/components/ApprovalPrompt";
 import { activeBar, activeMark, computeScrollMetrics, SCROLL_BARS } from "../src/components/ScrollDirectionBar";
 import { FloatingOrb } from "../src/orb/FloatingOrb";
-import { agentActivity } from "../src/compact";
-import { emptyFeed, reduceFeed } from "../src/feed";
+import { agentActivity } from "../src/feed/compact";
+import { emptyFeed, reduceFeed } from "../src/feed/feed";
 import { type Runs, reduceRuns } from "../src/lib/runs";
 
 const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): ServerEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });

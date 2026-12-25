@@ -1,6 +1,6 @@
 import type { AgentRunStatus } from "@osmo/composer";
 import { type ApprovalTurn, type Turn } from "./feed";
-import { COMPLETED_LINGER_MS, type RunView, type Runs } from "./lib/runs";
+import { COMPLETED_LINGER_MS, type RunView, type Runs } from "../lib/runs";
 
 /** The agent runs of a thread as short summaries: the floating orb takes a waiting approval from them. */
 

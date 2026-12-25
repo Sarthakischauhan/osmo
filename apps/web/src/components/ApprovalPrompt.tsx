@@ -1,4 +1,4 @@
-import type { ApprovalTurn } from "../feed";
+import type { ApprovalTurn } from "../feed/feed";
 
 export interface ApprovalPromptProps {
   turn: ApprovalTurn;

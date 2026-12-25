@@ -1,7 +1,7 @@
 import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
-import { agentActivity } from "../src/compact";
-import { type Feed, emptyFeed, reduceFeed } from "../src/feed";
+import { agentActivity } from "../src/feed/compact";
+import { type Feed, emptyFeed, reduceFeed } from "../src/feed/feed";
 import { COMPLETED_LINGER_MS, type Runs, reduceRuns } from "../src/lib/runs";
 
 const feedOf = (events: ServerEvent[]): Feed => events.reduce<Feed>((feed, event) => reduceFeed(feed, event, 0), emptyFeed);

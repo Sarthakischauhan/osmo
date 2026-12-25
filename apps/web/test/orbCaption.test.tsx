@@ -1,7 +1,7 @@
 import { LiveCaptionView } from "@osmo/composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed";
+import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed/feed";
 import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive, orbStatus } from "../src/orb/orbCaption";
 import type { Scheduler } from "../src/scheduler";
 import type { ServerEvent } from "@osmo/composer";

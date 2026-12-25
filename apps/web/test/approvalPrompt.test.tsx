@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ARGUMENTS_INLINE_MAX, ApprovalPrompt } from "../src/components/ApprovalPrompt";
-import type { ApprovalTurn } from "../src/feed";
+import type { ApprovalTurn } from "../src/feed/feed";
 
 const turn = (args: string, digest?: string): ApprovalTurn => ({ role: "approval", key: "p1", approvalId: "ap-1", runId: "r1", tool: "vault_write", summary: "Adding to groceries.md", arguments: args, digest });
 const shown = (value: ApprovalTurn) => renderToStaticMarkup(<ApprovalPrompt turn={value} step={undefined} onDecide={() => undefined} />);

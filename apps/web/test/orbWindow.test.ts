@@ -1,7 +1,7 @@
 import type { ServerEvent } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { NO_SESSION, parseServerEvent } from "../src/desktop/desktopSession";
-import { emptyFeed } from "../src/feed";
+import { emptyFeed } from "../src/feed/feed";
 import { type PickSource, reduceOrbFeed, savedStart, watchSavedPick } from "../src/orb/orbWindow";
 
 const approval = (approvalId: string, runId: string): Extract<ServerEvent, { type: "approval.request" }> => ({ type: "approval.request", approvalId, runId, tool: "browser_click", summary: "Click Buy", arguments: "{}" });
