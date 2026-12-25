@@ -1,15 +1,15 @@
 import { orbMode, type ServerEvent } from "@osmo/composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useAppearance } from "./appearance";
+import { useAppearance } from "../appearance";
 import { CaptionLinger, captionFor, captionLive, orbStatus } from "./orbCaption";
-import { agentActivity } from "./compact";
-import type { BoxPlacement, DesktopBridge } from "./desktopBridge";
-import { emptyFeed } from "./feed";
+import { agentActivity } from "../compact";
+import type { BoxPlacement, DesktopBridge } from "../desktopBridge";
+import { emptyFeed } from "../feed";
 import { FloatingOrb } from "./FloatingOrb";
 import { orbMood } from "./orbMood";
 import { COMPLETED_LINGER_MS, type Runs, decideApproval, fetchRuns, mergeListed, reduceRuns } from "@/lib/runs";
 import { reduceOrbFeed, useSavedStart } from "./orbWindow";
-import { useSession } from "./session";
+import { useSession } from "../session";
 
 const CLOSED: BoxPlacement & { placed: number } = { side: "below", orbLeft: 0, placed: 0 };
 const windowTimers = { after: (callback: () => void, ms: number) => window.setTimeout(callback, ms), cancel: (handle: number) => window.clearTimeout(handle) };

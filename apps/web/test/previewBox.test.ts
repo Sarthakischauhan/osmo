@@ -39,7 +39,7 @@ describe("hidden scrollbars", () => {
 
   it("is on the preview box, which scrolls", () => {
     expect(rule(".osmo-floating-box")).toMatch(/overflow-y: auto;/);
-    expect(readFileSync(new URL("../src/FloatingOrb.tsx", import.meta.url), "utf8")).toContain('className="osmo-floating-box osmo-scroll"');
+    expect(readFileSync(new URL("../src/orb/FloatingOrb.tsx", import.meta.url), "utf8")).toContain('className="osmo-floating-box osmo-scroll"');
   });
 
   it("is on the workspace feed", () => {

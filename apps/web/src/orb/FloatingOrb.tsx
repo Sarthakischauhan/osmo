@@ -2,12 +2,12 @@ import { GlassOrb, type OrbMode, type OrbMood } from "@osmo/composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Runs } from "@/lib/runs";
-import type { BoxPlacement } from "./desktopBridge";
-import type { AgentActivity, DecideApproval } from "./compact";
-import type { Scheduler } from "./scheduler";
+import type { BoxPlacement } from "../desktopBridge";
+import type { AgentActivity, DecideApproval } from "../compact";
+import type { Scheduler } from "../scheduler";
 import { OrbDrag } from "./orbDrag";
 import { moodLine } from "./orbMood";
-import { SingleClick } from "./singleClick";
+import { SingleClick } from "../singleClick";
 
 const windowTimers: Scheduler<number> = { after: (callback, ms) => window.setTimeout(callback, ms), cancel: (handle) => window.clearTimeout(handle) };
 

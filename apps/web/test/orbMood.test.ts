@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunView, Runs } from "../src/lib/runs";
-import { HAPPY_MS, SLEEP_AFTER_MS, UPSET_MS, moodLine, orbMood } from "../src/orbMood";
+import { HAPPY_MS, SLEEP_AFTER_MS, UPSET_MS, moodLine, orbMood } from "../src/orb/orbMood";
 
 const NOW = 1_000_000_000;
 const run = (runId: string, status: RunView["status"], endedAt?: number): RunView => ({

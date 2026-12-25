@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { runAudioRenderer, browserRuntime } from "./audioRenderer";
 import { browserCaptureRuntime, runCaptureRenderer } from "./captureRenderer";
-import { OrbApp } from "./OrbApp";
+import { OrbApp } from "./orb/OrbApp";
 import "./desktopBridge";
 import "./overlayBridge";
 import "./tailwind.css";

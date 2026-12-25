@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalPrompt } from "../src/components/ApprovalPrompt";
 import { activeBar, activeMark, computeScrollMetrics, SCROLL_BARS } from "../src/components/ScrollDirectionBar";
-import { FloatingOrb } from "../src/FloatingOrb";
+import { FloatingOrb } from "../src/orb/FloatingOrb";
 import { agentActivity } from "../src/compact";
 import { emptyFeed, reduceFeed } from "../src/feed";
 import { type Runs, reduceRuns } from "../src/lib/runs";

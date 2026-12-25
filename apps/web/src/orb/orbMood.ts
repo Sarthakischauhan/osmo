@@ -1,5 +1,5 @@
 import type { OrbMode, OrbMood } from "@osmo/composer";
-import type { Runs } from "./lib/runs";
+import type { Runs } from "../lib/runs";
 
 /** How long the orb stays happy after a task finishes, and upset after one fails or the call errors. */
 export const HAPPY_MS = 2600;

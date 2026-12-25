@@ -1,8 +1,8 @@
 import { PICK_STORAGE_KEY, readSavedPick, type ServerEvent, voiceSelectionSchema } from "@osmo/composer";
 import { useMemo, useSyncExternalStore } from "react";
-import type { StartOptions } from "./desktopBridge";
-import { type Feed, reduceFeed } from "./feed";
-import type { ApprovalRequest } from "./lib/runs";
+import type { StartOptions } from "../desktopBridge";
+import { type Feed, reduceFeed } from "../feed";
+import type { ApprovalRequest } from "../lib/runs";
 
 /**
  * The orb window's feed: the spoken lines and approvals the session's events carry, and the approvals the server lists
