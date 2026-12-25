@@ -11,5 +11,5 @@ The browser side of a voice session: microphone capture (24 kHz PCM16), playback
 ## Invariants
 
 - `src/protocol.ts` changes together with `apps/server/src/osmo_server/protocol.py`.
-- The echo guard never suppresses the first words after playback stops (`src/echoGuard.ts`, covered by its test).
+- The echo guard never suppresses the first words after playback stops (`src/echoGuard.ts`, covered in `test/`).
 - The VAD model and ONNX runtime are bundled by `apps/web/vite.config.ts` from this package's dependencies; nothing is fetched from a CDN.
