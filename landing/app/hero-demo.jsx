@@ -77,9 +77,6 @@ export default function HeroDemo({ basePath }) {
           </div>
         </div>
       </div>
-      <div className="wrap">
-        <p className="stage-caption">Live sample workspace. Click any thread, task, note, or calendar event.</p>
-      </div>
     </div>
   );
 }
