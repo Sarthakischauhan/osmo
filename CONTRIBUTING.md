@@ -45,25 +45,26 @@ only from their consoles, so they are API key only.
 
 ## Checks
 
-Run JavaScript workspace checks from the root:
+Run everything CI runs from the repository root; each step prints one line, and only a failing step prints its output:
 
 ```sh
-make typecheck
-make test
+make check
 ```
 
-Run Python server checks from `apps/server`:
+While you work, run the narrowest check, such as `bun run --filter @osmo/web test` or, from `apps/server`, `.venv/bin/python -m pytest -q tests/test_session.py`. Server tests use a local fake realtime WebSocket, a fake Chrome and mocked HTTP; they need no network connection or API key.
 
-```sh
-.venv/bin/mypy
-.venv/bin/python -m pytest -q
-```
+## Standards
 
-Server tests use a local fake realtime WebSocket and mocked HTTP; they do not need a network connection or API key.
+The coding standard comes from Symphony, and the layout and agent docs follow HumanLayer:
+
+- `AGENTS.md` (also read through `CLAUDE.md`) maps the repository; each app and package has its own `AGENTS.md` with its checks and invariants.
+- `.agents/skills/` holds the longer guides: `repo-commands`, `repo-conventions` (layout, contracts, TypeScript and Python file shape) and `write-pull-requests`.
+- Linters do the style work: oxlint for TypeScript and JavaScript, ruff and strict mypy for Python, and `scripts/check-architecture.ts` for package boundaries.
+- Commit subjects use [Conventional Commits](https://www.conventionalcommits.org/) (`fix(server): ...`). Run `make hooks` once to check them locally; CI checks every commit of a pull request.
 
 ## Architecture notes
 
-- `apps/server` currently connects its voice session directly to the xAI Realtime API. The API key stays server-side.
+- `apps/server` connects its voice session directly to the provider's realtime API. Keys stay server-side.
 - The separate `/api` text-run API is built on Symphony's `core_server` (the `symphony-server` package on PyPI).
 - `packages/composer` owns microphone capture/playback, the orb, and the browser-side session transport.
 - `packages/widgets` defines Osmo widget schemas and renderers and integrates them with the chat SDK.
