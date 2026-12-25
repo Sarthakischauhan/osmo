@@ -1,5 +1,5 @@
 import { useDesktopSupport } from "./desktop/desktopSupport";
-import { useAppearance, type Theme } from "./appearance";
+import { useAppearance, type Theme } from "./lib/appearance";
 import type { WidgetResponse } from "@sarchauhan/chat";
 import "@sarchauhan/chat/styles.css";
 import {

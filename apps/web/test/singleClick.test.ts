@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Scheduler } from "../src/scheduler";
-import { DOUBLE_CLICK_MS, SingleClick } from "../src/singleClick";
+import type { Scheduler } from "../src/lib/scheduler";
+import { DOUBLE_CLICK_MS, SingleClick } from "../src/lib/singleClick";
 
 /** A clock the test turns by hand. */
 function clock() {

@@ -1,6 +1,6 @@
 import { orbMode, type ServerEvent } from "@osmo/composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useAppearance } from "../appearance";
+import { useAppearance } from "../lib/appearance";
 import { CaptionLinger, captionFor, captionLive, orbStatus } from "./orbCaption";
 import { agentActivity } from "../feed/compact";
 import type { BoxPlacement, DesktopBridge } from "../desktop/desktopBridge";

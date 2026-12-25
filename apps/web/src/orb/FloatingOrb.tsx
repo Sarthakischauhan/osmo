@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import type { Runs } from "@/lib/runs";
 import type { BoxPlacement } from "../desktop/desktopBridge";
 import type { AgentActivity, DecideApproval } from "../feed/compact";
-import type { Scheduler } from "../scheduler";
+import type { Scheduler } from "../lib/scheduler";
 import { OrbDrag } from "./orbDrag";
 import { moodLine } from "./orbMood";
-import { SingleClick } from "../singleClick";
+import { SingleClick } from "../lib/singleClick";
 
 const windowTimers: Scheduler<number> = { after: (callback, ms) => window.setTimeout(callback, ms), cancel: (handle) => window.clearTimeout(handle) };
 

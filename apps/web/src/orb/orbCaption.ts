@@ -1,6 +1,6 @@
 import { type AgentRunStatus, type CaptionStep, type CaptionStepStatus, CAPTION_STEPS, type LiveCaption, type OsmoState, answerTail } from "@osmo/composer";
 import type { CanvasWidget, Turn, UserTurn } from "../feed/feed";
-import type { Scheduler } from "../scheduler";
+import type { Scheduler } from "../lib/scheduler";
 
 /**
  * The floating orb's live caption, cut from the same feed the preview box shows: the latest thing the user said and

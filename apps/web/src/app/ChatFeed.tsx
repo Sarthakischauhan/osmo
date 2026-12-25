@@ -2,7 +2,7 @@ import type { ChangeEvent, ReactNode, RefObject } from "react";
 import { BrowserControlsContext, type BrowserControls, osmoWidgets } from "@osmo/widgets";
 import { WidgetProvider, type WidgetResponse } from "@sarchauhan/chat";
 import { ScrollDirectionBar } from "@/components/ScrollDirectionBar";
-import type { Theme } from "@/appearance";
+import type { Theme } from "@/lib/appearance";
 import type { Runs } from "@/lib/runs";
 import type { Feed } from "@/feed/feed";
 import { FeedTurn } from "@/feed/FeedTurn";
