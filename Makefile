@@ -28,7 +28,7 @@ server-test:
 	cd apps/symphony-server && .venv/bin/python -m pytest -q
 
 server-check:
-	cd apps/symphony-server && .venv/bin/mypy
+	cd apps/symphony-server && .venv/bin/ruff check src tests && .venv/bin/mypy
 
 dev-desktop:
 	bun run dev:desktop

@@ -156,6 +156,8 @@ jobs:
             apps/symphony-server/pyproject.toml
       - run: uv venv -p 3.12 .venv
       - run: uv pip install -p .venv -r requirements.txt
+      - name: Lint (ruff)
+        run: .venv/bin/ruff check src tests
       - name: Type check (mypy strict)
         run: .venv/bin/mypy
       - name: Unit and integration tests
