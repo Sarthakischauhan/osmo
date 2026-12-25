@@ -133,7 +133,7 @@ export function runApp() {
    * pyobjc load once rather than once per action. Started with computer support, stopped with it. */
   const worker = createDesktopWorker({
     python: pythonExecutable,
-    script: app.isPackaged ? path.join(process.resourcesPath, 'desktop_worker.py') : path.join(here, 'desktop_worker.py'),
+    script: app.isPackaged ? path.join(process.resourcesPath, 'desktop_worker.py') : path.join(here, '../python/desktop_worker.py'),
   });
   const input = (action, bounds) => worker.request('input', { ...action, bounds });
 

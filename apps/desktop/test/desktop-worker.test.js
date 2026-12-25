@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createDesktopWorker } from '../src/desktop-worker.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const script = path.join(here, '../src/desktop_worker.py');
+const script = path.join(here, '../python/desktop_worker.py');
 const python = () => process.env.OSMO_TEST_PYTHON || 'python3';
 
 function worker(options = {}) {

@@ -109,7 +109,7 @@ stays flat in Electron.
    so keep the session open while the agent works on the screen.
 
 `computer` with `do` hands a whole goal to the server's computer-use pilot (`osmo_server.computer_use`). It
-reads the front app's controls with `observe` (`src/screen.py`: macOS Accessibility, read-only, about 0.1 s, no
+reads the front app's controls with `observe` (`python/screen.py`: macOS Accessibility, read-only, about 0.1 s, no
 pixels), opens apps by name with `open` (NSWorkspace, never a path), and sends each click, type, key and scroll with
 `expect: {pid}`, the app it saw in front: `input.py` refuses the input when another app is in front by then, so a
 window switch never receives a click meant for the old screen. Accessibility permission is required for this; the

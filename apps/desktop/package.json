@@ -38,19 +38,19 @@
     ],
     "extraResources": [
       {
-        "from": "src/input.py",
+        "from": "python/input.py",
         "to": "input.py"
       },
       {
-        "from": "src/screen.py",
+        "from": "python/screen.py",
         "to": "screen.py"
       },
       {
-        "from": "src/desktop_worker.py",
+        "from": "python/desktop_worker.py",
         "to": "desktop_worker.py"
       },
       {
-        "from": "src/ax.py",
+        "from": "python/ax.py",
         "to": "ax.py"
       },
       {
