@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SubscriptionSignIn } from "./SubscriptionSignIn";
 
-/** One entry of symphony-server's `GET /providers` (never carries a secret). */
+/** One entry of the Osmo server's `GET /providers` (never carries a secret). */
 export const providerInfoSchema = z.object({
   id: z.string(),
   label: z.string(),

@@ -10,7 +10,7 @@ Install the repository's prerequisites (Bun, uv, Python 3.12), then:
 
 ```sh
 make install
-cd apps/symphony-server
+cd apps/server
 uv pip install -p .venv 'pyautogui>=0.9.54,<1'
 cd ../..
 make build
@@ -108,7 +108,7 @@ stays flat in Electron.
    Ending the voice session in the app, disconnecting, reloading, or closing the window also revokes control,
    so keep the session open while the agent works on the screen.
 
-`computer` with `do` hands a whole goal to the server's computer-use pilot (`symphony_server.computer_use`). It
+`computer` with `do` hands a whole goal to the server's computer-use pilot (`osmo_server.computer_use`). It
 reads the front app's controls with `observe` (`src/screen.py`: macOS Accessibility, read-only, about 0.1 s, no
 pixels), opens apps by name with `open` (NSWorkspace, never a path), and sends each click, type, key and scroll with
 `expect: {pid}`, the app it saw in front: `input.py` refuses the input when another app is in front by then, so a
@@ -131,7 +131,7 @@ primary display with no picker, and no other window may capture), samples it 8 t
 probe, and sends a JPEG frame (at most 1280 px wide) only when the probe changed, with how much of the screen moved,
 plus a keyframe of a still screen every 2 s (`apps/web/src/captureRenderer.ts`). Main forwards frames to Symphony as
 `desktop.frame` only while computer support is on; the server keeps a few seconds in memory and never stores them
-(`symphony_server.computer_use.stream`). Main also watches the pointer (`src/stream.js`): when it moves while no agent
+(`osmo_server.computer_use.stream`). Main also watches the pointer (`src/stream.js`): when it moves while no agent
 input is running (and not just after one), main sends `desktop.user`, and the pilot stops and leaves the screen to
 you. If capture fails, computer support carries on with screenshots. `OSMO_SCREEN_STREAM=0` turns the stream off; see
 [docs/configuration.md](../../docs/configuration.md) for its other settings. The stream may show the overlay (it is

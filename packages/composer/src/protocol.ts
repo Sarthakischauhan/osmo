@@ -18,7 +18,7 @@ export type OsmoState = z.infer<typeof osmoStateSchema>;
 export const effortSchema = z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]);
 export type Effort = z.infer<typeof effortSchema>;
 
-/** One voice model in Symphony's registry (the `models` event); mirrors symphony_server/voices.py. */
+/** One voice model in Symphony's registry (the `models` event); mirrors osmo_server/voices.py. */
 export const voiceModelSchema = z.object({
   id: z.string(),
   provider: z.string(),
@@ -48,7 +48,7 @@ export const voiceSelectionSchema = z.object({
 });
 export type VoiceSelection = z.infer<typeof voiceSelectionSchema>;
 
-/** A stored conversation (mirrors symphony_server/storage.py ThreadRecord). */
+/** A stored conversation (mirrors osmo_server/storage.py ThreadRecord). */
 export const threadSchema = z.object({
   id: z.string(),
   title: z.string(),

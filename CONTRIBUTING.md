@@ -52,7 +52,7 @@ make typecheck
 make test
 ```
 
-Run Python server checks from `apps/symphony-server`:
+Run Python server checks from `apps/server`:
 
 ```sh
 .venv/bin/mypy
@@ -63,7 +63,7 @@ Server tests use a local fake realtime WebSocket and mocked HTTP; they do not ne
 
 ## Architecture notes
 
-- `apps/symphony-server` currently connects its voice session directly to the xAI Realtime API. The API key stays server-side.
+- `apps/server` currently connects its voice session directly to the xAI Realtime API. The API key stays server-side.
 - The separate `/api` text-run API is built on Symphony's `core_server` (the `symphony-server` package on PyPI).
 - `packages/composer` owns microphone capture/playback, the orb, and the browser-side session transport.
 - `packages/widgets` defines Osmo widget schemas and renderers and integrates them with the chat SDK.

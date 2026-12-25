@@ -58,7 +58,7 @@
         "to": "web"
       },
       {
-        "from": "../symphony-server/src",
+        "from": "../server/src",
         "to": "server/src",
         "filter": [
           "**/*",

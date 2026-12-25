@@ -45,7 +45,7 @@ export function nextCatalogState(state: CatalogState, outcome: CatalogOutcome): 
 }
 
 function failureMessage(error: unknown): string {
-  return `Can't reach symphony-server (${error instanceof Error ? error.message : String(error)}); retrying…`;
+  return `Can't reach the Osmo server (${error instanceof Error ? error.message : String(error)}); retrying…`;
 }
 
 /** Load attempts until one succeeds or `signal` aborts, reporting each outcome; resolves undefined only when aborted. */
@@ -81,7 +81,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * The server catalog, kept loading until the server answers: a page opened before
- * symphony-server is up (or while it restarts) fills in once it is reachable.
+ * the Osmo server is up (or while it restarts) fills in once it is reachable.
  * `error` is the latest failed attempt while it retries, cleared once both requests succeed.
  * `refresh` reloads it, e.g. after a provider is connected.
  */

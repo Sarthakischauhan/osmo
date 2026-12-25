@@ -147,15 +147,15 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: apps/symphony-server
+        working-directory: apps/server
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: |
-            apps/symphony-server/requirements.txt
-            apps/symphony-server/pyproject.toml
+            apps/server/requirements.txt
+            apps/server/pyproject.toml
       - run: uv venv -p 3.12 .venv
       - run: uv pip install -p .venv -r requirements.txt
       - name: Lint (ruff)

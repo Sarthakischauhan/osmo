@@ -54,7 +54,7 @@ function localVadAssets(): Plugin {
   };
 }
 
-// In dev, /ws is proxied to symphony-server; in production the server serves this build.
+// In dev, /ws is proxied to the Osmo server; in production the server serves this build.
 export default defineConfig({
   plugins: [react(), tailwindcss(), localVadAssets()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Fetcher } from "./usage";
 
-/** The Calendar screen's side of `/api/calendar` and `/api/automations` (symphony_server/calendar_api.py). */
+/** The Calendar screen's side of `/api/calendar` and `/api/automations` (osmo_server/calendar_api.py). */
 export const occurrenceSchema = z.object({
   eventId: z.string(),
   title: z.string(),

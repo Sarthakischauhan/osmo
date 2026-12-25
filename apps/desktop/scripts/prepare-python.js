@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
-const server = path.resolve(desktop, '../symphony-server');
+const server = path.resolve(desktop, '../server');
 const runtime = path.join(desktop, 'build/python');
 // The runtime is rebuilt only when what it installs changes (core_server is a PyPI dependency, so it is part of it). The
 // server sources ship separately and come first on PYTHONPATH, so their code changes need no rebuild. sign-python.js keeps its own stamp in the runtime.
@@ -35,7 +35,7 @@ try {
   run(['pip', 'install', '--python', python, '--target', site, '-r', requirements, '.[desktop]']);
   // pip copies the whole package directory, a developer's .env with its API keys included: none may ship.
   for (const file of globSync('**/.env*', { cwd: site })) rmSync(path.join(site, file));
-  execFileSync(python, ['-c', 'import ssl, certifi, dotenv, symphony_server, core_ai.voice; print("Bundled Python imports OK")'], { stdio: 'inherit', env: { ...process.env, PYTHONHOME: runtime } });
+  execFileSync(python, ['-c', 'import ssl, certifi, dotenv, osmo_server, core_ai.voice; print("Bundled Python imports OK")'], { stdio: 'inherit', env: { ...process.env, PYTHONHOME: runtime } });
   writeFileSync(stamp, key);
 } finally {
   rmSync(temp, { recursive: true, force: true });

@@ -49,7 +49,7 @@ describe("loading the picker's models and providers", () => {
       (outcome) => outcomes.push(outcome),
     );
     expect(outcomes.map((o) => o.kind)).toEqual(["failed", "failed", "loaded"]);
-    expect(outcomes[0]).toEqual({ kind: "failed", error: "Can't reach symphony-server (/voice-models answered 500); retrying…" });
+    expect(outcomes[0]).toEqual({ kind: "failed", error: "Can't reach the Osmo server (/voice-models answered 500); retrying…" });
     expect(catalog?.models.map((m) => m.id)).toEqual(["grok-voice-latest"]);
     expect(catalog?.providers.map((p) => p.id)).toEqual(["xai", "openai"]);
     expect(waits).toEqual([1000, 2000]);
@@ -76,7 +76,7 @@ describe("loading the picker's models and providers", () => {
       state = nextCatalogState(state, outcome);
       seen.push(state.error);
     });
-    expect(seen).toEqual(["Can't reach symphony-server (/voice-models answered 500); retrying…", undefined]);
+    expect(seen).toEqual(["Can't reach the Osmo server (/voice-models answered 500); retrying…", undefined]);
     expect(state.catalog?.providers).toHaveLength(2);
   });
 

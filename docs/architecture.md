@@ -10,11 +10,11 @@ Osmo combines a voice-first client, a Python session server, Symphony's agent ex
 | `apps/desktop` | Electron host, orb window, audio bridge, and consent-gated native computer support. |
 | `packages/composer` | Microphone capture, playback, orb, and browser-side session transport. |
 | `packages/widgets` | Widget schemas and renderers integrated with Chat SDK. |
-| `apps/symphony-server` | Provider credentials, live voice sessions, tools, background runs, persistence, and integrations. |
+| `apps/server` | Provider credentials, live voice sessions, tools, background runs, persistence, and integrations. |
 | Symphony / core_ai | Agent turns, tools, model integration, and execution events. |
 | Chat SDK | Protocol-aware conversation rendering and interactive presentation. |
 
-### Server packages (`apps/symphony-server/src/symphony_server`)
+### Server packages (`apps/server/src/osmo_server`)
 
 | Package | Holds |
 | --- | --- |

@@ -2,7 +2,7 @@
 
 install:
 	bun install
-	cd apps/symphony-server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
+	cd apps/server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
 
 dev: dev-web
 
@@ -10,10 +10,10 @@ dev-web:
 	bun run --filter @osmo/web dev
 
 dev-server:
-	cd apps/symphony-server && .venv/bin/python -m symphony_server
+	cd apps/server && .venv/bin/python -m osmo_server
 
 start:
-	cd apps/symphony-server && .venv/bin/python -m symphony_server --host 0.0.0.0
+	cd apps/server && .venv/bin/python -m osmo_server --host 0.0.0.0
 
 build:
 	bun run --filter @osmo/web build
@@ -28,10 +28,10 @@ test:
 	bun run --filter '*' test
 
 server-test:
-	cd apps/symphony-server && .venv/bin/python -m pytest -q
+	cd apps/server && .venv/bin/python -m pytest -q
 
 server-check:
-	cd apps/symphony-server && .venv/bin/ruff check src tests && .venv/bin/mypy
+	cd apps/server && .venv/bin/ruff check src tests && .venv/bin/mypy
 
 dev-desktop:
 	bun run dev:desktop
