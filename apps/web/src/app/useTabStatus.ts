@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { OrbMode } from "@osmo/osmo-composer";
+import type { OrbMode } from "@osmo/composer";
 import type { Theme } from "@/appearance";
 
 const LABELS: Record<OrbMode, string> = {

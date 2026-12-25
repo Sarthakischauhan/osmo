@@ -1,4 +1,4 @@
-import type { ClientEvent, Effort, Thread, VoiceModel, VoiceSelection } from "@osmo/osmo-composer";
+import type { ClientEvent, Effort, Thread, VoiceModel, VoiceSelection } from "@osmo/composer";
 
 /** What the Electron app's main process shows of the voice session it owns (apps/desktop/src/session-contract.js). */
 export interface SessionSnapshot {

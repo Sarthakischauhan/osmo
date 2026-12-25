@@ -1,5 +1,5 @@
-import type { UsageRecord } from "@osmo/osmo-composer";
-import { serverEventSchema } from "@osmo/osmo-composer";
+import type { UsageRecord } from "@osmo/composer";
+import { serverEventSchema } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { costByDay, fetchUsage, formatCost, formatTokens, formatWhen, summarize } from "../src/lib/usage";
 

@@ -1,4 +1,4 @@
-"""Osmo wire protocol (browser <-> Symphony), mirroring packages/osmo-composer/src/protocol.ts.
+"""Osmo wire protocol (browser <-> Symphony), mirroring packages/composer/src/protocol.ts.
 
 Binary frames are PCM16 audio; text frames are the JSON events below.
 """

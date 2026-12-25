@@ -1,4 +1,4 @@
-import { PICK_STORAGE_KEY, readSavedPick, type ServerEvent, voiceSelectionSchema } from "@osmo/osmo-composer";
+import { PICK_STORAGE_KEY, readSavedPick, type ServerEvent, voiceSelectionSchema } from "@osmo/composer";
 import { useMemo, useSyncExternalStore } from "react";
 import type { StartOptions } from "./desktopBridge";
 import { type Feed, reduceFeed } from "./feed";

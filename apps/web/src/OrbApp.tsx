@@ -1,4 +1,4 @@
-import { orbMode, type ServerEvent } from "@osmo/osmo-composer";
+import { orbMode, type ServerEvent } from "@osmo/composer";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useAppearance } from "./appearance";
 import { CaptionLinger, captionFor, captionLive, orbStatus } from "./orbCaption";

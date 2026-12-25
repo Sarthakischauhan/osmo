@@ -1,4 +1,4 @@
-import { GlassOrb, type OrbMode, type OrbMood } from "@osmo/osmo-composer";
+import { GlassOrb, type OrbMode, type OrbMood } from "@osmo/composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Runs } from "@/lib/runs";

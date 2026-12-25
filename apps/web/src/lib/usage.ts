@@ -1,4 +1,4 @@
-import { type UsageRecord, usageRecordSchema } from "@osmo/osmo-composer";
+import { type UsageRecord, usageRecordSchema } from "@osmo/composer";
 import { z } from "zod";
 
 /** `GET /api/usage`: what voice responses and agent turns used, newest first. */

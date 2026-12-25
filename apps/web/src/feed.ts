@@ -1,5 +1,5 @@
-import { type AgentPlanStep, type AgentRunStatus, BARGE_IN, type ServerEvent } from "@osmo/osmo-composer";
-import { isActionableWidget } from "@osmo/osmo-widgets";
+import { type AgentPlanStep, type AgentRunStatus, BARGE_IN, type ServerEvent } from "@osmo/composer";
+import { isActionableWidget } from "@osmo/widgets";
 
 /** The canvas feed: what the user said, and each assistant turn's line, tool activity and widgets. */
 export interface Activity {

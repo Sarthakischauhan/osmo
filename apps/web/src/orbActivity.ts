@@ -1,4 +1,4 @@
-import type { OsmoState } from "@osmo/osmo-composer";
+import type { OsmoState } from "@osmo/composer";
 import type { AgentActivity } from "./compact";
 import type { Turn } from "./feed";
 

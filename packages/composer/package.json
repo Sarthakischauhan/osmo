@@ -1,5 +1,5 @@
 {
-  "name": "@osmo/osmo-composer",
+  "name": "@osmo/composer",
   "version": "0.1.0",
   "private": true,
   "type": "module",

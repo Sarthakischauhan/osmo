@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const css = strip(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
-const pickerCss = strip(readFileSync(new URL("../../../packages/osmo-composer/src/radial-picker/radialPicker.css", import.meta.url), "utf8"));
+const pickerCss = strip(readFileSync(new URL("../../../packages/composer/src/radial-picker/radialPicker.css", import.meta.url), "utf8"));
 const button = readFileSync(new URL("../src/components/ui/button.tsx", import.meta.url), "utf8");
 
 /** The `border-radius` declared by a rule that lists exactly this selector, with `var(--x)` resolved from the `:root` block. */

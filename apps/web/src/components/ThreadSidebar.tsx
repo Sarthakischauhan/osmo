@@ -1,4 +1,4 @@
-import type { Thread } from "@osmo/osmo-composer";
+import type { Thread } from "@osmo/composer";
 import { Gauge, Settings, History, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
 import { type ReactNode, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import {

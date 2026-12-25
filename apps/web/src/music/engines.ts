@@ -1,4 +1,4 @@
-import type { Track } from "@osmo/osmo-composer";
+import type { Track } from "@osmo/composer";
 import { z } from "zod";
 import type { EngineFactory, MusicEngine } from "./store";
 

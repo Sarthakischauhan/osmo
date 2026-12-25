@@ -1,5 +1,5 @@
-import { isActionableWidget } from "@osmo/osmo-widgets";
-import type { OsmoConnection, ServerEvent } from "@osmo/osmo-composer";
+import { isActionableWidget } from "@osmo/widgets";
+import type { OsmoConnection, ServerEvent } from "@osmo/composer";
 import { type SoundName, play, unlock } from "cuelume";
 
 

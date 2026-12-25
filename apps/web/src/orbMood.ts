@@ -1,4 +1,4 @@
-import type { OrbMode, OrbMood } from "@osmo/osmo-composer";
+import type { OrbMode, OrbMood } from "@osmo/composer";
 import type { Runs } from "./lib/runs";
 
 /** How long the orb stays happy after a task finishes, and upset after one fails or the call errors. */

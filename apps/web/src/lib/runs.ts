@@ -1,4 +1,4 @@
-import { type AgentPlanStep, type AgentRunStatus, type ServerEvent, agentPlanStepSchema } from "@osmo/osmo-composer";
+import { type AgentPlanStep, type AgentRunStatus, type ServerEvent, agentPlanStepSchema } from "@osmo/composer";
 import { z } from "zod";
 import { type AgentRun, agentRunSchema } from "./threads";
 

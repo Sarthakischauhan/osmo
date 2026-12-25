@@ -1,4 +1,4 @@
-import type { UsageRecord } from "@osmo/osmo-composer";
+import type { UsageRecord } from "@osmo/composer";
 import { Gauge } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";

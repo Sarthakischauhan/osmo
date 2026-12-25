@@ -8,8 +8,8 @@ Osmo combines a voice-first client, a Python session server, Symphony's agent ex
 | --- | --- |
 | `apps/web` | Composes the conversation, canvas, Tasks, notes, calendar, and provider UI. |
 | `apps/desktop` | Electron host, orb window, audio bridge, and consent-gated native computer support. |
-| `packages/osmo-composer` | Microphone capture, playback, orb, and browser-side session transport. |
-| `packages/osmo-widgets` | Widget schemas and renderers integrated with Chat SDK. |
+| `packages/composer` | Microphone capture, playback, orb, and browser-side session transport. |
+| `packages/widgets` | Widget schemas and renderers integrated with Chat SDK. |
 | `apps/symphony-server` | Provider credentials, live voice sessions, tools, background runs, persistence, and integrations. |
 | Symphony / core_ai | Agent turns, tools, model integration, and execution events. |
 | Chat SDK | Protocol-aware conversation rendering and interactive presentation. |
@@ -40,7 +40,7 @@ The protocol separates execution from presentation: the server coordinates work,
 
 Talking over Osmo ends its speech, not its background work. The client detects roughly 150 ms of speech, cuts playback locally, and tells the server to interrupt. Audio from that answer still arriving is discarded until the server confirms the interruption.
 
-`packages/osmo-composer/src/echoGuard.ts` keeps playback from being mistaken for user speech: microphone frames are held back unless they stand out from the assistant's audio. While music plays, only speech that stands out from it reaches server turn detection; other frames become silence. The client also ducks music during spoken responses.
+`packages/composer/src/echoGuard.ts` keeps playback from being mistaken for user speech: microphone frames are held back unless they stand out from the assistant's audio. While music plays, only speech that stands out from it reaches server turn detection; other frames become silence. The client also ducks music during spoken responses.
 
 
 ## Spotify integration: handoff by default, Spotify Connect when authorized

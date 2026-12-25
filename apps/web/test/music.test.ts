@@ -1,4 +1,4 @@
-import type { Track } from "@osmo/osmo-composer";
+import type { Track } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { initials } from "../src/components/MusicMini";
 import { spotifyProblem } from "../src/music/engines";

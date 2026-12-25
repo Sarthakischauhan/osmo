@@ -1,5 +1,5 @@
 import type { ChangeEvent, ReactNode, RefObject } from "react";
-import { BrowserControlsContext, type BrowserControls, osmoWidgets } from "@osmo/osmo-widgets";
+import { BrowserControlsContext, type BrowserControls, osmoWidgets } from "@osmo/widgets";
 import { WidgetProvider, type WidgetResponse } from "@sarchauhan/chat";
 import { ScrollDirectionBar } from "@/components/ScrollDirectionBar";
 import type { Theme } from "@/appearance";

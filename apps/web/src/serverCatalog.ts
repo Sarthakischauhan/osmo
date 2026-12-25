@@ -1,4 +1,4 @@
-import { type VoiceModel, serverEventSchema } from "@osmo/osmo-composer";
+import { type VoiceModel, serverEventSchema } from "@osmo/composer";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type ProviderInfo, providersResponseSchema } from "./ConnectProvider";
 

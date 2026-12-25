@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { AgentRunStatus, ServerEvent } from "@osmo/osmo-composer";
+import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalPrompt } from "../src/components/ApprovalPrompt";

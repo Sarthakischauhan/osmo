@@ -1,4 +1,4 @@
-import { BARGE_IN } from "@osmo/osmo-composer";
+import { BARGE_IN } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { conversationTitle, emptyFeed, pendingChoice, reduceFeed, feedFromMessages } from "../src/feed";
 

@@ -12,8 +12,8 @@ import {
   orbMode,
   sameOriginSocketUrl,
   usePersistedPick,
-} from "@osmo/osmo-composer";
-import "@osmo/osmo-composer/radial-picker.css";
+} from "@osmo/composer";
+import "@osmo/composer/radial-picker.css";
 import { Toaster } from "@/components/ui/sonner";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";

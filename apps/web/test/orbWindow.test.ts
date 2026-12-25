@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@osmo/osmo-composer";
+import type { ServerEvent } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { NO_SESSION, parseServerEvent } from "../src/desktopSession";
 import { emptyFeed } from "../src/feed";

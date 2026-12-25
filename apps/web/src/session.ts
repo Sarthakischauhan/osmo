@@ -1,4 +1,4 @@
-import { useOsmoSession } from "@osmo/osmo-composer";
+import { useOsmoSession } from "@osmo/composer";
 import "./desktopBridge";
 import { createDesktopSession } from "./desktopSession";
 

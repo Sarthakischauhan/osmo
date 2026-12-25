@@ -1,4 +1,4 @@
-import { toWidgetPart } from "@osmo/osmo-widgets";
+import { toWidgetPart } from "@osmo/widgets";
 import { MessageContent } from "@sarchauhan/chat";
 import { AgentNote, AgentPlan, AgentQuestion } from "@/components/AgentPrompts";
 import { ApprovalPrompt } from "@/components/ApprovalPrompt";

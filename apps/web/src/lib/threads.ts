@@ -1,4 +1,4 @@
-import { agentRunStatusSchema, threadSchema, type Thread } from "@osmo/osmo-composer";
+import { agentRunStatusSchema, threadSchema, type Thread } from "@osmo/composer";
 import { z } from "zod";
 
 /** The server's stored threads (`/api/threads`, SQLite): the sidebar and the home screen's Recent. */

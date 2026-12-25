@@ -1,4 +1,4 @@
-import type { AgentRunStatus, ServerEvent } from "@osmo/osmo-composer";
+import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { COMPLETED_LINGER_MS, type Runs, elapsed, fetchRuns, mergeListed, reduceRuns, startTask, stopTask, visibleRuns } from "../src/lib/runs";
 

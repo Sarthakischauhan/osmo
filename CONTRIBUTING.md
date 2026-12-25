@@ -65,8 +65,8 @@ Server tests use a local fake realtime WebSocket and mocked HTTP; they do not ne
 
 - `apps/symphony-server` currently connects its voice session directly to the xAI Realtime API. The API key stays server-side.
 - The separate `/api` text-run API is built on Symphony's `core_server` (the `symphony-server` package on PyPI).
-- `packages/osmo-composer` owns microphone capture/playback, the orb, and the browser-side session transport.
-- `packages/osmo-widgets` defines Osmo widget schemas and renderers and integrates them with the chat SDK.
+- `packages/composer` owns microphone capture/playback, the orb, and the browser-side session transport.
+- `packages/widgets` defines Osmo widget schemas and renderers and integrates them with the chat SDK.
 - `apps/web` composes the browser UI with the chat SDK and Osmo packages.
 
 Keep credentials out of source control and never expose provider keys in browser code.

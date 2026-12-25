@@ -1,4 +1,4 @@
-import type { AgentRunStatus } from "@osmo/osmo-composer";
+import type { AgentRunStatus } from "@osmo/composer";
 import { type ApprovalTurn, type Turn } from "./feed";
 import { COMPLETED_LINGER_MS, type RunView, type Runs } from "./lib/runs";
 

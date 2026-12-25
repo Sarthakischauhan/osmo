@@ -29,8 +29,8 @@
         "@hookform/resolvers": "^6.0.0",
         "@lezer/highlight": "^1.2.5",
         "@osmo/action-overlay": "workspace:*",
-        "@osmo/osmo-composer": "workspace:*",
-        "@osmo/osmo-widgets": "workspace:*",
+        "@osmo/composer": "workspace:*",
+        "@osmo/widgets": "workspace:*",
         "@sarchauhan/chat": "0.0.2",
         "@tailwindcss/vite": "^4",
         "class-variance-authority": "^0.7.1",
@@ -71,8 +71,8 @@
         "vitest": "^2.1.4",
       },
     },
-    "packages/osmo-composer": {
-      "name": "@osmo/osmo-composer",
+    "packages/composer": {
+      "name": "@osmo/composer",
       "version": "0.1.0",
       "dependencies": {
         "@ricky0123/vad-web": "0.0.31",
@@ -89,8 +89,8 @@
         "react": "^18.3.1",
       },
     },
-    "packages/osmo-widgets": {
-      "name": "@osmo/osmo-widgets",
+    "packages/widgets": {
+      "name": "@osmo/widgets",
       "version": "0.1.0",
       "dependencies": {
         "@sarchauhan/chat": "0.0.2",
@@ -307,13 +307,13 @@
 
     "@osmo/action-overlay": ["@osmo/action-overlay@workspace:packages/action-overlay"],
 
+    "@osmo/composer": ["@osmo/composer@workspace:packages/composer"],
+
     "@osmo/desktop": ["@osmo/desktop@workspace:apps/desktop"],
 
-    "@osmo/osmo-composer": ["@osmo/osmo-composer@workspace:packages/osmo-composer"],
-
-    "@osmo/osmo-widgets": ["@osmo/osmo-widgets@workspace:packages/osmo-widgets"],
-
     "@osmo/web": ["@osmo/web@workspace:apps/web"],
+
+    "@osmo/widgets": ["@osmo/widgets@workspace:packages/widgets"],
 
     "@oxlint/binding-android-arm-eabi": ["@oxlint/binding-android-arm-eabi@1.77.0", "", { "os": "android", "cpu": "arm" }, "sha512-E06sKWS6PiI6HRxS1wyQg22HvApt01hI7fV+T3wUk3OSbaaP4a3hYGY/MIQDmASqCiRjBdpRQYkgMkqH82cWmQ=="],
 

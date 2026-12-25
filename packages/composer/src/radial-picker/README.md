@@ -5,8 +5,8 @@ The picker only calls `onChange`; the app sends `session.configure {model, voice
 the existing Osmo WebSocket (`useOsmoSession().configure`). In `apps/web` it wraps the main orb (`OrbComposer`'s `picker` prop).
 
 ```tsx
-import { RadialPicker, usePersistedPick, useOsmoSession } from "@osmo/osmo-composer";
-import "@osmo/osmo-composer/radial-picker.css";
+import { RadialPicker, usePersistedPick, useOsmoSession } from "@osmo/composer";
+import "@osmo/composer/radial-picker.css";
 
 const session = useOsmoSession({ url, voice: pick?.voice, model: pick?.model, effort: pick?.effort });
 // `save` applies and persists a pick plus the per-provider/per-model memory; also call it on `voice.configured`.
@@ -60,7 +60,7 @@ summary pill and tooltip. Logos are drawn pure white (`filter: brightness(0) inv
 3. otherwise a monogram of `label` (today: ElevenLabs, Deepgram, Cartesia).
 
 ```ts
-import { providerIcons } from "@osmo/osmo-composer";
+import { providerIcons } from "@osmo/composer";
 const icons = { ...providerIcons, acme: { label: "Acme", logo: "https://cdn.example.com/acme.svg" } };
 ```
 

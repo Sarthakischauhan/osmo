@@ -110,7 +110,7 @@ button { font: inherit; color: inherit; }
 /* Read by assistive tech, not drawn (a chart's data table, its crosshair readout, "Not secure"). */
 .osmo-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* Charts (osmo-widgets chart.tsx). Series colours per theme; every mark's own style is its last frame and the
+/* Charts (widgets chart.tsx). Series colours per theme; every mark's own style is its last frame and the
    keyframes only say where it starts, so without animation (reduced motion) the chart is simply there. */
 :root {
   --osmo-chart-1: #a5b4fc; --osmo-chart-2: #6ee7b7; --osmo-chart-3: #fca5a5; --osmo-chart-4: #fcd34d;
@@ -251,7 +251,7 @@ rect.osmo-chart-cross { stroke: none; }
 .orb-composer { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .orb { position: relative; width: 64px; height: 64px; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 3px; }
 .orb:focus-visible { outline: 1px solid var(--ring); outline-offset: 0; box-shadow: none; }
-/* The canvas draws every state as a solid --foreground blob (osmo-composer orbVisual.ts); it overhangs the button so the wobble has room. */
+/* The canvas draws every state as a solid --foreground blob (composer orbVisual.ts); it overhangs the button so the wobble has room. */
 .orb-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .orb-caption { margin: 0; font-size: 11px; color: var(--muted-foreground); }
 

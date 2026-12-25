@@ -1,4 +1,4 @@
-import { type OsmoSession, type OsmoSessionOptions, serverEventSchema, type ServerEvent } from "@osmo/osmo-composer";
+import { type OsmoSession, type OsmoSessionOptions, serverEventSchema, type ServerEvent } from "@osmo/composer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionBridge, SessionSnapshot } from "./desktopBridge";
 

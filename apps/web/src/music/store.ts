@@ -1,4 +1,4 @@
-import type { MusicCommand, MusicState, Track } from "@osmo/osmo-composer";
+import type { MusicCommand, MusicState, Track } from "@osmo/composer";
 
 /**
  * The music player's state, outside React: the sidebar mini player reads it today, and a chat widget can attach to

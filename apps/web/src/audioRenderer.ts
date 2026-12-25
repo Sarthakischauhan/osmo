@@ -1,4 +1,4 @@
-import { AUDIO_SAMPLE_RATE, EchoGuard, MicCapture, PcmPlayer, SileroVad } from "@osmo/osmo-composer";
+import { AUDIO_SAMPLE_RATE, EchoGuard, MicCapture, PcmPlayer, SileroVad } from "@osmo/composer";
 import type { AudioBridge } from "./audioBridge";
 
 /** What the hidden audio page does for a call: capture the microphone, play what Osmo says, and drop it on barge-in. */

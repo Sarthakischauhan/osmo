@@ -1,4 +1,4 @@
-import { type AgentRunStatus, type CaptionStep, type CaptionStepStatus, CAPTION_STEPS, type LiveCaption, type OsmoState, answerTail } from "@osmo/osmo-composer";
+import { type AgentRunStatus, type CaptionStep, type CaptionStepStatus, CAPTION_STEPS, type LiveCaption, type OsmoState, answerTail } from "@osmo/composer";
 import type { CanvasWidget, Turn, UserTurn } from "./feed";
 import type { Scheduler } from "./scheduler";
 
