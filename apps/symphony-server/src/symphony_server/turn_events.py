@@ -13,10 +13,6 @@ from symphony_server.protocol import WidgetAction
 from symphony_server.widgets import HtmlWidget, OptionsWidget, Widget
 
 
-class TextDeltaPayload(BaseModel):
-    delta: str
-
-
 class ToolStartedPayload(BaseModel):
     tool_name: str
     arguments: dict[str, Any] = {}
