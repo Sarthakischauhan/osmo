@@ -1,4 +1,4 @@
-"""PR #8 review fixes: preview decoding, validation, rate limits and LRU bounds; configure
+"""The voice picker: preview decoding, validation, rate limits and LRU bounds; configure
 confirmations; waiting picker swaps; mic pause during previews; replay cap."""
 
 from __future__ import annotations
