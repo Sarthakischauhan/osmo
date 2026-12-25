@@ -52,30 +52,26 @@ export default function HeroDemo({ basePath }) {
   }, []);
 
   return (
-    <div className="stage-wrap">
-      <div className="stage hero-stage" ref={stage}>
-        <div className="window" style={{ '--x': '7%', '--y': '56px', '--h': '780px' }}>
-          <div className="chrome">
-            <div className="dots" aria-hidden="true"><i /><i /><i /></div>
-            <div className="url" translate="no">
-              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
-                <rect x="2" y="5" width="8" height="6" rx="1.2" />
-                <path d="M4 5V3.6a2 2 0 0 1 4 0V5" />
-              </svg>
-              localhost:5173
-            </div>
-          </div>
-          <div className="screen">
-            <iframe
-              id="app"
-              ref={frame}
-              src={`${basePath}/app/#chat`}
-              title="The Osmo web client, running with a sample workspace"
-              loading="eager"
-              onLoad={syncFrame}
-            />
-          </div>
+    <div className="window hero-window" ref={stage}>
+      <div className="chrome">
+        <div className="dots" aria-hidden="true"><i /><i /><i /></div>
+        <div className="url" translate="no">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
+            <rect x="2" y="5" width="8" height="6" rx="1.2" />
+            <path d="M4 5V3.6a2 2 0 0 1 4 0V5" />
+          </svg>
+          Osmo
         </div>
+      </div>
+      <div className="screen">
+        <iframe
+          id="app"
+          ref={frame}
+          src={`${basePath}/app/#chat`}
+          title="The Osmo workspace, shown with sample content"
+          loading="eager"
+          onLoad={syncFrame}
+        />
       </div>
     </div>
   );

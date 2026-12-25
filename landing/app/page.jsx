@@ -1,6 +1,6 @@
 import HeroDemo from './hero-demo';
 import ThemeToggle from './theme-toggle';
-import WorkspaceCarousel from './workspace-carousel';
+import SurfaceVignettes from './surface-vignettes';
 import CopyCommand from './copy-command';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -36,37 +36,6 @@ const providers = [
   },
 ];
 
-const capabilities = [
-  {
-    title: 'Floating orb',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <circle cx="10" cy="10" r="6.5" />
-        <circle cx="10" cy="10" r="2.2" />
-      </svg>
-    ),
-  },
-  {
-    title: 'Screen control',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <rect x="2.5" y="3.5" width="15" height="10.5" rx="1.8" />
-        <path d="M8.5 8.5l4.2 1.8-1.9.7-.7 1.9-1.6-4.4Z" strokeLinejoin="round" />
-        <path d="M7 16.5h6" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
-    title: 'Your keys, your machine',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <rect x="4" y="9" width="12" height="8" rx="1.8" />
-        <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
-      </svg>
-    ),
-  },
-];
-
 function GitHubMark({ size = 16 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -85,68 +54,54 @@ export default function Home() {
               <span className="orb" aria-hidden="true" />
               Osmo
             </a>
-            <div className="nav-links">
-              <a href="#showcase">Showcase</a>
-              <a href="#desktop">Desktop</a>
-              <a href="#quickstart">Quickstart</a>
-            </div>
             <div className="nav-actions">
               <a className="nav-icon-btn" href={github} aria-label="Osmo on GitHub" title="GitHub">
                 <GitHubMark size={16} />
               </a>
               <ThemeToggle />
-              <a className="btn btn-primary btn-sm" href="#quickstart">Run locally</a>
+              <a className="btn btn-primary btn-sm" href="#get-started">Get started</a>
             </div>
           </nav>
         </div>
       </header>
 
       <main id="main">
-        {/* 1. Hero + single primary scenic product visual (live workspace) */}
+        {/* 1. Centered hero on the scenic stage, with the native window rising out of it */}
         <section className="hero" aria-labelledby="hero-heading">
           <div className="wrap">
-            <h1 id="hero-heading">
-              Talk it through.{' '}
-              <span className="hero-muted">Osmo does the legwork.</span>
-            </h1>
-            <p className="hero-sub">
-              A voice-first workspace that runs on your machine and gets real work done.
-            </p>
-            <div className="hero-actions">
-              <a className="btn btn-primary" href="#quickstart">
-                Run locally
-                <svg className="arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                  <path d="M3.5 8h9M9 4.5L12.5 8 9 11.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </a>
-              <a className="btn btn-secondary" href={github}>
-                <GitHubMark size={14} />
-                GitHub
-              </a>
+            <div className="stage hero-stage">
+              <div className="hero-copy">
+                <h1 id="hero-heading">
+                  Talk it through.{' '}
+                  <span className="hero-muted">Osmo does the legwork.</span>
+                </h1>
+                <p className="hero-sub">
+                  A voice-first workspace for your desktop.
+                </p>
+                <div className="hero-actions">
+                  <a className="btn btn-primary" href="#get-started">
+                    Get started
+                    <svg className="arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path d="M3.5 8h9M9 4.5L12.5 8 9 11.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </a>
+                </div>
+              </div>
+              <HeroDemo basePath={basePath} />
             </div>
           </div>
-          <HeroDemo basePath={basePath} />
         </section>
 
-        {/* 2. Scenic parallax showcase: still captures of the five surfaces */}
-        <section className="section" id="showcase" aria-labelledby="showcase-heading">
-          <WorkspaceCarousel basePath={basePath} />
-        </section>
-
-        {/* 3. Capability row + provider logo strip */}
-        <section className="section" id="desktop" aria-labelledby="desktop-heading">
+        {/* 2. Stacked app vignettes on scenic stages with 0.25x scroll parallax */}
+        <section className="section" id="surfaces" aria-label="Osmo surfaces">
           <div className="wrap">
-            <div className="section-head">
-              <h2 className="section-title" id="desktop-heading">Built for your desktop</h2>
-            </div>
-            <ul className="capability-row">
-              {capabilities.map((item) => (
-                <li className="capability" key={item.title}>
-                  <span className="cell-icon">{item.icon}</span>
-                  <h3>{item.title}</h3>
-                </li>
-              ))}
-            </ul>
+            <SurfaceVignettes basePath={basePath} />
+          </div>
+        </section>
+
+        {/* 3. Provider marks + Get started setup */}
+        <section className="section section-last" id="get-started" aria-labelledby="get-started-heading">
+          <div className="wrap">
             <ul className="provider-strip" aria-label="Supported providers">
               {providers.map((p) => (
                 <li className="provider-item" key={p.name}>
@@ -157,20 +112,15 @@ export default function Home() {
                 </li>
               ))}
             </ul>
-          </div>
-        </section>
 
-        {/* 4. Install / quickstart */}
-        <section className="section section-last" id="quickstart" aria-labelledby="quickstart-heading">
-          <div className="wrap">
-            <div className="quickstart-grid">
-              <div className="quickstart-copy">
-                <h2 className="section-title" id="quickstart-heading">Run Osmo locally.</h2>
+            <div className="get-started">
+              <div className="get-started-head">
+                <h2 className="section-title" id="get-started-heading">Get started</h2>
                 <p className="section-lead">
-                  Needs <code translate="no">Bun</code> and <code translate="no">uv</code>.
+                  Set up Osmo from source with <code translate="no">Bun</code> and <code translate="no">uv</code>.
                 </p>
                 <a className="section-link" href={docs.gettingStarted}>
-                  Getting started <span className="arrow" aria-hidden="true">&rarr;</span>
+                  Setup guide <span className="arrow" aria-hidden="true">&rarr;</span>
                 </a>
               </div>
               <CopyCommand />
@@ -184,9 +134,8 @@ export default function Home() {
           <div className="footer-cols">
             <div>
               <h3>Product</h3>
-              <a href="#showcase">Showcase</a>
-              <a href="#desktop">Desktop</a>
-              <a href="#quickstart">Quickstart</a>
+              <a href="#surfaces">Surfaces</a>
+              <a href="#get-started">Get started</a>
             </div>
             <div>
               <h3>Docs</h3>

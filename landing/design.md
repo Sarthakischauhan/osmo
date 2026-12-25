@@ -51,10 +51,12 @@ Preserves `origin/main` self-hosted variable fonts from `landing/public/fonts/`:
 
 ## 3. Layout Grammar
 
-- **Top navigation**: 56px sticky translucent bar (`backdrop-filter: blur(12px)`, 1px bottom hairline). Brand left, concise section links center, GitHub + theme toggle + primary CTA right. No sidebar navigation.
-- **Content rhythm**: `1120px` max content width, `1200px` max scenic stage width, `108px` desktop section spacing (`64px` mobile), 4px spacing scale.
-- **Scenic stages**: `stage-day.webp` (light) and `stage-night.webp` (dark) behind the live Osmo workspace iframe and the 5-surface parallax screenshot carousel (`0.25x` horizontal backdrop translation).
-- **Page structure**: exactly 4 sections: hero + live workspace stage, scenic parallax showcase carousel, 3-item capability row + provider logo strip, quickstart. No process/timeline section, no step numbers, no kickers.
+- **Identity**: native desktop voice workspace (Conductor/Raycast-inspired): centered editorial hero on the scenic stage, large native window, stacked app vignettes. Distinct from Symphony's left-aligned terminal-harness layout.
+- **Top navigation**: 56px sticky translucent bar (`backdrop-filter: blur(12px)`, 1px bottom hairline). Brand left; GitHub icon, theme toggle, and **Get started** right. No section-jump links, no sidebar navigation.
+- **One alignment rail**: a single `.wrap` container, `min(1120px, 100% - 48px)` (`calc(100% - 32px)` on mobile), holds nav, every scenic stage, the provider strip, the Get started code frame, and the footer. There is no separate stage width.
+- **Product windows**: hero window width is `100% - 2 * inset` of its stage with equal insets; the 1280px live iframe is scaled with `tan(atan2(100cqw, 1280px))` from the screen's container width, so it never overflows or clips.
+- **Scenic stages**: `stage-day.webp` (light) and `stage-night.webp` (dark) behind the hero and the stacked Thread / Research / Tasks / Notes vignettes, with subtle `0.25x` vertical scroll parallax (disabled under `prefers-reduced-motion`).
+- **Page structure**: centered hero + live workspace stage, stacked vignettes, provider logo strip, **Get started** setup block (`#get-started`). No process/timeline section, no step numbers, no kickers, never "Run locally".
 - **Editorial grids**: 1px hairline-divided rows for the capability row and provider logo strip.
 
 ## 4. Anti-Slop Rules
