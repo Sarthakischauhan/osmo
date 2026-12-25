@@ -33,6 +33,7 @@ from pydantic import (
 
 from symphony_server.protocol import RenderedWidget, WidgetRender, WidgetUpdate
 
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

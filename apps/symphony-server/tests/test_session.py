@@ -6,10 +6,10 @@ import time
 from typing import Any
 
 import pytest
+from conftest import FakeGrok, make_client
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
-from conftest import FakeGrok, make_client
 from symphony_server.settings import Settings
 
 DINNER = {

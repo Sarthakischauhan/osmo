@@ -6,6 +6,7 @@ import json
 import time
 from pathlib import Path
 
+from conftest import FakeGrok, make_client, xai_key_store
 from core_ai.voice import ResponseDone
 from core_harness import ControlPlaneEvent
 from test_agent_phases import runs_with_observer
@@ -15,8 +16,6 @@ from symphony_server.observability import AgentUsagePayload, agent_usage, voice_
 from symphony_server.protocol import UsageEvent
 from symphony_server.settings import Settings
 from symphony_server.storage import SQLiteStorage, UsageRecord
-
-from conftest import FakeGrok, make_client, xai_key_store
 
 
 def row(thread: str, at: float, model: str = "grok:grok-4.7") -> UsageRecord:

@@ -8,7 +8,6 @@ same list, so the picker, the voice command and the server can never disagree.
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import json
 import logging
@@ -21,7 +20,6 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from core_ai.voice import VOICE_MODELS, AudioDelta, VoiceClosed, VoiceConfig, VoiceModelSpec, VoiceSession
 from core_harness import EventSink, Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 
 if TYPE_CHECKING:
     from symphony_server.providers import ModelAccess

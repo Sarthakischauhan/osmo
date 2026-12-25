@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from conftest import make_client
 from fastapi.testclient import TestClient
 
-from conftest import make_client
 from symphony_server.settings import Settings
 from symphony_server.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, SQLiteStorage
 

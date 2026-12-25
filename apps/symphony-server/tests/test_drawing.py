@@ -7,9 +7,12 @@ import json
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
-
 from conftest import FakeGrok
+from pydantic import ValidationError
+from test_agents import Step, told
+from test_desktop import SeeingAgent, desktop_client, finished, screenshot, spawn
+from test_session import answer, call, next_event, say, start, tool_output
+
 from symphony_server.agent.computer import NOT_ENABLED, Desktops, DesktopSession
 from symphony_server.agent.drawing import (
     ANNOTATION_MAX_BYTES,
@@ -25,9 +28,6 @@ from symphony_server.agent.drawing import (
 from symphony_server.agent.link import RUN_ID, RUN_THREAD
 from symphony_server.protocol import DesktopRequest, DesktopResult
 from symphony_server.turn_events import activity_label
-from test_desktop import SeeingAgent, desktop_client, finished, screenshot, spawn
-from test_agents import Step, told
-from test_session import answer, call, next_event, say, start, tool_output
 
 
 def drawn(annotation: dict[str, Any]) -> dict[str, Any]:

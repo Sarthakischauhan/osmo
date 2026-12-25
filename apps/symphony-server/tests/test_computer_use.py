@@ -15,7 +15,17 @@ from core_ai.types import Message, StreamEvent
 
 from symphony_server.agent.computer import ComputerTool, Desktops, DesktopSession, computer_pilot
 from symphony_server.agent.link import RUN_MODEL, RUN_THREAD
-from symphony_server.computer_use import Decision, DriverContext, Goal, Limits, Observation, Pilot, Unsure, build_drivers, register
+from symphony_server.computer_use import (
+    Decision,
+    DriverContext,
+    Goal,
+    Limits,
+    Observation,
+    Pilot,
+    Unsure,
+    build_drivers,
+    register,
+)
 from symphony_server.computer_use.actions import ascii_text, requests_for
 from symphony_server.computer_use.drivers import FACTORIES
 from symphony_server.computer_use.drivers.jev import JevDriver

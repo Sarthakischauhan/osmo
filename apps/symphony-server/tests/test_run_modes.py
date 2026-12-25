@@ -7,16 +7,16 @@ import json
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from core_ai.types import Message, StreamEvent
-
 from conftest import FakeGrok
+from core_ai.types import Message, StreamEvent
+from test_agents import Step
+from test_desktop import SCREEN, SeeingAgent, desktop_client, finished, screenshot
+from test_session import call, next_event, say, start, tool_output
+
 from symphony_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, ComputerTool, Desktops, DesktopSession
 from symphony_server.agent.link import MODE, RUN_ID, RUN_THREAD
 from symphony_server.agent.modes import run_mode
 from symphony_server.protocol import DesktopRequest
-from test_agents import Step
-from test_desktop import SCREEN, SeeingAgent, desktop_client, finished, screenshot
-from test_session import call, next_event, say, start, tool_output
 
 
 class RecordingAgent(SeeingAgent):

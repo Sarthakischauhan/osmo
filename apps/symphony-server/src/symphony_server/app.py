@@ -33,6 +33,7 @@ from fastapi.staticfiles import StaticFiles
 import symphony_server.infisical as infisical_store
 from symphony_server import observability
 from symphony_server.agent.approvals import ApprovalAddon, ApprovalBroker, create_approval_router
+from symphony_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
 from symphony_server.agent.computer import ComputerTool, Desktops, computer_pilot
 from symphony_server.agent.drawing import ScreenDrawTool
 from symphony_server.agent.link import MODEL_ID, THREAD_ID, RunLink
@@ -41,7 +42,6 @@ from symphony_server.agent.runs import AgentRuns, create_agent_model_router, cre
 from symphony_server.browser.botauth import load_bot_auth
 from symphony_server.browser.chrome import reap_stale
 from symphony_server.browser.sessions import BrowserSessions
-from symphony_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
 from symphony_server.browser.tools import BROWSER_TOOL_NAMES, BrowserApprovalPolicy, browser_tools
 from symphony_server.calendar.api import CALENDAR_TOOL_NAMES, calendar_tools, create_calendar_router
 from symphony_server.calendar.scheduler import Scheduler
@@ -49,9 +49,9 @@ from symphony_server.calendar.store import CalendarStore
 from symphony_server.credentials import FileSecretStore, SecretStore
 from symphony_server.github import GITHUB_TOOL_NAMES, github_tools
 from symphony_server.keychain import Keychain, MemoryKeychain, machine_keychain, os_keychain
+from symphony_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
 from symphony_server.logins import LoginStore
 from symphony_server.logins_api import logins_router
-from symphony_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
 from symphony_server.music.library import LocalLibrary
 from symphony_server.music.spotify import SpotifyAccount
 from symphony_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, create_music_router, music_tools

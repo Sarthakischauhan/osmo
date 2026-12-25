@@ -10,14 +10,13 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
+from conftest import FakeGrok
 from core_ai.types import Message, StreamEvent
 from core_harness import EventSink
-
-from symphony_server.agent.collab import OSMO_SETTLED, AskUserTool
-
-from conftest import FakeGrok
 from test_agents import ScriptedAgent, Step, agent_client, start_agent, told
 from test_session import answer, call, next_event, say, tool_output
+
+from symphony_server.agent.collab import OSMO_SETTLED, AskUserTool
 
 PLAN = {"steps": [{"text": "Find tables for two", "status": "active"}, {"text": "Book the best one"}]}
 

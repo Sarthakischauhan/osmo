@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 import pytest
+from conftest import FakeGrok, make_client, xai_key_store
 from core_harness import EventSink
 from fastapi.testclient import TestClient
 from test_session import call, next_event, say, start, tool_output
@@ -19,8 +20,6 @@ import symphony_server.notes.index as vault_paths
 from symphony_server.notes.api import VaultReadTool, VaultSearchTool, VaultWriteTool
 from symphony_server.notes.index import Vault, VaultError, VaultIndex, fts_query, parse_vaults, resolve_note
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
-
-from conftest import FakeGrok, make_client, xai_key_store
 
 
 @pytest.fixture

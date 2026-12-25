@@ -18,16 +18,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import FakeGrok, make_client, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.providers.base import BaseProvider
 from core_ai.types import Message, StreamEvent
 from fastapi.testclient import TestClient
-
-from conftest import FakeGrok, make_client, xai_key_store
-from symphony_server.notes.index import Vault
-from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
 from test_agents import start_agent
 from test_session import answer
+
+from symphony_server.notes.index import Vault
+from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
 
 ZONE = "America/Los_Angeles"
 Results = dict[str, list[dict[str, Any]]]

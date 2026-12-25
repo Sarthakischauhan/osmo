@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from conftest import FakeGrok, make_client, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.providers.base import BaseProvider
 from core_ai.types import Message, StreamEvent
@@ -39,8 +40,6 @@ from symphony_server.browser.tools import browser_tools
 from symphony_server.protocol import BrowserClick, ServerEvent, WidgetRender, WidgetUpdate
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
 from symphony_server.widgets import WidgetBoard
-
-from conftest import FakeGrok, make_client, xai_key_store
 
 # Chrome's screencast frames are JPEG by default; these are the start of a JPEG's base64 and nothing more.
 FRAMES = ["/9j/AAAA", "/9j/BBBB", "/9j/CCCC"]

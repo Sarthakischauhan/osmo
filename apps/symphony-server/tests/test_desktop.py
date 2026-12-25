@@ -10,19 +10,18 @@ from typing import Any
 
 import httpx
 import pytest
+from conftest import FakeGrok, make_client, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.types import Message, StreamEvent
 from fastapi.testclient import TestClient
+from test_agents import ScriptedAgent, Step, told
+from test_session import answer, call, next_event, say, start, tool_output
 
-from conftest import FakeGrok, make_client, xai_key_store
 from symphony_server.agent.computer import LABEL_MAX, NOT_ENABLED, ComputerTool, Desktops, DesktopSession, label
 from symphony_server.agent.link import RUN_MODEL, RUN_THREAD
 from symphony_server.protocol import DesktopRequest, DesktopResult
 from symphony_server.settings import Settings
 from symphony_server.web_search import EXA_MCP_URL
-from test_agents import ScriptedAgent, Step
-from test_agents import told
-from test_session import answer, call, next_event, say, start, tool_output
 
 SCREEN = "Finder is in front. The Safari icon is in the Dock at (0.52, 0.96)."
 AFTER_ACTION = "Did the last action work? Say what changed and describe the controls that matter now, with click targets."

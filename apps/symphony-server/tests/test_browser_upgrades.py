@@ -11,18 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_agents import ScriptedAgent, Step, start_agent, told
-from test_session import answer, call, say, tool_output
-
-from symphony_server.agent.approvals import APPROVAL_REQUIRED, APPROVAL_RESOLVED, ApprovalAddon, ApprovalBroker
-from symphony_server.browser.chrome import OWNER_FILE, find_chrome, reap_stale
-from symphony_server.browser.guard import DomainRules
-from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
-from symphony_server.browser.tools import BrowserApprovalPolicy
-from symphony_server.settings import Settings, browser_profile
-from symphony_server.widgets import WidgetBoard
-
 from conftest import FakeGrok
+from test_agents import ScriptedAgent, Step, start_agent, told
 from test_browser import (
     AX_NODES,
     PAGE,
@@ -38,6 +28,15 @@ from test_browser import (
     use,
     user_sends,
 )
+from test_session import answer, call, say, tool_output
+
+from symphony_server.agent.approvals import APPROVAL_REQUIRED, APPROVAL_RESOLVED, ApprovalAddon, ApprovalBroker
+from symphony_server.browser.chrome import OWNER_FILE, find_chrome, reap_stale
+from symphony_server.browser.guard import DomainRules
+from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
+from symphony_server.browser.tools import BrowserApprovalPolicy
+from symphony_server.settings import Settings, browser_profile
+from symphony_server.widgets import WidgetBoard
 
 __all__ = ["chrome"]  # the fixture, shared with test_browser
 

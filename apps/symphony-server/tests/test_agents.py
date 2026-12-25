@@ -10,15 +10,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from conftest import FakeGrok, make_client, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.providers.base import BaseProvider
 from core_ai.types import Message, StreamEvent
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
-
-from conftest import FakeGrok, make_client, xai_key_store
-from symphony_server.settings import Settings
 from test_session import DINNER, answer, asked, call, next_event, say, start, tool_output
+
+from symphony_server.settings import Settings
 
 
 @dataclass(frozen=True)

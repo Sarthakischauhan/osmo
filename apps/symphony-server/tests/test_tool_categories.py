@@ -13,10 +13,10 @@ from core_harness import EventSink
 from symphony_server.app import osmo_tools
 from symphony_server.browser.sessions import BrowserSessions
 from symphony_server.browser.tools import BROWSER_TOOL_NAMES
-from symphony_server.github import GITHUB_TOOL_NAMES
 from symphony_server.calendar.scheduler import Scheduler
 from symphony_server.calendar.store import CalendarStore
 from symphony_server.credentials import FileSecretStore
+from symphony_server.github import GITHUB_TOOL_NAMES
 from symphony_server.music.library import LocalLibrary
 from symphony_server.music.spotify import SpotifyAccount
 from symphony_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, music_tools

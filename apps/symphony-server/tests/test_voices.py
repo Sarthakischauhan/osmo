@@ -6,25 +6,23 @@ import queue
 from typing import Any
 
 import pytest
-
-from fastapi.testclient import TestClient
-
-
 from conftest import FakeGrok
+from fastapi.testclient import TestClient
+from test_session import answer, call, next_event, say, start, tool_output, wait_listening
+
 from symphony_server.voice.catalog import (
     PREVIEW_BYTES,
     Capabilities,
     Selection,
+    SetVoiceArgs,
     Voice,
     VoiceModel,
-    SetVoiceArgs,
+    model_labels,
     parse_voice_change,
     resolve_selection,
     set_voice_description,
-    model_labels,
     voice_models,
 )
-from test_session import answer, call, next_event, say, start, tool_output, wait_listening
 
 MODELS = (
     VoiceModel(

@@ -26,9 +26,9 @@ import signal
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlsplit
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 

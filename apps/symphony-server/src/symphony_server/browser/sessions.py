@@ -40,15 +40,14 @@ import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from symphony_server.agent.link import RUN_THREAD
 from symphony_server.browser.botauth import BotAuth
-from symphony_server.logins import LoginStore
 from symphony_server.browser.cdp import BrowserError
 from symphony_server.browser.chrome import BrowserUnavailable
 from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
 from symphony_server.browser.session import BrowserSession, Show
+from symphony_server.logins import LoginStore
 from symphony_server.protocol import BrowserClick, BrowserKey, BrowserScroll, ServerEvent, WidgetUpdate
 from symphony_server.widgets import BrowserProps, BrowserWidget, WidgetBoard, render_event
 

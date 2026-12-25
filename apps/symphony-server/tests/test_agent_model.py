@@ -5,13 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import httpx
+from conftest import make_client
 from pydantic import SecretStr
 
 from symphony_server.agent.runs import agent_models
 from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from symphony_server.settings import Settings
-
-from conftest import make_client
 
 
 def voice_only_xai(request: httpx.Request) -> httpx.Response:

@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
-import pytest
+from conftest import make_client
 from core_ai import ModelRegistry
 from core_ai.oauth import OAuthToken
 from core_ai.oauth.store import load_token, save_token, token_path
@@ -22,8 +22,6 @@ from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, Provider
 from symphony_server.providers import CredentialStore, Disconnected, ModelAccess, subscription_provider
 from symphony_server.settings import Settings
 from symphony_server.subscriptions import SubscriptionRefresher, SubscriptionStore
-
-from conftest import make_client
 
 SETUP_TOKEN = "sk-ant-oat01-" + "x" * 90
 

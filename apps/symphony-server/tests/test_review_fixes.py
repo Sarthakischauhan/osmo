@@ -10,6 +10,7 @@ import queue
 import time
 
 import pytest
+from conftest import FakeGrok, xai_key_store
 from core_ai import ModelRegistry
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
@@ -25,8 +26,6 @@ from symphony_server.voice.catalog import (
     PreviewCache,
     RateLimiter,
 )
-
-from conftest import FakeGrok, xai_key_store
 
 FAKE_AUDIO = b"\x05\x00" * (PREVIEW_BYTES // 2)
 

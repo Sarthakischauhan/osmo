@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import pytest
+from test_computer_use import GOAL, NOTES, Clock, FakeDesktop, Scripted, element, screen
 
 from symphony_server.agent.computer import ComputerTool, Desktops, DesktopSession
 from symphony_server.agent.link import RUN_ID, RUN_THREAD
@@ -19,7 +20,6 @@ from symphony_server.computer_use.drivers.jev import video
 from symphony_server.computer_use.drivers.model import ModelDriver
 from symphony_server.computer_use.stream import FRESH_S, KEEP_S, QUIET_S
 from symphony_server.protocol import DesktopFrame, DesktopUser, client_event_adapter
-from test_computer_use import GOAL, NOTES, Clock, FakeDesktop, Scripted, element, screen
 
 
 def stream_on(clock: Clock) -> ScreenStream:

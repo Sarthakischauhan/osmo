@@ -7,14 +7,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from conftest import make_client
+from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
 from pydantic import SecretStr
 
 from symphony_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore, secret_path
 from symphony_server.infisical import InfisicalConfig, InfisicalSecretStore
 from symphony_server.settings import Settings
-
-from conftest import make_client
-from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
 
 SECRET = "sk-contract-0123456789-secret"
 Reopen = Callable[[], SecretStore]

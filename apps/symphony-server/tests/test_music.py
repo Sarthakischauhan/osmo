@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from conftest import FakeGrok, make_client, xai_key_store
 from core_harness import EventSink
 from fastapi.testclient import TestClient
 from mutagen.id3 import APIC, TALB, TIT2, TPE1
@@ -28,8 +29,6 @@ from symphony_server.music.tools import OSMO_MUSIC, MusicNow, music_tools
 from symphony_server.protocol import MusicCommand, MusicState, Track
 from symphony_server.providers import CredentialStore
 from symphony_server.settings import Settings
-
-from conftest import FakeGrok, make_client, xai_key_store
 
 JPEG = b"\xff\xd8\xff\xe0fakejpeg"
 

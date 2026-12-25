@@ -8,8 +8,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import secrets
 import logging
+import secrets
 import shutil
 import time
 from collections import deque
@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 from pydantic import SecretStr, ValidationError
 
+from symphony_server.browser.blocks import PROBE_EXPRESSION, Block, Probe, classify
+from symphony_server.browser.botauth import BotAuth
 from symphony_server.browser.cdp import (
     AttachedTarget,
     AxNode,
@@ -48,12 +50,18 @@ from symphony_server.browser.cdp import (
     TargetEvent,
     TargetList,
 )
-from symphony_server.browser.blocks import PROBE_EXPRESSION, Block, Probe, classify
-from symphony_server.browser.botauth import BotAuth
+from symphony_server.browser.chrome import (
+    OWNER_FILE,
+    BrowserUnavailable,
+    devtools_endpoint,
+    drain,
+    kill_group,
+    listening_url,
+    start_chrome,
+)
+from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
 from symphony_server.browser.snapshot import SENSITIVE_AUTOCOMPLETE, DomFacts, parse_snapshot
 from symphony_server.logins import OFFER_SECONDS, LoginStore, SaveOffer, origin_of
-from symphony_server.browser.chrome import OWNER_FILE, BrowserUnavailable, devtools_endpoint, drain, kill_group, listening_url, start_chrome
-from symphony_server.browser.guard import DomainRules, NetworkGuard, site_of
 from symphony_server.protocol import (
     BrowserClick,
     BrowserKey,
@@ -63,7 +71,15 @@ from symphony_server.protocol import (
     WidgetRender,
     WidgetUpdate,
 )
-from symphony_server.widgets import BrowserAgent, BrowserBlock, BrowserDialog, BrowserProps, BrowserSaveLogin, BrowserTab, PageBox
+from symphony_server.widgets import (
+    BrowserAgent,
+    BrowserBlock,
+    BrowserDialog,
+    BrowserProps,
+    BrowserSaveLogin,
+    BrowserTab,
+    PageBox,
+)
 
 log = logging.getLogger("symphony.browser")
 

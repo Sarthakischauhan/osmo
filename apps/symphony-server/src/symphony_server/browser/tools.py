@@ -10,20 +10,19 @@ from contextvars import ContextVar
 from typing import Any, Generic, Literal, TypeVar
 from urllib.parse import urlsplit
 
+from core_ai.content import image_part
 from core_harness import EventSink, Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from symphony_server.agent.collab import OSMO_SETTLED
+from symphony_server.browser.autopilot import PageDesktop
 from symphony_server.browser.blocks import Block
 from symphony_server.browser.cdp import BrowserError
-from symphony_server.logins import LoginError, origin_of
 from symphony_server.browser.guard import site_of
-from core_ai.content import image_part
-
-from symphony_server.browser.autopilot import PageDesktop
-from symphony_server.computer_use import Goal, Pilot
 from symphony_server.browser.session import LOOP_REPEATS, PRESSABLE_KEYS, WAIT_MAX_SECONDS, BrowserSession
 from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
+from symphony_server.computer_use import Goal, Pilot
+from symphony_server.logins import LoginError, origin_of
 
 
 class OpenArgs(BaseModel):

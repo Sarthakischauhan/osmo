@@ -9,14 +9,13 @@ from typing import Any
 
 import pytest
 from core_harness import EventSink
+from test_browser import PAGE, FakeChrome, chrome, sessions_for, settle, use  # noqa: F401  (chrome is a fixture)
 
 import symphony_server.browser.session as browser_session
 from symphony_server.browser.session import ELEMENTS_MAX, TEXT_MAX, tidy_text
 from symphony_server.browser.sessions import RUN_BROWSER
 from symphony_server.browser.tools import browser_tools
 from symphony_server.turn_events import activity_label
-
-from test_browser import PAGE, FakeChrome, chrome, sessions_for, settle, use  # noqa: F401  (chrome is a fixture)
 
 
 def control(ref: int, role: str, name: str, *props: tuple[str, Any]) -> dict[str, Any]:

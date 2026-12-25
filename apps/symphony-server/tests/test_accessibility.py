@@ -16,7 +16,13 @@ from core_ai import ModelRegistry
 from symphony_server.browser.autopilot import PageDesktop
 from symphony_server.browser.cdp import BrowserError, PageText
 from symphony_server.browser.snapshot import parse_snapshot
-from symphony_server.browser.tools import BROWSER_ACTION_TOOLS, BROWSER_TOOL_NAMES, GATED_TOOLS, NAVIGATING_TOOLS, DoTool
+from symphony_server.browser.tools import (
+    BROWSER_ACTION_TOOLS,
+    BROWSER_TOOL_NAMES,
+    GATED_TOOLS,
+    NAVIGATING_TOOLS,
+    DoTool,
+)
 from symphony_server.computer_use import Decision, DriverContext, Goal, Observation, Pilot, Unsure
 from symphony_server.computer_use.actions import requests_for
 from symphony_server.computer_use.drivers.jev import JevDriver

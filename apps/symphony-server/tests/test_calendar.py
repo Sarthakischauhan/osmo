@@ -12,6 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import FakeGrok, make_client
 from core_harness import EventSink
 from pydantic import ValidationError
 from test_agents import ScriptedAgent, Step, agent_client
@@ -24,8 +25,6 @@ from symphony_server.notes.index import Note, WriteMode
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
 from symphony_server.storage import AgentRunRecord, AgentRunStatus
 from symphony_server.widgets import OSMO_WIDGET, WidgetBoard
-
-from conftest import FakeGrok, make_client
 
 LA = ZoneInfo("America/Los_Angeles")
 

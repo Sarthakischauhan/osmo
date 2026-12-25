@@ -27,7 +27,17 @@ from collections.abc import Callable
 from typing import Annotated, Any, Literal, Union
 
 from core_harness import Tool
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from symphony_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops
 from symphony_server.agent.link import RUN_ID, RUN_THREAD

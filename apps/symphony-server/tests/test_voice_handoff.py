@@ -18,11 +18,13 @@ from typing import Any, cast
 
 import pytest
 from core_ai.types import StreamEvent
+from test_agent_phases import Observer
+from test_computer_use import NOTES, Clock, FakeDesktop, Scripted, screen
 
 from symphony_server import observability
 from symphony_server.agent.computer import Desktops
 from symphony_server.agent.link import RUN_ID, RUN_THREAD
-from symphony_server.agent.runs import AgentDesk, AgentRuns, OpenOnScreenTool, RunAgentTool, SAY_STARTED
+from symphony_server.agent.runs import SAY_STARTED, AgentDesk, AgentRuns, OpenOnScreenTool, RunAgentTool
 from symphony_server.browser.sessions import BrowserSessions
 from symphony_server.computer_use import Decision, Goal, Limits, Pilot
 from symphony_server.computer_use.actions import requests_for, web_address
@@ -33,10 +35,6 @@ from symphony_server.storage import AgentRunRecord, MessageRecord, SQLiteStorage
 from symphony_server.turn_events import activity_label
 from symphony_server.voice.bridge import REPLAY_MAX, REPLAY_WINDOW_S, recent_messages
 from symphony_server.widgets import WidgetBoard
-
-from test_agent_phases import Observer
-from test_computer_use import NOTES, Clock, FakeDesktop, Scripted, screen
-
 
 # ------------------------------------------------------------------ wording
 

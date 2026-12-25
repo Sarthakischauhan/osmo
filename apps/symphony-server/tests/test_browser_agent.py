@@ -7,13 +7,12 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from test_browser import PAGE, FakeChrome, Shown, chrome, sessions_for, use
 
 from symphony_server.browser.session import page_box, shorten
 from symphony_server.browser.sessions import RUN_BROWSER
 from symphony_server.protocol import BrowserClick, BrowserKey, BrowserScroll
 from symphony_server.widgets import BrowserProps, widget_adapter
-
-from test_browser import PAGE, FakeChrome, Shown, chrome, sessions_for, use
 
 __all__ = ["chrome"]  # the fixture, shared with test_browser
 

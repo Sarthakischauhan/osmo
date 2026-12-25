@@ -10,13 +10,12 @@ import os
 from pathlib import Path
 
 import pytest
+from conftest import make_client
 from starlette.websockets import WebSocketDisconnect
 
 from symphony_server.local_access import TOKEN_ENV, TOKEN_STDIN_ENV, read_app_token
 from symphony_server.notes.index import Vault
 from symphony_server.settings import Settings
-
-from conftest import make_client
 
 TOKEN = "launch-secret"
 ICS = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a@b\r\nDTSTART:20300101T000000Z\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"

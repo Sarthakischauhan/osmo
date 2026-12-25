@@ -9,14 +9,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from conftest import make_client
 from core_ai.oauth import OAuthToken
 from pydantic import SecretStr
 
 from symphony_server.credentials import FileSecretStore
 from symphony_server.providers import CredentialStore, TokenRefresher
 from symphony_server.settings import OAuthClient, Settings
-
-from conftest import make_client
 
 TOKEN_URL = "https://api.vercel.com/login/oauth/token"
 CLIENT = OAuthClient("cl_osmo", SecretStr("shh-client-secret"))

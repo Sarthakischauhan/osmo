@@ -13,16 +13,15 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from conftest import make_client
 from cryptography.fernet import Fernet
+from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
 from fastapi.testclient import TestClient
 
 from symphony_server.credentials import SecretStore
 from symphony_server.infisical import InfisicalSecretStore
 from symphony_server.providers import PROVIDERS
 from symphony_server.settings import Settings
-
-from conftest import make_client
-from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
 
 GOOD_KEY = "sk-good-0123456789-secret"
 BAD_KEY = "sk-bad-0123456789-secret"

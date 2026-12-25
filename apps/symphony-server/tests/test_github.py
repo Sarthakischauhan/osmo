@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from symphony_server.github import GitHub, GitHubReadTool, GitHubWriteTool, NOT_READY, gh_error
+from symphony_server.github import NOT_READY, GitHub, GitHubReadTool, GitHubWriteTool, gh_error
 from symphony_server.settings import DEFAULT_APPROVAL_TOOLS, DEFAULT_TOOL_CATEGORIES, TOOL_CATEGORIES
 from symphony_server.turn_events import activity_label
 

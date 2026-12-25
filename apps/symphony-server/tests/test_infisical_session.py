@@ -5,14 +5,13 @@ from __future__ import annotations
 import logging
 
 import pytest
+from conftest import make_client
+from fakes import FAKE_CONFIG, FakeClock, FakeInfisical
 from infisical_sdk.infisical_requests import APIError
 
 from symphony_server.credentials import DEFAULT_OWNER, ProviderAuth, SecretStoreError
 from symphony_server.infisical import InfisicalSecretStore
 from symphony_server.settings import Settings
-
-from conftest import make_client
-from fakes import FAKE_CONFIG, FakeClock, FakeInfisical
 
 SECRET = "sk-session-0123456789-secret"
 READ_CALLS = ["list /", "list /osmo", "list /osmo/default", "get /osmo/default/openai/KEY"]

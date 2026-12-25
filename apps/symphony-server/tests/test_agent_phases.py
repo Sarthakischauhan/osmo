@@ -5,8 +5,10 @@ from __future__ import annotations
 import queue
 from typing import Any, cast
 
+from conftest import FakeGrok
 from core_harness import ControlPlaneEvent
 from test_agents import Step, agent_client, start_agent
+from test_browser import HoldingAgent
 from test_session import answer, call, next_event, say, tool_output
 
 from symphony_server.agent.runs import AgentRuns, Notice
@@ -14,9 +16,6 @@ from symphony_server.browser.sessions import BrowserSessions
 from symphony_server.protocol import AgentUpdate, ServerEvent
 from symphony_server.storage import AgentRunRecord, SQLiteStorage
 from symphony_server.widgets import WidgetBoard
-
-from conftest import FakeGrok
-from test_browser import HoldingAgent
 
 
 class Observer:
