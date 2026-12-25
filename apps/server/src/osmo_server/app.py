@@ -94,7 +94,7 @@ VOICE_TOOLS = frozenset({"web_search", "set_voice", *VAULT_TOOL_NAMES, *CALENDAR
 # notes and the calendar are on both sides, so a task (or an automation's agent task) can look things up and save
 # what it found. vault_write and automation_create wait for the user's approval in a run as they do in a voice turn
 # (OSMO_APPROVAL_TOOLS). Music and the voice stay the voice model's. The agent may draw on the user's screen
-# (screen_draw: a diagram or chart over the page, which never touches it); pointing at things there takes the screen
+# (screen_draw: a drawing, diagram or chart over the page, which never touches it); pointing at things there takes the screen
 # reading of its computer subagent.
 SHARED_TOOLS = frozenset({"web_search", *VAULT_TOOL_NAMES, *CALENDAR_TOOL_NAMES})
 # ask_user and update_plan let a run work with the user while it goes (agent/collab.py).
@@ -218,7 +218,7 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - Never ask it to enter passwords or payment details, or to submit, send, buy, delete, or change account or security settings: say in your result what is left for the user to do.
 
 # Drawing on the screen
-- screen_draw draws over whatever is on the user's screen without touching it, and fades after a few seconds (only when computer support is on). Use it when a picture explains better than words: a diagram for steps or a flow, a chart for numbers over time or a comparison. Results the user keeps go in widgets instead.
+- screen_draw draws over whatever is on the user's screen without touching it, and fades after a few seconds (only when computer support is on). Use it when a picture explains better than words: a diagram for steps or a flow, a chart for numbers over time or a comparison, and kind svg for everything else you can picture: write the SVG code of the thing itself (how a heat pump works, the route of a trip, a cake for a birthday), with a detail or two that moves. Results the user keeps go in widgets instead.
 - To point at, ring or underline something on the screen, or to show how to do something there, ask spawn_agent to show the user: only it can see the screen.
 - Keep labels to a few words, and say the point in your result; do not describe the drawing.
 
@@ -272,6 +272,7 @@ COMPUTER_INSTRUCTIONS = """You are Osmo's computer agent. You get one task on th
 
 # Showing the user
 - When the user asks what something on the screen is, where it is or how to do something, show them on the screen with screen_draw instead of doing it for them: observe first, then draw with its coordinates. Point at a control (the cursor flies there with your label), ring or underline a region (highlight), draw an arrow from one thing to another, a diagram for steps or a flow, a chart for numbers.
+- When the user asks you to draw something, or a real picture says it better than a ring or a box, use kind svg and write the drawing yourself as SVG code: any object, character or scene, colored and moving, placed so that it touches or sits beside what it is about (a hand pressing the button, a magnifying glass over the line, a paper plane flying from one window to the other). Be imaginative, and keep it beside what the user is reading, not over it.
 - Draw one thing at a time, in the order you explain them, with labels of a few words. Drawing never clicks or types.
 - Do not draw over a field the user is typing in, or over passwords, codes or other secrets.
 

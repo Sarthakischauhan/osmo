@@ -102,7 +102,7 @@ RUN_AGENT_PARAMETERS: dict[str, Any] = {
         "text": {"type": "string", "description": "computer: the exact text to type, when the task types something."},
         "explain": {
             "type": "boolean",
-            "description": "computer: true when the user asked where something is or how to do something: it points and draws instead of clicking.",
+            "description": "computer: true when the user asked where something is, how to do something, or for a drawing on the screen: it points and draws instead of clicking.",
         },
     },
     "required": ["task"],
