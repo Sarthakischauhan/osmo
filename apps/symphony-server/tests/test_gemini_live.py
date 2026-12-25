@@ -1,7 +1,5 @@
 """Gemini Live closes the socket when setup carries a lowercase thinkingLevel."""
 
-import json
-
 from core_ai.voice.gemini.payload import setup_message
 from core_ai.voice.session import VoiceConfig
 
@@ -9,8 +7,7 @@ from symphony_server.voice.compat import normalize_setup, thinking_level
 
 
 def _setup(model: str, effort: str | None) -> dict:
-    frame = json.dumps(setup_message(model, VoiceConfig(voice="Puck", reasoning_effort=effort), None))
-    return json.loads(normalize_setup(frame, model))
+    return normalize_setup(setup_message(model, VoiceConfig(voice="Puck", reasoning_effort=effort), None), model)
 
 
 def test_lowercase_effort_becomes_the_live_enum() -> None:
@@ -35,5 +32,5 @@ def test_a_model_without_effort_is_left_alone() -> None:
 
 
 def test_non_setup_frames_pass_through() -> None:
-    frame = json.dumps({"realtimeInput": {"audio": {"data": "aa"}}})
-    assert normalize_setup(frame, "gemini-3.1-flash-live-preview") == frame
+    frame = {"realtimeInput": {"audio": {"data": "aa"}}}
+    assert normalize_setup(frame, "gemini-3.1-flash-live-preview") is frame

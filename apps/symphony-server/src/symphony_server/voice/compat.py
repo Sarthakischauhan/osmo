@@ -95,7 +95,7 @@ def thinking_level(effort: str) -> str:
     return _LEVELS.get(effort.strip().lower(), effort.strip().upper())
 
 
-def _normalize_payload(payload: dict[str, Any], model_id: str) -> dict[str, Any]:
+def normalize_setup(payload: dict[str, Any], model_id: str) -> dict[str, Any]:
     """Return a copy with any unsupported or lowercase setup level corrected."""
     setup = payload.get("setup")
     if not isinstance(setup, dict):
@@ -123,24 +123,12 @@ def _normalize_payload(payload: dict[str, Any], model_id: str) -> dict[str, Any]
     return {**payload, "setup": {**setup, "generationConfig": generation}}
 
 
-def normalize_setup(frame: str, model_id: str) -> str:
-    """Uppercase ``thinkingLevel`` in a setup frame, or drop it when the model rejects it."""
-    try:
-        payload = json.loads(frame)
-    except (ValueError, TypeError):
-        return frame
-    if not isinstance(payload, dict):
-        return frame
-    fixed = _normalize_payload(payload, model_id)
-    return frame if fixed is payload else json.dumps(fixed)
-
-
 def install_gemini_live(session: GeminiVoiceSession) -> None:
     """Rewrite setup frames so Live accepts the session instead of closing it."""
     original = session._send
 
     async def send(_session: Any, payload: dict[str, Any]) -> None:
-        await original(_normalize_payload(payload, session.model_id))
+        await original(normalize_setup(payload, session.model_id))
 
     session._send = MethodType(send, session)  # type: ignore[method-assign]
 
