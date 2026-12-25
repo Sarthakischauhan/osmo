@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EchoGuard } from "./echoGuard";
+import { EchoGuard } from "../src/echoGuard";
 
 const RATE = 24_000;
 function frame(amplitude: number): ArrayBuffer {
