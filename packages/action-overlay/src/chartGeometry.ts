@@ -254,7 +254,7 @@ const Y_LABEL_GAP = 8;
 const PILL_H = 20;
 
 /** Size of the callout pill for `label`, px. */
-export const calloutWidth = (label: string, measure: Measure): number => Math.ceil(measure(label, CHART_FONT_SIZE)) + 30;
+const calloutWidth = (label: string, measure: Measure): number => Math.ceil(measure(label, CHART_FONT_SIZE)) + 30;
 
 /** Lays out a bar or line chart in `content` (px). Never throws, whatever the data. */
 export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeries[], content: Box, opts: CartesianOptions): CartesianLayout {
@@ -578,7 +578,7 @@ export interface LegendItem {
   w: number;
 }
 
-export const LEGEND_ROW_H = 18;
+const LEGEND_ROW_H = 18;
 const SWATCH = 8;
 
 /** Legend items (swatch + name) in rows no wider than `width`. */
@@ -598,8 +598,8 @@ export function layoutLegend(names: readonly string[], measure: Measure, width: 
   return { items, height: names.length ? (row + 1) * LEGEND_ROW_H : 0 };
 }
 
-export const BOARD_PAD = 18;
-export const BOARD_TITLE_H = 30;
+const BOARD_PAD = 18;
+const BOARD_TITLE_H = 30;
 
 /** The parts of a board: the title row (if any), a legend row block of `legendHeight`, and the content box below. */
 export function boardFrame(board: Box, hasTitle: boolean, legendHeight = 0): { title?: Box; legend?: Box; content: Box } {
@@ -625,7 +625,7 @@ export function diagramTarget(area: Box): Box {
 }
 
 /** Room kept above and below a diagram when its board is fitted to it, px. */
-export const DIAGRAM_FIT_MARGIN = 28;
+const DIAGRAM_FIT_MARGIN = 28;
 /** The smallest a fitted diagram board gets, px. */
 export const DIAGRAM_FIT_MIN_H = 180;
 

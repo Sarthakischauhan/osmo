@@ -2,8 +2,8 @@
 
 import type { OverlayAction } from "./types";
 
-export const TYPE_WINDOW_CHARS = 48;
-export const LABEL_DISPLAY_CHARS = 56;
+const TYPE_WINDOW_CHARS = 48;
+const LABEL_DISPLAY_CHARS = 56;
 const ELLIPSIS = "…";
 
 /** Typed text as it should be drawn: newline as ↵, tab as ⇥, other control characters dropped. */
@@ -38,7 +38,7 @@ export function truncate(s: string, max: number): string {
   return chars.length <= max ? s : chars.slice(0, Math.max(0, max - 1)).join("").trimEnd() + ELLIPSIS;
 }
 
-export function actionVerb(action: OverlayAction): string {
+function actionVerb(action: OverlayAction): string {
   switch (action.kind) {
     case "click":
       return action.button === "right" ? "Right-click" : "Click";

@@ -74,7 +74,7 @@ export function traceProgress(elapsed: number, step: TraceStep): number {
 }
 
 /** REDUCED_FADE_IN_MS: with reduced motion an annotation fades in whole instead of being traced. */
-export const REDUCED_FADE_IN_MS = 180;
+const REDUCED_FADE_IN_MS = 180;
 
 /** An annotation's opacity: there as soon as it is being traced (or fading in with reduced motion), held `holdMs` after
  * it is fully drawn at `drawnMs`, then fading over ANNOTATION_FADE_MS. */
@@ -103,7 +103,7 @@ export const toPx = (r: { x: number; y: number; w: number; h: number }, viewport
 export const inflate = (r: PxRect, d: number): PxRect => ({ x: r.x - d, y: r.y - d, w: r.w + 2 * d, h: r.h + 2 * d });
 
 /** A deterministic 0..1 hash of a few numbers: the "hand" of a hand-drawn shape is the same every time it is drawn. */
-export function seeded(...values: number[]): number {
+function seeded(...values: number[]): number {
   let h = 2166136261;
   for (const v of values) {
     h ^= Math.round(v * 97) | 0;
