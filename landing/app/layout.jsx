@@ -5,7 +5,7 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 export const metadata = {
   title: 'Osmo — Voice-first workspace you run yourself',
   description:
-    'Talk it through with live duplex voice and local Silero VAD while Symphony runs research, browser, and desktop tasks in the background. Local Markdown notes, calendar automations, and OS keychain credentials.',
+    'Live duplex voice with local Silero VAD, durable Symphony runs, plain Markdown notes, and a calendar that starts work. Open source and self-hosted.',
   icons: { icon: `${basePath}/app/favicon.svg` },
 };
 
@@ -23,9 +23,10 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <meta name="theme-color" content="#f8f8f7" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
         <link rel="preload" as="image" href={`${basePath}/stage/stage-day.webp`} media="(prefers-color-scheme: light)" />
+        <link rel="preload" as="image" href={`${basePath}/stage/stage-night.webp`} media="(prefers-color-scheme: dark)" />
         <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       </head>
       <body>

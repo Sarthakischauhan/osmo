@@ -16,14 +16,14 @@ make dev-server
 # Terminal 2: web client
 make dev-web`,
     lines: [
-      [['cmd', 'git'], ['sp', ' '], ['arg', 'clone'], ['sp', ' '], ['str', 'https://github.com/Sarthakischauhan/osmo.git']],
-      [['cmd', 'cd'], ['sp', ' '], ['path', 'osmo'], ['op', ' && '], ['cmd', 'make'], ['sp', ' '], ['arg', 'install']],
+      [['fn', 'git'], ['sp', ' '], ['kw', 'clone'], ['sp', ' '], ['str', 'https://github.com/Sarthakischauhan/osmo.git']],
+      [['fn', 'cd'], ['sp', ' '], ['op', 'osmo'], ['op', ' && '], ['fn', 'make'], ['sp', ' '], ['kw', 'install']],
       [],
-      [['cmt', '# Terminal 1: Python server']],
-      [['cmd', 'make'], ['sp', ' '], ['arg', 'dev-server']],
+      [['com', '# Terminal 1: Python server']],
+      [['fn', 'make'], ['sp', ' '], ['kw', 'dev-server']],
       [],
-      [['cmt', '# Terminal 2: web client']],
-      [['cmd', 'make'], ['sp', ' '], ['arg', 'dev-web']],
+      [['com', '# Terminal 2: web client']],
+      [['fn', 'make'], ['sp', ' '], ['kw', 'dev-web']],
     ],
   },
   {
@@ -35,10 +35,10 @@ cd apps/server
 uv pip install -p .venv 'pyautogui>=0.9.54,<1'
 cd ../.. && make build && bun run desktop`,
     lines: [
-      [['cmd', 'make'], ['sp', ' '], ['arg', 'install']],
-      [['cmd', 'cd'], ['sp', ' '], ['path', 'apps/server']],
-      [['cmd', 'uv'], ['sp', ' '], ['arg', 'pip install'], ['sp', ' '], ['flag', '-p'], ['sp', ' '], ['path', '.venv'], ['sp', ' '], ['str', "'pyautogui>=0.9.54,<1'"]],
-      [['cmd', 'cd'], ['sp', ' '], ['path', '../..'], ['op', ' && '], ['cmd', 'make'], ['sp', ' '], ['arg', 'build'], ['op', ' && '], ['cmd', 'bun'], ['sp', ' '], ['arg', 'run desktop']],
+      [['fn', 'make'], ['sp', ' '], ['kw', 'install']],
+      [['fn', 'cd'], ['sp', ' '], ['op', 'apps/server']],
+      [['fn', 'uv'], ['sp', ' '], ['kw', 'pip install'], ['sp', ' '], ['num', '-p'], ['sp', ' '], ['op', '.venv'], ['sp', ' '], ['str', "'pyautogui>=0.9.54,<1'"]],
+      [['fn', 'cd'], ['sp', ' '], ['op', '../..'], ['op', ' && '], ['fn', 'make'], ['sp', ' '], ['kw', 'build'], ['op', ' && '], ['fn', 'bun'], ['sp', ' '], ['kw', 'run desktop']],
     ],
   },
 ];
@@ -57,9 +57,9 @@ export default function CopyCommand() {
   }
 
   return (
-    <div className="quickstart-box">
-      <div className="quickstart-bar">
-        <div className="quickstart-tabs" role="tablist" aria-label="Install target">
+    <div className="code-frame">
+      <div className="code-bar">
+        <div className="code-tabs" role="tablist" aria-label="Install target">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -96,17 +96,17 @@ export default function CopyCommand() {
           {tokens.length === 0 ? '\n' : (
             <>
               {tokens.map(([kind, text], j) => (
-                kind === 'sp' ? text : <span key={j} className={`tok-${kind}`}>{text}</span>
+                kind === 'sp' ? text : <span key={j} className={`syn-${kind}`}>{text}</span>
               ))}
               {'\n'}
             </>
           )}
         </span>
       ))}</code></pre>
-      <p className="quickstart-note">
-        {current.note}
+      <div className="code-foot">
+        <span translate="no">{current.note}</span>
         <span className="sr-only" aria-live="polite">{copied ? 'Commands copied to clipboard.' : ''}</span>
-      </p>
+      </div>
     </div>
   );
 }
