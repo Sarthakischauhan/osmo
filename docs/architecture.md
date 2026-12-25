@@ -6,24 +6,41 @@ Osmo combines a voice-first client, a Python session server, Symphony's agent ex
 
 | Part | Responsibility |
 | --- | --- |
-| `apps/web` | Composes the conversation, canvas, Tasks, notes, calendar, and provider UI. |
-| `apps/desktop` | Electron host, orb window, audio bridge, and consent-gated native computer support. |
+| `apps/web` | Composes the conversation, canvas, Tasks, notes, calendar, and provider UI, plus the windows the desktop app loads (orb, overlay, audio, capture). |
+| `apps/desktop` | Electron host, orb window, audio bridge, and consent-gated native computer support (its Python in `python/`). |
+| `apps/server` | Provider credentials, live voice sessions, tools, background runs, persistence, and integrations. |
 | `packages/composer` | Microphone capture, playback, orb, and browser-side session transport. |
 | `packages/widgets` | Widget schemas and renderers integrated with Chat SDK. |
-| `apps/server` | Provider credentials, live voice sessions, tools, background runs, persistence, and integrations. |
+| `packages/action-overlay` | Draws the agent's actions and annotations on the screen. |
 | Symphony / core_ai | Agent turns, tools, model integration, and execution events. |
 | Chat SDK | Protocol-aware conversation rendering and interactive presentation. |
+
+Packages never import apps, and each workspace imports only what its `package.json` declares (`scripts/check-architecture.ts`). Each directory's `AGENTS.md` states its boundaries and checks.
+
+### Web app folders (`apps/web/src`)
+
+| Folder | Holds |
+| --- | --- |
+| `app/` | The workspace shell: topbar, chat feed, dialogs and their hooks |
+| `feed/` | Server events reduced into turns, compact agent activity, sound cues |
+| `orb/` | The floating orb window |
+| `desktop/` | Bridges to the Electron host and the overlay, audio and capture renderers |
+| `providers/` | Provider connection, sign-in and model catalogs |
+| `components/` | Workspace screens; `ui/` is shadcn |
+| `lib/`, `music/` | API clients and shared helpers; local and Spotify playback |
 
 ### Server packages (`apps/server/src/osmo_server`)
 
 | Package | Holds |
 | --- | --- |
 | top level | `app` (wiring), `settings`, `protocol` (wire events), `turn_events` (harness events, activity labels), `local_access` (who may call the API) |
-| | `providers` (credentials per provider and the core_ai providers they run on), `subscriptions` (core_ai sign-ins) |
-| | `credentials` (the `SecretStore` and its file store), `infisical` (the Infisical store), `storage` (SQLite state and the thread API) |
-| | `observability` (usage, cost and Langfuse traces), `web_search`, `widgets` (schemas, the board, render/update tools) |
+| | `providers` (credentials per provider and the core_ai providers they run on), `subscriptions` (core_ai sign-ins), `storage` (SQLite state and the thread API) |
+| | `observability` (usage, cost and Langfuse traces), `web_search`, `github` (the agent's `gh`), `widgets` (schemas, the board, render/update tools) |
+| `credentials/` | `store` (the `SecretStore` and its file store), `infisical` (the Infisical store), `keychain` (the OS secret store) |
+| `logins/` | `store` (saved site logins and the `python -m osmo_server.logins` command), `api` (the saved-logins HTTP API) |
 | `voice/` | The voice proxy: `bridge` (socket, voice switching, previews), `turns` (answers, transcript, quick tool calls), `catalog`, `compat` (core_ai session fixes) |
-| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `approvals`, `computer` |
+| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `approvals`, `computer`, `drawing` |
+| `computer_use/` | The pilot that operates the screen toward a goal, its drivers, and the screen stream |
 | `browser/`, `calendar/`, `notes/`, `music/` | One package per integration: its models, storage, tools and HTTP API |
 
 Model calls go through Symphony: core_ai for providers, endpoints, OAuth and voice sessions, core_harness for
