@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-export function pythonRuntime(resourcesPath = process.resourcesPath) {
+function pythonRuntime(resourcesPath = process.resourcesPath) {
   if (process.env.OSMO_DESKTOP_PYTHON) return { executable: process.env.OSMO_DESKTOP_PYTHON, home: undefined };
   const bundledRoot = resourcesPath ? path.join(resourcesPath, 'python') : '';
   const bundled = bundledRoot && path.join(bundledRoot, process.platform === 'win32' ? 'python.exe' : 'bin/python3.12');
@@ -33,8 +33,8 @@ export async function trustedServer(origin, token) {
 }
 
 // The header, cookie and WebSocket subprotocol the server's LocalAccess accepts the token in (local_access.py).
-export const TOKEN_HEADER = 'X-Osmo-Desktop-Token';
-export const TOKEN_COOKIE = 'osmo_token';
+const TOKEN_HEADER = 'X-Osmo-Desktop-Token';
+const TOKEN_COOKIE = 'osmo_token';
 const SOCKET_PROTOCOL = 'osmo';
 const TOKEN_PROTOCOL_PREFIX = 'osmo-token.';
 

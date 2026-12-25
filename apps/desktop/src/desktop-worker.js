@@ -1,7 +1,7 @@
 import { spawn as spawnProcess } from 'node:child_process';
 
 /** How long one look or input may take before the worker is stopped (a look is bounded at 1.5 s, typing is not). */
-export const WORKER_TIMEOUT_MS = 15000;
+const WORKER_TIMEOUT_MS = 15000;
 /** The most one answer may weigh: a look is at most a few hundred elements. */
 const LINE_MAX = 2_000_000;
 

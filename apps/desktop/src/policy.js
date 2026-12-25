@@ -106,12 +106,12 @@ function validateAnnotate(value) {
 
 /** A label as the overlay shows it: control characters as spaces, whitespace collapsed, at most 200 characters
  * (code points, as the server counts them). Empty when nothing is left. */
-export function cleanLabel(label) {
+function cleanLabel(label) {
   return [...label.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 200).join('').trim();
 }
 
 /** A web page address the system may open in the default browser: http or https, no credentials, of a sane length. */
-export function webAddress(url) {
+function webAddress(url) {
   if (typeof url !== 'string' || url.length > 2048) return false;
   let parsed;
   try { parsed = new URL(url); } catch { return false; }
