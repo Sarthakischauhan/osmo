@@ -252,7 +252,8 @@ class FakeSession:
     async def check_block(self, waiting: bool = False) -> Any:
         return self.block
 
-    async def perform(self, action: Coroutine[Any, Any, Any], before: str) -> dict[str, Any]:
+    async def perform(self, action: Coroutine[Any, Any, Any], before: str, report: bool = True) -> dict[str, Any]:
+        assert not report  # the pilot waits for the page itself
         await action
         return {"dialog": {"kind": "confirm"}} if self.dialog is not None else {"url": self.url}
 
