@@ -1,8 +1,11 @@
-.PHONY: install dev dev-web dev-server build architecture lint typecheck test server-test server-check start dev-desktop desktop dist-desktop
+.PHONY: install hooks dev dev-web dev-server build architecture lint typecheck test server-test server-check start dev-desktop desktop dist-desktop
 
 install:
 	bun install
 	cd apps/server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
+
+hooks:
+	git config core.hooksPath .githooks
 
 dev: dev-web
 
