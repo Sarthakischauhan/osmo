@@ -3,9 +3,9 @@ import './site.css';
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export const metadata = {
-  title: 'Osmo: a voice-first workspace you run yourself',
+  title: 'Osmo — Voice-first workspace you run yourself',
   description:
-    'Live duplex voice with local Silero VAD, durable Symphony background runs, an always-on-top desktop orb, Jev accessibility computer and browser use, 3D action overlays, local Markdown notes, and a calendar. Open source.',
+    'Talk it through with live duplex voice and local Silero VAD while Symphony runs research, browser, and desktop tasks in the background. Local Markdown notes, calendar automations, and OS keychain credentials.',
   icons: { icon: `${basePath}/app/favicon.svg` },
 };
 
@@ -23,10 +23,15 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)" />
         <link rel="preload" as="image" href={`${basePath}/stage/stage-day.webp`} media="(prefers-color-scheme: light)" />
         <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <a className="skip-link" href="#main">Skip to content</a>
+        {children}
+      </body>
     </html>
   );
 }
