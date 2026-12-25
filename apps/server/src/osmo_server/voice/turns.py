@@ -76,8 +76,19 @@ BARGE_IN = "barge-in"
 # transcription, a closed voice session) before it is dropped.
 UNHEARD_WAIT_S = 10.0
 # Tools whose result needs no answer when the answer that called them already said something:
-# "I'll look into it" is enough, and a second line after run_agent returns only repeats it.
+# "I'll look into it" is enough, and a second line after run_agent returns only repeats it. A picture (mode draw) is
+# the exception: it goes with an answer, and what was said before the call may only have led up to it.
 ANNOUNCED_TOOLS = frozenset({"run_agent"})
+
+
+def announced(call: ToolCall) -> bool:
+    if call.name not in ANNOUNCED_TOOLS:
+        return False
+    try:
+        args = json.loads(call.arguments or "{}")
+    except ValueError:
+        return True
+    return not (isinstance(args, dict) and args.get("mode") == "draw")
 
 
 @dataclass
@@ -276,7 +287,7 @@ class VoiceTurns:
             await voice.add_tool_result(call.call_id, await self.calls.run(call))
         if self.barge_ins != barge_ins:
             return  # the user spoke meanwhile: the answer server VAD starts for that sees the results
-        if spoke and all(call.name in ANNOUNCED_TOOLS for call in calls):
+        if spoke and all(announced(call) for call in calls):
             await self.turn_over()
         else:
             await voice.respond()

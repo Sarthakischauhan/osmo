@@ -4,18 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import queue
 from collections.abc import AsyncGenerator
 from typing import Any
 
+import pytest
 from conftest import FakeGrok
 from core_ai.types import Message, StreamEvent
-from test_agents import Step
+from core_harness import ControlPlaneEvent
+from test_agent_phases import runs_with_observer
+from test_agents import Step, told
 from test_desktop import SCREEN, SeeingAgent, desktop_client, finished, screenshot
-from test_session import call, next_event, say, start, tool_output
+from test_session import answer, call, next_event, say, start, tool_output
 
 from osmo_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, ComputerTool, Desktops, DesktopSession
 from osmo_server.agent.link import MODE, RUN_ID, RUN_THREAD
 from osmo_server.agent.modes import run_mode
+from osmo_server.agent.runs import SAY_WHILE_DRAWING, SAY_WITHOUT_DRAWING, STILL_DRAWING
 from osmo_server.protocol import DesktopRequest
 
 
@@ -41,6 +46,7 @@ class RecordingAgent(SeeingAgent):
 def test_a_run_without_a_mode_is_a_default_run() -> None:
     assert run_mode({}) == "default"
     assert run_mode({MODE: "computer"}) == "computer"
+    assert run_mode({MODE: "draw"}) == "draw"
     assert run_mode({MODE: "something-new"}) == "default"
 
 
@@ -199,3 +205,76 @@ def test_the_computer_subagent_asks_for_approval_like_its_run(grok: FakeGrok) ->
             if event["type"] == "agent.update" and event["status"] not in ("running", "waiting_approval"):
                 break
         assert event["status"] == "completed" and event["result"] == "You denied the click."
+
+
+# ------------------------------------------------------------------ a picture beside the answer
+
+PICTURE = {"kind": "svg", "code": '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="#c33"/></svg>', "at": {"x": 0.8, "y": 0.45}, "height": 0.4, "label": "The heart"}
+HEART = {"task": "A heart cut open, with its four chambers named", "mode": "draw"}
+
+
+def test_a_picture_goes_beside_the_spoken_answer_and_ends_without_a_word(grok: FakeGrok) -> None:
+    agent = RecordingAgent([Step(tool="screen_draw", arguments=json.dumps(PICTURE)), Step(text="Drew a heart.")])
+    with desktop_client(agent) as client, client.websocket_connect("/ws") as ws:
+        start(ws, grok)
+        ws.send_json({"type": "desktop.configure", "enabled": True})
+        say(grok, "How does the heart work?")
+        call(grok, "run_agent", HEART, "picture")
+        output = tool_output(grok)
+        assert output["status"] == "running" and output["say"] == SAY_WHILE_DRAWING
+        answer(grok, "It is two pumps side by side.", "spoken")
+
+        request = next_event(ws, "desktop.request")
+        assert request["action"]["action"] == "annotate" and request["action"]["annotation"]["label"] == "The heart"
+        ws.send_json({"type": "desktop.result", "requestId": request["requestId"], "result": {"shown": True}})
+        assert finished(ws)["status"] == "completed"
+        assert told(grok, f"[agent {output['run_id']}]").endswith("done: Drew a heart.")
+        with pytest.raises(queue.Empty):
+            grok.next_of("response.create", timeout=0.3)
+    assert agent.tools[0] == ["screen_draw"]
+    assert agent.prompts[0].startswith("You are Osmo's illustrator.")
+
+
+def test_a_picture_that_fails_is_not_spoken_about() -> None:
+    runs, observer = runs_with_observer()
+    runs.modes["r1"] = "draw"
+    asyncio.run(runs.on_event("r1", ControlPlaneEvent.typed("run_failed", {"message": "boom"})))
+    assert [(notice.tag, notice.text) for notice in observer.told] == [("silent", "[agent r1] failed: boom")]
+
+
+def test_a_picture_that_cannot_be_drawn_leaves_the_answer_in_words(grok: FakeGrok) -> None:
+    with desktop_client(RecordingAgent([])) as client, client.websocket_connect("/ws") as ws:
+        start(ws, grok)
+        say(grok, "How does the heart work?")
+        call(grok, "run_agent", HEART, "picture")
+        assert tool_output(grok) == {"error": NOT_ENABLED, "say": SAY_WITHOUT_DRAWING}
+        assert client.get("/api/runs").json()["runs"] == []
+
+
+def test_a_picture_never_interrupts_work_on_the_screen_or_another_picture(grok: FakeGrok) -> None:
+    agent = RecordingAgent([Step(text="Notes is open."), Step(text="Drew nothing."), Step(text="Safari is open.")])
+    agent.gate.clear()
+    with desktop_client(agent) as client, client.websocket_connect("/ws") as ws:
+        start(ws, grok)
+        ws.send_json({"type": "desktop.configure", "enabled": True})
+        say(grok, "Open Notes")
+        call(grok, "run_agent", {"task": "Open Notes", "mode": "computer"}, "screen")
+        working = tool_output(grok)["run_id"]
+        say(grok, "How does the heart work?")
+        call(grok, "run_agent", HEART, "refused")
+        assert tool_output(grok) == {"error": SCREEN_BUSY.format(holder=working), "say": SAY_WITHOUT_DRAWING}
+        agent.gate.set()
+        assert finished(ws)["result"] == "Notes is open."
+
+        agent.gate.clear()
+        say(grok, "How does the heart work?")
+        call(grok, "run_agent", HEART, "picture")
+        assert tool_output(grok)["status"] == "running"
+        say(grok, "And the lungs?")
+        call(grok, "run_agent", {"task": "Lungs filling with air", "mode": "draw"}, "second")
+        assert tool_output(grok) == {"error": STILL_DRAWING, "say": SAY_WITHOUT_DRAWING}
+        say(grok, "Open Safari")
+        call(grok, "run_agent", {"task": "Open Safari", "mode": "computer"}, "after")
+        assert tool_output(grok)["status"] == "running"
+        agent.gate.set()
+        assert {finished(ws)["status"], finished(ws)["status"]} == {"completed"}
