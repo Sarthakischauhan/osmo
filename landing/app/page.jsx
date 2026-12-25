@@ -1,4 +1,5 @@
 import HeroDemo from './hero-demo';
+import WorkspaceCarousel from './workspace-carousel';
 import CopyCommand from './copy-command';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -11,77 +12,9 @@ const docs = {
   contributing: `${github}/blob/main/CONTRIBUTING.md`,
 };
 
-const bands = [
-  {
-    name: 'thread',
-    flip: false,
-    position: '30% 60%',
-    label: 'localhost:5173',
-    title: 'Speak naturally, keep the transcript',
-    body: 'Local Silero VAD v5 handles 150\u00a0ms barge-in and music ducking on-device while every voice turn streams into a thread you can search and revisit.',
-    cta: 'How voice & VAD work',
-    href: `${docs.architecture}#voice-and-session-flow`,
-    alt: "An Osmo thread showing a spoken question about voice latency and Osmo's transcribed answer",
-    narrow: true,
-    window: { '--ox': '256px', '--oxm': '262px', '--h': '620px' },
-  },
-  {
-    name: 'research',
-    flip: true,
-    position: '70% 40%',
-    label: 'localhost:5173',
-    title: 'Delegate the slow part',
-    body: 'Hand research, GitHub PRs, and multi-tab browser work to durable Symphony runs that keep a live plan, ask when stuck, and carry context forward while you talk.',
-    cta: 'Background runs',
-    href: `${docs.architecture}#background-work`,
-    alt: 'Osmo delegating a WebRTC versus WebSocket comparison to a background Symphony run, marked completed',
-    narrow: true,
-    window: { '--ox': '300px', '--oxm': '262px', '--h': '540px' },
-  },
-  {
-    name: 'tasks',
-    flip: false,
-    position: '15% 75%',
-    label: 'localhost:5173/#tasks',
-    title: 'Approvals and takeover in Tasks',
-    body: 'Inspect every run and approve risky actions before they execute. Take over the browser for bot checks anytime—runs cut off by a restart are marked interrupted, never lost.',
-    cta: 'Approvals & recovery',
-    href: `${docs.configuration}#approvals-and-status`,
-    alt: 'The Tasks screen with a task composer and a completed background run',
-    narrow: false,
-    window: { '--ox': '420px', '--oxm': '460px', '--h': '580px' },
-  },
-  {
-    name: 'notes',
-    flip: true,
-    position: '85% 45%',
-    label: 'localhost:5173/#notes',
-    title: 'Plain Markdown that links your workspace',
-    body: 'Osmo reads your local vaults by default and asks before writing. Organize with YAML tags and clickable [[chat]], [[event]], and [[automation]] chips.',
-    cta: 'Notes & vaults',
-    href: `${docs.configuration}#notes-and-vaults`,
-    alt: 'The Notes screen with the Voice tuning Markdown note open in the editor',
-    narrow: false,
-    window: { '--ox': '256px', '--oxm': '256px', '--h': '600px' },
-  },
-  {
-    name: 'calendar',
-    flip: false,
-    position: '50% 80%',
-    label: 'localhost:5173/#calendar',
-    title: 'A calendar that starts work',
-    body: 'Ask what is on today or attach automations to events that launch ordinary Symphony runs, send notifications, or append to a note on schedule.',
-    cta: 'Calendar automations',
-    href: `${docs.configuration}#calendar-and-automations`,
-    alt: 'The Calendar week view with a design review, focus block, and 1:1',
-    narrow: false,
-    window: { '--ox': '256px', '--oxm': '256px', '--h': '600px' },
-  },
-];
-
 const providers = [
   {
-    name: 'xAI Grok',
+    name: 'xAI',
     tag: 'Default voice',
     path: 'M12.4579 15.6036L26.1529 35H20.0656L6.37059 15.6036H12.4579ZM12.4524 26.3764L15.4974 30.6909L12.4551 35H6.36377L12.4524 26.3764ZM33.6365 7.15727V35H28.647V14.2236L33.6365 7.15727ZM33.6365 5L20.0656 24.2205L17.0206 19.9073L27.5451 5H33.6365Z',
   },
@@ -96,79 +29,59 @@ const providers = [
     path: 'M26.9568 9.88184H22.1265L30.7753 31.7848H35.4917L26.9568 9.88184ZM13.028 9.88184L4.4917 31.7848H9.32203L11.2305 27.1793H20.2166L22.0126 31.6724H26.8444L18.0832 9.88184H13.028ZM12.5783 23.1361L15.4987 15.3853L18.5315 23.1361H12.5783Z',
   },
   {
-    name: 'Google Gemini',
+    name: 'Gemini',
     tag: 'Voice & agent',
     path: 'M37 20.034C27.8809 20.5837 20.5808 27.8809 20.0326 37H19.966C19.4163 27.8809 12.1177 20.5837 3 20.034V19.9674C12.1191 19.4163 19.4163 12.1191 19.966 3H20.0326C20.5822 12.1191 27.8809 19.4163 37 19.9674V20.034Z',
   },
 ];
 
-const architectureCards = [
+const architecture = [
   {
     pkg: 'apps/server',
-    title: 'osmo_server on Symphony',
-    body: 'FastAPI session server wired to Symphony core_ai, core_harness, and core_server. Threads and runs persist in SQLite (~/.config/osmo/osmo.db).',
+    title: 'osmo_server',
+    line: 'FastAPI on Symphony core_ai, core_harness, core_server, and SQLite.',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="3" y="3.5" width="14" height="5" rx="1.5" />
+        <rect x="3" y="11.5" width="14" height="5" rx="1.5" />
+        <circle cx="6.2" cy="6" r=".8" fill="currentColor" />
+        <circle cx="6.2" cy="14" r=".8" fill="currentColor" />
+      </svg>
+    ),
   },
   {
     pkg: 'apps/desktop',
-    title: 'Two windows, isolated API',
-    body: 'Electron hosts the full workspace and floating orb on one session. A per-launch stdin token gates cookies, WebSockets, and tray headers.',
+    title: 'Electron host',
+    line: 'Full window + orb on one session, gated by per-launch stdin token.',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="2.5" y="3.5" width="15" height="10.5" rx="1.8" />
+        <path d="M7 16.5h6M10 14v2.5" strokeLinecap="round" />
+      </svg>
+    ),
   },
   {
     pkg: 'packages/composer',
-    title: 'On-device audio pipeline',
-    body: '24\u00a0kHz PCM capture, bundled Silero VAD v5 ONNX/WASM, and EchoGuard keep playback and music from triggering false turns.',
+    title: 'Local audio & VAD',
+    line: '24\u00a0kHz PCM, bundled Silero VAD v5 ONNX/WASM, and EchoGuard.',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <path d="M4 10v0M7 6.5v7M10 4v12M13 6.5v7M16 10v0" strokeLinecap="round" />
+      </svg>
+    ),
   },
   {
     pkg: 'credentials & logins',
-    title: 'OS keychain, model-blind fill',
-    body: 'Fernet-encrypted credentials keyed in macOS Keychain, Windows Credential Manager, or Secret Service. Saved logins fill without exposing secrets to the model.',
+    title: 'OS keychain store',
+    line: 'Fernet keys in OS keychain; saved logins fill without the model.',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="4" y="9" width="12" height="8" rx="1.8" />
+        <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+      </svg>
+    ),
   },
 ];
-
-function FeatureBand({ band }) {
-  const style = {
-    '--x': '40px',
-    '--y': '44px',
-    '--w': '1440px',
-    ...band.window,
-  };
-  const capture = (suffix) => `${basePath}/captures/win-${band.name}-${suffix}.webp`;
-
-  return (
-    <article className={`band${band.flip ? ' flip' : ''}${band.narrow ? ' n' : ''}`}>
-      <div className="band-copy">
-        <h2>{band.title}</h2>
-        <p>{band.body}</p>
-        <a className="inline-link" href={band.href}>{band.cta} &rarr;</a>
-      </div>
-      <div className="band-media">
-        <div className="stage" style={{ backgroundPosition: band.position }}>
-          <div className="window" style={style}>
-            <div className="chrome">
-              <div className="dots" aria-hidden="true"><i /><i /><i /></div>
-              <div className="url" translate="no">{band.label}</div>
-            </div>
-            <div className="screen">
-              {['light', 'dark'].map((theme) => (
-                <picture key={theme}>
-                  {band.narrow && <source media="(max-width: 700px)" srcSet={capture(`n-${theme}`)} />}
-                  <img
-                    className={theme === 'light' ? 'v-l-d' : 'v-d-d'}
-                    src={capture(theme)}
-                    alt={band.alt}
-                    width={1440}
-                    height={900}
-                    loading="lazy"
-                  />
-                </picture>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </article>
-  );
-}
 
 export default function Home() {
   return (
@@ -180,7 +93,7 @@ export default function Home() {
             <div className="nav-center">
               <a href="#workspace">Workspace</a>
               <a href="#desktop">Desktop</a>
-              <a href="#architecture">Architecture</a>
+              <a href="#architecture">Stack</a>
               <a href={docs.gettingStarted}>Docs</a>
             </div>
             <div className="nav-actions">
@@ -196,30 +109,32 @@ export default function Home() {
           <h1>Talk it through. <span>Osmo does the legwork while you keep talking.</span></h1>
           <div className="hero-actions">
             <a className="pill" href="#quickstart">Run locally &rarr;</a>
-            <a className="pill ghost" href={github}>View on GitHub</a>
+            <a className="pill ghost" href={github}>GitHub</a>
           </div>
         </section>
 
         <HeroDemo basePath={basePath} />
 
-        <section className="wrap bands" id="workspace" aria-label="Workspace features">
-          {bands.map((band) => <FeatureBand key={band.name} band={band} />)}
+        <section className="wrap section-gap" id="workspace" aria-labelledby="workspace-heading">
+          <WorkspaceCarousel basePath={basePath} />
         </section>
 
-        <section className="wrap frontier" id="desktop" aria-labelledby="desktop-heading">
+        <section className="wrap section-gap" id="desktop" aria-labelledby="desktop-heading">
           <h2 className="section-title" id="desktop-heading">Built for your desktop</h2>
+          <p className="section-lead">Floating orb, accessibility-first screen control, and local credentials.</p>
+
           <div className="frontier-grid">
             <article className="frontier-card">
               <div className="frontier-copy">
-                <h3>Always-on-top floating orb</h3>
-                <p>One Symphony session shared across the full window and floating orb (<span translate="no">⌘&nbsp;⇧&nbsp;O</span>). Moods show running tasks, approvals, and errors at a glance.</p>
+                <h3>Floating orb</h3>
+                <p>One session across two windows (<span translate="no">⌘&nbsp;⇧&nbsp;O</span>) with live task moods.</p>
                 <a className="inline-link" href={docs.desktop}>Desktop app &rarr;</a>
               </div>
-              <div className="mini-stage" aria-hidden="true">
-                <div className="mini-orb-scene">
+              <div className="mini-stage stage-backdrop" style={{ backgroundPosition: '20% 45%' }} aria-hidden="true">
+                <div className="mini-float mini-orb-scene">
                   <div className="mini-orb-bar">
                     <span className="mini-badge">Needs you</span>
-                    <span className="mini-bar-text">Approve write to notes/launch.md</span>
+                    <span className="mini-bar-text" translate="no">notes/launch.md</span>
                   </div>
                   <div className="mini-orb-row">
                     <div className="mini-orb-wrap">
@@ -229,8 +144,8 @@ export default function Home() {
                     </div>
                     <div className="mini-states" translate="no">
                       <span>Running · satellite</span>
-                      <span>Approval · pulsing ring</span>
-                      <span>Idle · slow breath</span>
+                      <span>Approval · ring</span>
+                      <span>Idle · breath</span>
                     </div>
                   </div>
                 </div>
@@ -239,12 +154,12 @@ export default function Home() {
 
             <article className="frontier-card">
               <div className="frontier-copy">
-                <h3>Accessibility-first screen control</h3>
-                <p><span translate="no">Jev</span> acts directly on macOS Accessibility controls and <span translate="no">CDP browser_do</span>, streams changed frames, yields when you grab the mouse, and draws 3D overlays.</p>
+                <h3>Jev screen control</h3>
+                <p>macOS Accessibility, <span translate="no">CDP browser_do</span>, frame streaming, and 3D overlays.</p>
                 <a className="inline-link" href={`${docs.architecture}#background-work`}>Screen intelligence &rarr;</a>
               </div>
-              <div className="mini-stage" aria-hidden="true">
-                <div className="mini-jev-scene" translate="no">
+              <div className="mini-stage stage-backdrop" style={{ backgroundPosition: '60% 35%' }} aria-hidden="true">
+                <div className="mini-float mini-jev-scene" translate="no">
                   <div className="mini-jev-top">
                     <span className="mini-dot" /><span className="mini-dot" /><span className="mini-dot" />
                     <span className="mini-jev-label">screen_stream · 1-run lock</span>
@@ -252,15 +167,15 @@ export default function Home() {
                   <div className="mini-jev-body">
                     <div className="mini-ax-row">
                       <span>AXButton</span>
-                      <span className="mini-ax-target">Create Pull Request</span>
+                      <span className="mini-ax-target">Create PR</span>
                     </div>
                     <div className="mini-overlay-pill">
                       <span className="mini-cursor" />
-                      <span>Click · Create Pull Request</span>
+                      <span>Click · Create PR</span>
                     </div>
                     <div className="mini-jev-meta">
                       <span>macOS AX</span>
-                      <span>CDP browser_do</span>
+                      <span>browser_do</span>
                       <span>screen_draw</span>
                     </div>
                   </div>
@@ -270,12 +185,12 @@ export default function Home() {
 
             <article className="frontier-card">
               <div className="frontier-copy">
-                <h3>Every model, local credentials</h3>
-                <p>Connect xAI, OpenAI, Anthropic, Gemini, OpenRouter PKCE, or Vercel OAuth. Keys stay in your OS keychain; saved logins fill without reaching the model.</p>
+                <h3>Multi-provider, local keys</h3>
+                <p>Connect API keys or OAuth; secrets stay in your OS keychain.</p>
                 <a className="inline-link" href={docs.configuration}>Providers &amp; security &rarr;</a>
               </div>
-              <div className="mini-stage" aria-hidden="true">
-                <div className="mini-picker" translate="no">
+              <div className="mini-stage stage-backdrop" style={{ backgroundPosition: '80% 65%' }} aria-hidden="true">
+                <div className="mini-float mini-picker" translate="no">
                   {providers.map((p) => (
                     <div className="mini-picker-row" key={p.name}>
                       <svg width="15" height="15" viewBox="0 0 40 40">
@@ -292,31 +207,37 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="wrap arch-section" id="architecture" aria-labelledby="arch-heading">
+        <section className="wrap section-gap" id="architecture" aria-labelledby="arch-heading">
           <div className="arch-head">
-            <h2 className="section-title" id="arch-heading">Under the hood</h2>
-            <a className="inline-link" href={docs.architecture}>Read architecture &rarr;</a>
+            <div>
+              <h2 className="section-title" id="arch-heading">Under the hood</h2>
+              <p className="section-lead">Local Python server on Symphony, native Electron host, on-device VAD.</p>
+            </div>
+            <a className="inline-link" href={docs.architecture}>Architecture &rarr;</a>
           </div>
           <div className="arch-grid">
-            {architectureCards.map((item) => (
+            {architecture.map((item) => (
               <article className="arch-card" key={item.pkg}>
-                <p className="arch-pkg" translate="no">{item.pkg}</p>
+                <div className="arch-top">
+                  <span className="arch-icon">{item.icon}</span>
+                  <span className="arch-pkg" translate="no">{item.pkg}</span>
+                </div>
                 <h3>{item.title}</h3>
-                <p className="arch-body">{item.body}</p>
+                <p className="arch-body">{item.line}</p>
               </article>
             ))}
           </div>
         </section>
 
-        <section className="wrap bottom-cta" id="quickstart" aria-labelledby="quickstart-heading">
-          <h2 id="quickstart-heading">Run Osmo locally.</h2>
-          <p className="cta-sub">
-            Open source and self-hosted. Install with <code translate="no">Bun</code> and <code translate="no">uv</code> (Python 3.12), then add your xAI key in the Providers UI.
+        <section className="wrap section-gap quickstart-section" id="quickstart" aria-labelledby="quickstart-heading">
+          <h2 className="section-title lg" id="quickstart-heading">Run Osmo locally.</h2>
+          <p className="section-lead">
+            Needs <code translate="no">Bun</code> and <code translate="no">uv</code> (Python 3.12). Add your xAI key in the Providers UI.
           </p>
           <CopyCommand />
           <div className="cta-actions">
-            <a className="pill" href={docs.gettingStarted}>Read getting started &rarr;</a>
-            <a className="pill ghost" href={github}>View on GitHub</a>
+            <a className="pill" href={docs.gettingStarted}>Getting started &rarr;</a>
+            <a className="pill ghost" href={github}>GitHub</a>
           </div>
         </section>
       </main>
@@ -329,17 +250,17 @@ export default function Home() {
               <a href="#workspace">Voice &amp; Silero VAD</a>
               <a href="#workspace">Symphony Runs</a>
               <a href="#workspace">Markdown Notes</a>
-              <a href="#workspace">Calendar Automations</a>
+              <a href="#workspace">Calendar</a>
             </div>
             <div>
               <h4>Desktop</h4>
               <a href="#desktop">Floating Orb</a>
               <a href="#desktop">Jev Accessibility</a>
-              <a href="#desktop">3D Action Overlay</a>
+              <a href="#desktop">3D Overlay</a>
               <a href={docs.desktop}>Desktop Setup</a>
             </div>
             <div>
-              <h4>Documentation</h4>
+              <h4>Docs</h4>
               <a href={docs.gettingStarted}>Getting Started</a>
               <a href={docs.configuration}>Configuration</a>
               <a href={docs.architecture}>Architecture</a>
