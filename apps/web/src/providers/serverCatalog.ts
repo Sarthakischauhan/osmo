@@ -25,7 +25,7 @@ async function json(fetcher: Fetcher, url: string, signal?: AbortSignal): Promis
 }
 
 /** Both catalog requests; rejects when either fails or answers an unexpected shape. */
-export async function fetchCatalog(fetcher: Fetcher, signal?: AbortSignal): Promise<ServerCatalog> {
+async function fetchCatalog(fetcher: Fetcher, signal?: AbortSignal): Promise<ServerCatalog> {
   const [modelsBody, providersBody] = await Promise.all([json(fetcher, "/voice-models", signal), json(fetcher, "/providers", signal)]);
   const models = serverEventSchema.parse(modelsBody);
   if (models.type !== "models") throw new Error(`/voice-models answered a ${models.type} event`);

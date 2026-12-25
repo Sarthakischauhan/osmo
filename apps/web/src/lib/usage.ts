@@ -2,7 +2,7 @@ import { type UsageRecord, usageRecordSchema } from "@osmo/composer";
 import { z } from "zod";
 
 /** `GET /api/usage`: what voice responses and agent turns used, newest first. */
-export const usageListSchema = z.object({ since: z.number(), usage: z.array(usageRecordSchema) });
+const usageListSchema = z.object({ since: z.number(), usage: z.array(usageRecordSchema) });
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 

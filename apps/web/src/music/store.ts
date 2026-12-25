@@ -13,7 +13,7 @@ export const DUCK_GAIN = 0.25;
 export const DUCK_DOWN_MS = 150;
 export const DUCK_UP_MS = 400;
 export const RAMP_STEP_MS = 16;
-export const DEFAULT_VOLUME = 70;
+const DEFAULT_VOLUME = 70;
 
 /** One way of playing a track: it plays what it loads, at `gain` (0..1, volume and ducking already applied). */
 export interface MusicEngine {

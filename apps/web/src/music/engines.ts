@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { EngineFactory, MusicEngine } from "./store";
 
 /** Local files: an audio element on the server's range-streaming route (`/api/music/local/{id}`). */
-export class LocalEngine implements MusicEngine {
+class LocalEngine implements MusicEngine {
   private readonly audio: HTMLAudioElement;
 
   constructor(audio: HTMLAudioElement = new Audio()) {
@@ -64,7 +64,7 @@ export function spotifyProblem(kind: "initialization_error" | "authentication_er
   return `Spotify could not play this: ${message}`;
 }
 
-export class SpotifyEngine implements MusicEngine {
+class SpotifyEngine implements MusicEngine {
   private handlers: { ended: () => void; failed: (message: string) => void } | undefined;
 
   listen(handlers: { ended: () => void; failed: (message: string) => void }): void {

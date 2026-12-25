@@ -5,7 +5,7 @@ export type AppView = "chat" | "tasks" | "calendar" | "notes";
 const VIEWS: readonly AppView[] = ["chat", "tasks", "calendar", "notes"];
 
 /** The screen the URL's hash names, or the conversation. */
-export function initialView(): AppView {
+function initialView(): AppView {
   const hash = window.location.hash.slice(1);
   return VIEWS.find((view) => view === hash) ?? "chat";
 }

@@ -12,7 +12,7 @@ export const loginStartedSchema = z.object({
 });
 export type LoginStarted = z.infer<typeof loginStartedSchema>;
 
-export const loginStateSchema = z.object({
+const loginStateSchema = z.object({
   status: z.enum(["pending", "connected", "failed", "cancelled"]),
   error: z.string().default(""),
 });

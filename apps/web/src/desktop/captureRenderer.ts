@@ -14,7 +14,7 @@ import type { CaptureBridge, CaptureFrame, CaptureOptions } from "./captureBridg
 export const PROBE_WIDTH = 96;
 export const PROBE_HEIGHT = 54;
 /** A probe pixel counts as changed past this much (0..255 grey); smaller is compression and cursor blink noise. */
-export const PIXEL_THRESHOLD = 12;
+const PIXEL_THRESHOLD = 12;
 
 /** How much of the screen changed between two grey probes (one byte a pixel): the share of pixels that moved. */
 export function motionBetween(previous: Uint8Array | undefined, next: Uint8Array, threshold = PIXEL_THRESHOLD): number {
