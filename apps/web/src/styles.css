@@ -528,10 +528,6 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-provider-connections summary { color: var(--muted-foreground); font-size: 12px; padding: 4px 0; cursor: pointer; }
 .osmo-provider-connections button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none; padding: 6px 0; font-size: 12px; cursor: pointer; }
 .osmo-provider-connections button span { color: var(--fg-tertiary); font-size: 11px; }
-.osmo-appearance { display: flex; gap: 8px; }
-.osmo-appearance button { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; border: 1px solid transparent; border-radius: var(--radius-button); background: none; color: var(--muted-foreground); padding: 7px; font-size: 12px; cursor: pointer; }
-.osmo-appearance button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); border-color: var(--border); }
-.osmo-appearance .osmo-ascii { font-size: 2.5px; line-height: 1.15; opacity: 1; }
 .osmo-card-art { float: right; font-size: 9px; margin: 0 0 12px 20px; }
 
 /* Symphony task workbench */

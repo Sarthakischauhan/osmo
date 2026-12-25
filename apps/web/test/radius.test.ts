@@ -29,7 +29,6 @@ describe("border radii", () => {
     ".osmo-thread-action",
     ".osmo-list-row",
     ".desktop-support",
-    ".osmo-appearance button",
     ".osmo-card-actions button",
     ".canvas.chat-root .chat-question button",
     ".canvas.chat-root .chat-subagent-inspect",
