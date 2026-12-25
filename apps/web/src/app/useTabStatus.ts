@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import type { OrbMode } from "@osmo/osmo-composer";
-import type { Theme } from "@/appearance";
+import type { OrbMode } from "@osmo/composer";
+import type { Theme } from "@/lib/appearance";
 
 const LABELS: Record<OrbMode, string> = {
   connecting: "Connecting",

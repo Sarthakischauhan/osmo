@@ -1,16 +1,15 @@
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-export function pythonRuntime(resourcesPath = process.resourcesPath) {
+function pythonRuntime(resourcesPath = process.resourcesPath) {
   if (process.env.OSMO_DESKTOP_PYTHON) return { executable: process.env.OSMO_DESKTOP_PYTHON, home: undefined };
   const bundledRoot = resourcesPath ? path.join(resourcesPath, 'python') : '';
   const bundled = bundledRoot && path.join(bundledRoot, process.platform === 'win32' ? 'python.exe' : 'bin/python3.12');
   if (bundled && existsSync(bundled)) return { executable: bundled, home: bundledRoot };
-  const venv = path.join(root, 'apps/symphony-server/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const venv = path.join(root, 'apps/server/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   if (existsSync(venv)) return { executable: venv, home: undefined };
   return { executable: process.platform === 'win32' ? 'python' : 'python3', home: undefined };
 }
@@ -34,8 +33,8 @@ export async function trustedServer(origin, token) {
 }
 
 // The header, cookie and WebSocket subprotocol the server's LocalAccess accepts the token in (local_access.py).
-export const TOKEN_HEADER = 'X-Osmo-Desktop-Token';
-export const TOKEN_COOKIE = 'osmo_token';
+const TOKEN_HEADER = 'X-Osmo-Desktop-Token';
+const TOKEN_COOKIE = 'osmo_token';
 const SOCKET_PROTOCOL = 'osmo';
 const TOKEN_PROTOCOL_PREFIX = 'osmo-token.';
 
@@ -59,7 +58,7 @@ export function withToken(init, token) {
 
 /** The server's own default categories (notes, calendar, music and GitHub among them) plus Osmo's own browser and
  * control of this computer: without `browser` the agent had no way onto a web page but the user's screen.
- * Keep in step with DEFAULT_TOOL_CATEGORIES in symphony_server/settings.py: a category missing here is a tool the
+ * Keep in step with DEFAULT_TOOL_CATEGORIES in osmo_server/settings.py: a category missing here is a tool the
  * desktop app's voice model and agent silently lack. */
 export const DEFAULT_TOOLS = 'search,osmo,vault,calendar,music,github,browser,desktop';
 
@@ -75,13 +74,13 @@ export async function startServer({ packaged, resourcesPath, origin, token = pro
   if (!token) throw new Error('OSMO_DESKTOP_TOKEN is required before the desktop app can trust its server');
   if (await trustedServer(origin, token)) return { stop() {}, token };
   if (origin !== 'http://127.0.0.1:8787') throw new Error(`Start your Osmo server at ${origin}`);
-  const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'apps/symphony-server');
+  const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'apps/server');
   const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'apps/web/dist');
   if (!existsSync(path.join(web, 'index.html'))) throw new Error('Build the web client with make build before starting the desktop app');
   const python = pythonRuntime(resourcesPath);
   // Native input subprocesses use the same runtime as the server.
   if (python.home) process.env.PYTHONHOME = python.home;
-  const child = spawn(python.executable, ['-m', 'symphony_server', '--host', '127.0.0.1', '--port', '8787'], {
+  const child = spawn(python.executable, ['-m', 'osmo_server', '--host', '127.0.0.1', '--port', '8787'], {
     cwd: server,
     stdio: ['pipe', 'inherit', 'pipe'],
     env: serverEnvironment(process.env, { ...(python.home ? { PYTHONHOME: python.home } : {}),

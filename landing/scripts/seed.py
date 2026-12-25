@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from symphony_server.storage import SQLiteStorage, AgentRunRecord
+from osmo_server.storage import SQLiteStorage, AgentRunRecord
 
 db = SQLiteStorage(Path(os.environ["OSMO_DATABASE_FILE"]))
 

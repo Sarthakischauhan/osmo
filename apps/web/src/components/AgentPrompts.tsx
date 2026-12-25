@@ -1,4 +1,4 @@
-import type { AgentPlanStep } from "@osmo/osmo-composer";
+import type { AgentPlanStep } from "@osmo/composer";
 import { ArrowUp, Check, Circle, CircleDot, CircleSlash, LoaderCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { replyToRun, sendNote } from "@/lib/runs";

@@ -1,4 +1,4 @@
-import type { Thread } from "@osmo/osmo-composer";
+import type { Thread } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { groupThreads, insertAfter, relativeTime, threadApi } from "../src/lib/threads";
 

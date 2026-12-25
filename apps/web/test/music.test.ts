@@ -1,6 +1,5 @@
-import type { Track } from "@osmo/osmo-composer";
+import type { Track } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
-import { initials } from "../src/components/MusicMini";
 import { spotifyProblem } from "../src/music/engines";
 import { reportable } from "../src/music/player";
 import { DUCK_DOWN_MS, DUCK_GAIN, DUCK_UP_MS, MusicPlayer, RAMP_STEP_MS, type MusicEngine } from "../src/music/store";
@@ -152,14 +151,7 @@ describe("the music player", () => {
   });
 });
 
-describe("the mini player", () => {
-  it("shows initials when a track has no cover", () => {
-    expect(initials("The xx", "Crystal")).toBe("xx");
-    expect(initials("Bonobo", "Kerala")).toBe("BO");
-    expect(initials("Massive Attack", "Teardrop")).toBe("MA");
-    expect(initials("", "Untitled")).toBe("UN");
-  });
-
+describe("Spotify problems", () => {
   it("says why Spotify cannot play in plain words", () => {
     expect(spotifyProblem("initialization_error", "no device")).toMatch(/Spotify app/);
     expect(spotifyProblem("authentication_error", "")).toMatch(/connect Spotify again/);

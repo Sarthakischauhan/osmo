@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { OsmoSession } from "@osmo/osmo-composer";
+import type { OsmoSession } from "@osmo/composer";
 import { musicPlayer, reportable } from "@/music/player";
 
 /** The server's music_status reads what the player last reported: report changes, and what plays when a call connects. Ducking follows Osmo's voice. */

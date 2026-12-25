@@ -1,9 +1,9 @@
-import { agentRunStatusSchema, threadSchema, type Thread } from "@osmo/osmo-composer";
+import { agentRunStatusSchema, threadSchema, type Thread } from "@osmo/composer";
 import { z } from "zod";
 
 /** The server's stored threads (`/api/threads`, SQLite): the sidebar and the home screen's Recent. */
 
-export const messageSchema = z.object({
+const messageSchema = z.object({
   id: z.number(),
   threadId: z.string(),
   role: z.enum(["user", "assistant", "agent"]),
@@ -23,7 +23,7 @@ export const agentRunSchema = z.object({
 });
 export type AgentRun = z.infer<typeof agentRunSchema>;
 
-export const threadDetailSchema = z.object({
+const threadDetailSchema = z.object({
   thread: threadSchema,
   messages: z.array(messageSchema),
   runs: z.array(agentRunSchema),
@@ -70,7 +70,7 @@ function startOfDay(ms: number): number {
 }
 
 /** Which sidebar group a thread last updated at `updatedAt` (seconds) falls in. */
-export function threadGroup(updatedAt: number, now: number): ThreadGroup {
+function threadGroup(updatedAt: number, now: number): ThreadGroup {
   const today = startOfDay(now);
   const at = updatedAt * 1000;
   if (at >= today) return "Today";

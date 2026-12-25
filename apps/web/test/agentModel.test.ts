@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SpendSection } from "../src/components/AgentModelDialog";
 import { describe, expect, it } from "vitest";
-import { type ModelOption, agentModelApi, agentModelStateSchema, groupOptions, modelName, priceLine } from "../src/agentModel";
+import { type ModelOption, agentModelApi, agentModelStateSchema, groupOptions, modelName, priceLine } from "../src/providers/agentModel";
 
 const option = (id: string, provider: string, providerLabel: string, via: ModelOption["via"] = "api_key"): ModelOption => ({
   id,

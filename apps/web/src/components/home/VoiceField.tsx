@@ -1,4 +1,4 @@
-import type { OrbMode } from "@osmo/osmo-composer";
+import type { OrbMode } from "@osmo/composer";
 import { useEffect, useRef } from "react";
 
 /** Grid pitch, ripple speed (px/s) and ring width, in CSS pixels. */

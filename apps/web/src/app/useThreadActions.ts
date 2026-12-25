@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 import { toast } from "sonner";
-import type { Thread } from "@osmo/osmo-composer";
+import type { Thread } from "@osmo/composer";
 import { insertAfter, threadApi } from "@/lib/threads";
 
 const api = threadApi();

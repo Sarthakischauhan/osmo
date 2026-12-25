@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
-import type { AgentRunStatus, ServerEvent } from "@osmo/osmo-composer";
+import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalPrompt } from "../src/components/ApprovalPrompt";
 import { activeBar, activeMark, computeScrollMetrics, SCROLL_BARS } from "../src/components/ScrollDirectionBar";
-import { FloatingOrb } from "../src/FloatingOrb";
-import { agentActivity } from "../src/compact";
-import { emptyFeed, reduceFeed } from "../src/feed";
-import { type Runs, reduceRuns, mergeListed } from "../src/lib/runs";
+import { FloatingOrb } from "../src/orb/FloatingOrb";
+import { agentActivity } from "../src/feed/compact";
+import { emptyFeed, reduceFeed } from "../src/feed/feed";
+import { type Runs, reduceRuns } from "../src/lib/runs";
 
 const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): ServerEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });
 const events: ServerEvent[] = [

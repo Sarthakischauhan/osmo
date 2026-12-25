@@ -27,7 +27,7 @@ describe("the orb's preview box", () => {
 });
 
 const src = new URL("../src/", import.meta.url).pathname;
-const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? sources(join(dir, entry.name)) : /\.tsx$/.test(entry.name) ? [join(dir, entry.name)] : []));
+const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? sources(join(dir, entry.name)) : entry.name.endsWith(".tsx") ? [join(dir, entry.name)] : []));
 
 // Sarthak, Oct 30: no visible scrollbars; scrolling itself keeps working. One shared class does it.
 describe("hidden scrollbars", () => {
@@ -39,7 +39,7 @@ describe("hidden scrollbars", () => {
 
   it("is on the preview box, which scrolls", () => {
     expect(rule(".osmo-floating-box")).toMatch(/overflow-y: auto;/);
-    expect(readFileSync(new URL("../src/FloatingOrb.tsx", import.meta.url), "utf8")).toContain('className="osmo-floating-box osmo-scroll"');
+    expect(readFileSync(new URL("../src/orb/FloatingOrb.tsx", import.meta.url), "utf8")).toContain('className="osmo-floating-box osmo-scroll"');
   });
 
   it("is on the workspace feed", () => {

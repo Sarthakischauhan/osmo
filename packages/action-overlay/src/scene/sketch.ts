@@ -11,7 +11,7 @@ import { TraceEffect } from "./trace";
 
 type Sketch = Extract<Annotation, { kind: "sketch" }>;
 
-export const SKETCH_TOTAL_MS = 1600;
+const SKETCH_TOTAL_MS = 1600;
 
 export class SketchEffect extends TraceEffect {
   constructor(stage: Stage, a: Sketch, start: number, holdMs: number) {

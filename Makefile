@@ -1,8 +1,11 @@
-.PHONY: install dev dev-web dev-server build typecheck test server-test server-check start dev-desktop desktop dist-desktop
+.PHONY: install hooks dev dev-web dev-server build check architecture lint typecheck test server-test server-check start dev-desktop desktop dist-desktop
 
 install:
 	bun install
-	cd apps/symphony-server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
+	cd apps/server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
+
+hooks:
+	git config core.hooksPath .githooks
 
 dev: dev-web
 
@@ -10,13 +13,27 @@ dev-web:
 	bun run --filter @osmo/web dev
 
 dev-server:
-	cd apps/symphony-server && .venv/bin/python -m symphony_server
+	cd apps/server && .venv/bin/python -m osmo_server
 
 start:
-	cd apps/symphony-server && .venv/bin/python -m symphony_server --host 0.0.0.0
+	cd apps/server && .venv/bin/python -m osmo_server --host 0.0.0.0
 
 build:
 	bun run --filter @osmo/web build
+
+check:
+	@scripts/run-silent.sh "architecture" $(MAKE) --no-print-directory architecture
+	@scripts/run-silent.sh "lint (oxlint)" $(MAKE) --no-print-directory lint
+	@scripts/run-silent.sh "typecheck" $(MAKE) --no-print-directory typecheck
+	@scripts/run-silent.sh "tests" $(MAKE) --no-print-directory test
+	@scripts/run-silent.sh "server lint and types (ruff, mypy)" $(MAKE) --no-print-directory server-check
+	@scripts/run-silent.sh "server tests" $(MAKE) --no-print-directory server-test
+
+architecture:
+	bun scripts/check-architecture.ts
+
+lint:
+	bun run lint
 
 typecheck:
 	bun run --filter '*' typecheck
@@ -25,10 +42,10 @@ test:
 	bun run --filter '*' test
 
 server-test:
-	cd apps/symphony-server && .venv/bin/python -m pytest -q
+	cd apps/server && .venv/bin/python -m pytest -q
 
 server-check:
-	cd apps/symphony-server && .venv/bin/mypy
+	cd apps/server && .venv/bin/ruff check src tests && .venv/bin/mypy
 
 dev-desktop:
 	bun run dev:desktop

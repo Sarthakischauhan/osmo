@@ -1,10 +1,10 @@
-import { LiveCaptionView } from "@osmo/osmo-composer";
+import { LiveCaptionView } from "@osmo/composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed";
-import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive, orbStatus } from "../src/orbCaption";
-import type { Scheduler } from "../src/scheduler";
-import type { ServerEvent } from "@osmo/osmo-composer";
+import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed/feed";
+import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive, orbStatus } from "../src/orb/orbCaption";
+import type { Scheduler } from "../src/lib/scheduler";
+import type { ServerEvent } from "@osmo/composer";
 
 /** Timers on a clock the test moves; nothing waits. */
 class Clock implements Scheduler<number> {

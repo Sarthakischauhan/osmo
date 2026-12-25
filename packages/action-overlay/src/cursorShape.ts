@@ -3,7 +3,7 @@
 import type { Point } from "./types";
 
 /** Scale from the 12x19 design grid to on-screen px: about 31 px tall, a little larger than a real pointer. */
-export const CURSOR_SCALE = 1.62;
+const CURSOR_SCALE = 1.62;
 
 const ARROW_GRID: readonly Point[] = [
   { x: 0, y: 0 },

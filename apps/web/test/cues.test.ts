@@ -4,7 +4,7 @@ const play = vi.fn();
 const unlock = vi.fn(async () => true);
 vi.mock("cuelume", () => ({ play, unlock }));
 
-const { CUES, Cues } = await import("../src/cues");
+const { CUES, Cues } = await import("../src/feed/cues");
 
 const options = { prompt: "Pick", choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }] };
 const sounds = () => play.mock.calls.map((call) => call[0]);

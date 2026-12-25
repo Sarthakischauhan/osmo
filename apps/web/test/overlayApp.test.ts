@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OverlayBridge, OverlayPayload } from "../src/overlayBridge";
+import type { OverlayBridge, OverlayPayload } from "../src/desktop/overlayBridge";
 
 // The renderer itself is the package's (and needs WebGL): here it is a recorder, with the package's own action mapping.
 const created: { options: unknown; calls: unknown[][] }[] = [];
@@ -17,7 +17,7 @@ vi.mock("@osmo/action-overlay", async () => {
   };
 });
 
-const { mountOverlay } = await import("../src/OverlayApp");
+const { mountOverlay } = await import("../src/desktop/OverlayApp");
 
 function fakeBridge() {
   const listeners = { action: new Set<(payload: OverlayPayload) => void>(), clear: new Set<() => void>() };

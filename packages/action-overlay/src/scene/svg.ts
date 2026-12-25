@@ -14,7 +14,7 @@ import { TraceEffect } from "./trace";
 
 type Svg = Extract<Annotation, { kind: "svg" }>;
 
-export const SVG_TOTAL_MS = 2000;
+const SVG_TOTAL_MS = 2000;
 const FILL_OPACITY = 0.26;
 const FILL_MS = 380;
 

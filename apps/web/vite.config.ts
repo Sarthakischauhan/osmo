@@ -14,7 +14,7 @@ const http = process.env.SYMPHONY_HTTP_URL ?? "http://127.0.0.1:8787";
 function localVadAssets(): Plugin {
   // Bun can install dependencies under a workspace's node_modules instead of hoisting.
   // Resolve from the composer package that actually declares these dependencies.
-  const fromComposer = createRequire(fileURLToPath(new URL("../../packages/osmo-composer/package.json", import.meta.url)));
+  const fromComposer = createRequire(fileURLToPath(new URL("../../packages/composer/package.json", import.meta.url)));
   function assetDir(module: string, test: (name: string) => boolean): string {
     let directory = path.dirname(fromComposer.resolve(module));
     for (let i = 0; i < 5; i++) {
@@ -54,7 +54,7 @@ function localVadAssets(): Plugin {
   };
 }
 
-// In dev, /ws is proxied to symphony-server; in production the server serves this build.
+// In dev, /ws is proxied to the Osmo server; in production the server serves this build.
 export default defineConfig({
   plugins: [react(), tailwindcss(), localVadAssets()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },

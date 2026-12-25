@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AgentModelDialog } from "@/components/AgentModelDialog";
-import type { useDesktopSupport } from "@/desktopSupport";
-import { ConnectProviderDialog, type ProviderInfo } from "@/ConnectProvider";
+import type { useDesktopSupport } from "@/desktop/desktopSupport";
+import { ConnectProviderDialog, type ProviderInfo } from "@/providers/ConnectProvider";
 
 /** Which provider dialog is open: connecting a provider, or the agent's model settings (which a key connect returns to). */
 export function useProviderDialogs() {

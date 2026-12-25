@@ -1,10 +1,10 @@
-import type { UsageRecord } from "@osmo/osmo-composer";
+import type { UsageRecord } from "@osmo/composer";
 import { Gauge } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { costByDay, fetchUsage, formatCost, formatTokens, formatWhen, summarize } from "@/lib/usage";
 
-export const USAGE_RANGES = [7, 30] as const;
+const USAGE_RANGES = [7, 30] as const;
 export type UsageRange = (typeof USAGE_RANGES)[number];
 type Scope = "thread" | "all";
 const RECENT_ROWS = 20;

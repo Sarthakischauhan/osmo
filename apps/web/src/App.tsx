@@ -1,5 +1,5 @@
-import { useDesktopSupport } from "./desktopSupport";
-import { useAppearance, type Theme } from "./appearance";
+import { useDesktopSupport } from "./desktop/desktopSupport";
+import { useAppearance, type Theme } from "./lib/appearance";
 import type { WidgetResponse } from "@sarchauhan/chat";
 import "@sarchauhan/chat/styles.css";
 import {
@@ -12,8 +12,8 @@ import {
   orbMode,
   sameOriginSocketUrl,
   usePersistedPick,
-} from "@osmo/osmo-composer";
-import "@osmo/osmo-composer/radial-picker.css";
+} from "@osmo/composer";
+import "@osmo/composer/radial-picker.css";
 import { Toaster } from "@/components/ui/sonner";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,8 +25,8 @@ import { type ApprovalRequest, type RunView, type Runs, decideApproval, reduceRu
 import { threadApi } from "@/lib/threads";
 import { answerLoginOffer } from "@/lib/logins";
 import { toast } from "sonner";
-import { type ProviderInfo, lockedProviderAction } from "./ConnectProvider";
-import { useServerCatalog } from "./serverCatalog";
+import { type ProviderInfo, lockedProviderAction } from "./providers/ConnectProvider";
+import { useServerCatalog } from "./providers/serverCatalog";
 import { useAppView, type AppView } from "./app/views";
 import { useNow } from "./app/Clock";
 import { useThreadActions } from "./app/useThreadActions";
@@ -37,7 +37,7 @@ import { Topbar } from "./app/Topbar";
 import { ChatFeed } from "./app/ChatFeed";
 import { ProviderDialogs, useProviderDialogs } from "./app/ProviderDialogs";
 import { useMusicReporting } from "@/music/useMusicReporting";
-import { Cues } from "./cues";
+import { Cues } from "./feed/cues";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useSession } from "./session";
 import { UsageDialog } from "@/components/UsageDialog";
@@ -46,11 +46,10 @@ import type { SidebarPlace } from "@/components/ThreadSidebar";
 import { CalendarDays, ListTodo, NotebookPen } from "lucide-react";
 import { CalendarView } from "@/components/CalendarView";
 import { musicPlayer } from "@/music/player";
-import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoice, reduceFeed } from "./feed";
+import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoice, reduceFeed } from "./feed/feed";
 
 const NO_PROVIDERS: ProviderInfo[] = [];
 
-const USER_NAME: string | undefined = import.meta.env.VITE_OSMO_USER_NAME || undefined;
 const api = threadApi();
 
 type FeedAction = { kind: "event"; event: ServerEvent } | { kind: "load"; feed: Feed };
@@ -59,17 +58,17 @@ function feedReducer(state: Feed, action: FeedAction): Feed {
 }
 
 export function App() {
-  const [theme, setTheme] = useAppearance();
+  const [theme] = useAppearance();
   return (
     <TooltipProvider delayDuration={300}>
       <SidebarProvider>
-        <Osmo theme={theme} setTheme={setTheme} />
+        <Osmo theme={theme} />
       </SidebarProvider>
     </TooltipProvider>
   );
 }
 
-function Osmo({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => void }) {
+function Osmo({ theme }: { theme: Theme }) {
   const desktop = useDesktopSupport();
   const [feed, dispatchFeed] = useReducer(feedReducer, emptyFeed);
   const [threads, setThreads] = useState<Thread[]>([]);

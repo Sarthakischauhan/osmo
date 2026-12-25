@@ -23,13 +23,13 @@ const SHADOW_PAD = 18; // room round the board's panel for its drop shadow
 const BOARD_RADIUS = 14;
 
 /** Relative luminance of a hex color (0 black .. 1 white). */
-export function luminance(hex: string): number {
+function luminance(hex: string): number {
   const c = new THREE.Color(hex); // linear components
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
 /** Text that reads on a fill of `hex`. */
-export const inkOn = (hex: string): string => (luminance(hex) > 0.3 ? "#111111" : "#ffffff");
+const inkOn = (hex: string): string => (luminance(hex) > 0.3 ? "#111111" : "#ffffff");
 
 /** A THREE.Shape from a y-down px outline centered on the origin (world y is up). */
 function shapeFrom(points: readonly Point[]): THREE.Shape {
@@ -40,7 +40,7 @@ function shapeFrom(points: readonly Point[]): THREE.Shape {
 }
 
 /** A rounded rectangle centered on the origin. */
-export function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
+function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   const x = -w / 2;
   const y = -h / 2;
@@ -362,7 +362,7 @@ function softPanel(ctx: Ctx2D, pad: number, w: number, h: number, stage: Stage, 
 }
 
 /** True when the theme is dark (its background is). */
-export const isDark = (stage: Stage): boolean => luminance(stage.theme.background) < 0.4;
+const isDark = (stage: Stage): boolean => luminance(stage.theme.background) < 0.4;
 
 // ------------------------------------------------------------------------------------------------- the diagram
 

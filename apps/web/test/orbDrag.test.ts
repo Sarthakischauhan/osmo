@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAG_THRESHOLD, OrbDrag } from "../src/orbDrag";
+import { DRAG_THRESHOLD, OrbDrag } from "../src/orb/orbDrag";
 
 describe("OrbDrag", () => {
   it("a press that barely moves is a tap and moves nothing", () => {

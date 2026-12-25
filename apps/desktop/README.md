@@ -10,7 +10,7 @@ Install the repository's prerequisites (Bun, uv, Python 3.12), then:
 
 ```sh
 make install
-cd apps/symphony-server
+cd apps/server
 uv pip install -p .venv 'pyautogui>=0.9.54,<1'
 cd ../..
 make build
@@ -80,11 +80,11 @@ one, never ends or duplicates the session.
   task runs, a ring beats while a task waits for your OK, it hops when a task finishes,
   shakes and turns rose when one fails or the call errors, and dims into slow breathing after ten quiet minutes.
   While Osmo speaks it moves to a made-up voice, since the call's audio level never reaches this window. Hovering it
-  shows what it is doing in a tooltip. The moods are `orbMood` (`apps/web/src/orbMood.ts`) and the presets in
-  `packages/osmo-composer/src/orbVisual.ts`; `apps/web/e2e/orb-moods-shots.ts` screenshots each one.
+  shows what it is doing in a tooltip. The moods are `orbMood` (`apps/web/src/orb/orbMood.ts`) and the presets in
+  `packages/composer/src/orbVisual.ts`; `apps/web/e2e/orb-moods-shots.ts` screenshots each one.
 - A single click on the orb starts the session only after the double-click window has passed, so a
   double-click only expands. No platform API reports the double-click interval (the DOM has none, and
-  Electron has none), so `apps/web/src/singleClick.ts` uses a fixed 500 ms.
+  Electron has none), so `apps/web/src/lib/singleClick.ts` uses a fixed 500 ms.
 - The orb adopts the thread the workspace has open (reported over `workspace:thread`); the workspace
   window is the only sender. With no thread open, the session starts a new one.
 
@@ -108,8 +108,8 @@ stays flat in Electron.
    Ending the voice session in the app, disconnecting, reloading, or closing the window also revokes control,
    so keep the session open while the agent works on the screen.
 
-`computer` with `do` hands a whole goal to the server's computer-use pilot (`symphony_server.computer_use`). It
-reads the front app's controls with `observe` (`src/screen.py`: macOS Accessibility, read-only, about 0.1 s, no
+`computer` with `do` hands a whole goal to the server's computer-use pilot (`osmo_server.computer_use`). It
+reads the front app's controls with `observe` (`python/screen.py`: macOS Accessibility, read-only, about 0.1 s, no
 pixels), opens apps by name with `open` (NSWorkspace, never a path), and sends each click, type, key and scroll with
 `expect: {pid}`, the app it saw in front: `input.py` refuses the input when another app is in front by then, so a
 window switch never receives a click meant for the old screen. Accessibility permission is required for this; the
@@ -129,9 +129,9 @@ pending native work without granting another thread control.
 a screenshot per step. It opens the display with `getDisplayMedia` (main's display-media handler hands that window the
 primary display with no picker, and no other window may capture), samples it 8 times a second into a 96×54 grey
 probe, and sends a JPEG frame (at most 1280 px wide) only when the probe changed, with how much of the screen moved,
-plus a keyframe of a still screen every 2 s (`apps/web/src/captureRenderer.ts`). Main forwards frames to Symphony as
+plus a keyframe of a still screen every 2 s (`apps/web/src/desktop/captureRenderer.ts`). Main forwards frames to Symphony as
 `desktop.frame` only while computer support is on; the server keeps a few seconds in memory and never stores them
-(`symphony_server.computer_use.stream`). Main also watches the pointer (`src/stream.js`): when it moves while no agent
+(`osmo_server.computer_use.stream`). Main also watches the pointer (`src/stream.js`): when it moves while no agent
 input is running (and not just after one), main sends `desktop.user`, and the pilot stops and leaves the screen to
 you. If capture fails, computer support carries on with screenshots. `OSMO_SCREEN_STREAM=0` turns the stream off; see
 [docs/configuration.md](../../docs/configuration.md) for its other settings. The stream may show the overlay (it is

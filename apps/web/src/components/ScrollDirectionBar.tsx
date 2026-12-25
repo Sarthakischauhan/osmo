@@ -8,7 +8,6 @@ export interface ScrollDirectionMetrics {
 }
 
 const EDGE_PX = 4;
-const STEP_FRACTION = 0.65;
 
 export function computeScrollMetrics(scrollTop: number, scrollHeight: number, clientHeight: number): ScrollDirectionMetrics {
   const max = scrollHeight - clientHeight;

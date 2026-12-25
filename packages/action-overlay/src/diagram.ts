@@ -94,8 +94,8 @@ export interface DiagramLayout {
 }
 
 // Sizes at scale 1, px.
-export const NODE_FONT_SIZE = 13;
-export const EDGE_FONT_SIZE = 11;
+const NODE_FONT_SIZE = 13;
+const EDGE_FONT_SIZE = 11;
 const LINE_HEIGHT = 17;
 const PAD_X = 14;
 const PAD_Y = 10;

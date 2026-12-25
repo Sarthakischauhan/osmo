@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Fetcher } from "./usage";
 
-/** The Calendar screen's side of `/api/calendar` and `/api/automations` (symphony_server/calendar_api.py). */
+/** The Calendar screen's side of `/api/calendar` and `/api/automations` (osmo_server/calendar/api.py). */
 export const occurrenceSchema = z.object({
   eventId: z.string(),
   title: z.string(),
@@ -38,7 +38,7 @@ export const automationSchema = z.object({
   lastStatus: z.enum(["started", "ok", "error", "skipped"]).nullish(),
   nextRunAt: z.string().nullish(),
 });
-export const automationRunSchema = z.object({
+const automationRunSchema = z.object({
   id: z.number(),
   automationId: z.string(),
   title: z.string(),
@@ -61,7 +61,7 @@ export const taskLinkSchema = z.object({
   eventTitle: z.string().nullish(),
 });
 export const tickSchema = z.object({ automationId: z.string(), title: z.string(), at: z.string() });
-export const schedulerStatusSchema = z.object({ paused: z.boolean(), running: z.number(), next: automationSchema.nullish(), last: z.number() });
+const schedulerStatusSchema = z.object({ paused: z.boolean(), running: z.number(), next: automationSchema.nullish(), last: z.number() });
 
 export type Occurrence = z.infer<typeof occurrenceSchema>;
 export type CalendarEvent = z.infer<typeof calendarEventSchema>;
@@ -160,7 +160,7 @@ export function placement(start: Date, end: Date): { top: number; height: number
 }
 
 /** Dragging on the grid picks times in quarter hours. */
-export const DRAG_MINUTES = 15;
+const DRAG_MINUTES = 15;
 
 /** Minutes past the grid's first hour at `y` px down a day column, snapped down to `snap` and kept on the grid. */
 export function gridMinutes(y: number, hourPx: number, snap = DRAG_MINUTES): number {

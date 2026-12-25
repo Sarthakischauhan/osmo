@@ -110,7 +110,7 @@ button { font: inherit; color: inherit; }
 /* Read by assistive tech, not drawn (a chart's data table, its crosshair readout, "Not secure"). */
 .osmo-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* Charts (osmo-widgets chart.tsx). Series colours per theme; every mark's own style is its last frame and the
+/* Charts (widgets chart.tsx). Series colours per theme; every mark's own style is its last frame and the
    keyframes only say where it starts, so without animation (reduced motion) the chart is simply there. */
 :root {
   --osmo-chart-1: #a5b4fc; --osmo-chart-2: #6ee7b7; --osmo-chart-3: #fca5a5; --osmo-chart-4: #fcd34d;
@@ -251,7 +251,7 @@ rect.osmo-chart-cross { stroke: none; }
 .orb-composer { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .orb { position: relative; width: 64px; height: 64px; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 3px; }
 .orb:focus-visible { outline: 1px solid var(--ring); outline-offset: 0; box-shadow: none; }
-/* The canvas draws every state as a solid --foreground blob (osmo-composer orbVisual.ts); it overhangs the button so the wobble has room. */
+/* The canvas draws every state as a solid --foreground blob (composer orbVisual.ts); it overhangs the button so the wobble has room. */
 .orb-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .orb-caption { margin: 0; font-size: 11px; color: var(--muted-foreground); }
 
@@ -261,29 +261,7 @@ rect.osmo-chart-cross { stroke: none; }
 /* Radial picker around the dock orb: the dial overlays the feed above it. While it is closed only
    the orb takes pointer events, so the feed under the (invisible) dial stays clickable. */
 .dock { position: relative; z-index: 2; overflow: visible; }
-/* Orb activity: a thought cloud that floats above the orb and the dial's provider ring (never over
-   them). Anchored to the composer, whose top is the orb's top; the wrapper's transparent bottom
-   padding holds the trail of bubbles and lets clicks through to the dial. It stays open while the
-   dial is, so the pointer can travel from the orb up into the cloud. */
 .dock .orb-composer { position: relative; }
-/* Mounted only while orbBubbleVisible is true (thinking/working, or a run still going after
-   voice leaves those states). Presence in the DOM is the visibility signal — do not re-gate on
-   data-state here, or a listening/idle run cloud stays display:none. */
-.orb-activity { --cloud-radius: 18px; --cloud-pad: 8px; --cloud-gap: 78px; display: block; pointer-events: none; position: absolute; z-index: 20; bottom: 100%; left: 50%; translate: -50% 0; width: min(380px, 90vw); padding-bottom: var(--cloud-gap); transform-origin: 50% 100%; animation: cloud-in .32s cubic-bezier(.2, .9, .3, 1.2) both; }
-.orb-activity > section { max-height: 40vh; overflow: auto; padding: var(--cloud-pad); background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--cloud-radius); box-shadow: 0 10px 32px #0004; scrollbar-width: none; pointer-events: auto; animation: cloud-float 4.5s ease-in-out .32s infinite; }
-.orb-activity > section::-webkit-scrollbar { display: none; }
-/* Inner cards share the cloud's curve (concentric: the cloud's radius minus its padding). */
-.orb-activity .osmo-compact-agent, .orb-activity .osmo-compact-thinking { border-radius: calc(var(--cloud-radius) - var(--cloud-pad)); }
-.orb-activity .osmo-compact-thinking { margin: 0 0 8px; padding: 8px 10px; background: var(--surface-1); }
-.orb-activity .osmo-compact-thinking:last-child { margin-bottom: 0; }
-.orb-activity .osmo-compact-counts { margin: 2px 4px 0; }
-/* The thought trail: two shrinking bubbles rising from the orb, between the dial's top items. */
-.orb-activity::before, .orb-activity::after { content: ""; position: absolute; left: 50%; border-radius: 50%; background: var(--background); border: 1px solid var(--border); box-shadow: 0 4px 12px #0003; animation: bubble-in .28s ease-out both, cloud-float 4.5s ease-in-out .6s infinite; }
-.orb-activity::before { width: 11px; height: 11px; bottom: 40px; margin-left: -4px; animation-delay: .1s, .6s; }
-.orb-activity::after { width: 7px; height: 7px; bottom: 12px; margin-left: -4px; animation-delay: .18s, .7s; }
-@keyframes cloud-in { from { opacity: 0; transform: translateY(10px) scale(.9); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes bubble-in { from { opacity: 0; scale: .2; } to { opacity: 1; scale: 1; } }
-@keyframes cloud-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
 /* A vignette instead of a solid band: the feed fades out as it nears the orb, with no hard edge. */
 .dock::before {
   content: "";
@@ -331,16 +309,9 @@ kbd { font: 12px/16px var(--font-mono); color: var(--fg-tertiary); }
 .osmo-ok { color: var(--status-ok); }
 .osmo-err { color: var(--status-err); }
 .osmo-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 3px; }
-.osmo-dot-ok { background: var(--status-ok); }
 .osmo-dot-warn { background: var(--status-warn); }
-.osmo-dot-err { background: var(--status-err); }
-.osmo-dot-none { background: var(--fg-tertiary); }
 .osmo-spin { display: inline-block; animation: osmo-spin 1.2s linear infinite; }
 @keyframes osmo-spin { to { transform: rotate(360deg); } }
-.osmo-link { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font-size: 12px; font-weight: 500; }
-.osmo-section-label .osmo-link { color: var(--fg-tertiary); }
-.osmo-link:hover { color: var(--foreground); }
-.osmo-underline { font-size: 13px; text-decoration: underline; }
 
 .osmo-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-button); font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s ease-out, opacity .15s ease-out; }
 .osmo-btn-sm { height: 28px; }
@@ -384,18 +355,12 @@ kbd { font: 12px/16px var(--font-mono); color: var(--fg-tertiary); }
 .osmo-delete-dialog p { color: var(--muted-foreground); font-size: 14px; }
 
 /* Voice home: a 560px column, 72px from the top, 32px between sections. */
-.osmo-home { display: flex; flex-direction: column; gap: 32px; width: min(560px, calc(100% - 32px)); margin: 72px auto 0; }
-.osmo-greeting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.osmo-greeting { font-size: 24px; line-height: 32px; font-weight: 600; }
-.osmo-popover { width: 280px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 3px); background: var(--popover); color: var(--popover-foreground); }
 .osmo-section { display: flex; flex-direction: column; }
 .osmo-section-label { display: flex; justify-content: space-between; margin: 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-tertiary); }
 .osmo-list-row { display: flex; align-items: center; gap: 12px; height: 40px; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: var(--radius-button); background: none; color: var(--foreground); font-size: 13px; text-align: left; transition: background .15s ease-out; }
 button.osmo-list-row { cursor: pointer; }
 .osmo-list-row:hover, .osmo-list-row:focus-visible { background: var(--accent); }
 .osmo-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.osmo-resume { opacity: 0; transition: opacity .15s ease-out; }
-.osmo-recent-row:hover .osmo-resume, .osmo-recent-row:focus-visible .osmo-resume { opacity: 1; }
 .osmo-feed-runs { margin-bottom: 8px; }
 .osmo-run-dialog { border: 1px solid var(--border); border-radius: var(--radius, 3px); background: var(--background); color: var(--foreground); }
 
@@ -496,21 +461,12 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-model-copy strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .osmo-model-copy small { color: var(--muted-foreground); font-size: 11px; }
 .osmo-model-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted-foreground); }
-.osmo-agent-disclosure, .osmo-agent-provider-list { border: 1px solid var(--border); border-radius: var(--radius, 3px); }
-.osmo-agent-disclosure summary, .osmo-agent-provider summary { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; list-style: none; cursor: pointer; font-size: 13px; }
-.osmo-agent-disclosure summary::-webkit-details-marker, .osmo-agent-provider summary::-webkit-details-marker { display: none; }
-.osmo-agent-disclosure summary:hover, .osmo-agent-provider summary:hover { background: var(--accent); }
-.osmo-agent-disclosure summary svg { margin-left: auto; color: var(--fg-tertiary); }
+.osmo-agent-provider-list { border: 1px solid var(--border); border-radius: var(--radius, 3px); }
+.osmo-agent-provider summary { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; list-style: none; cursor: pointer; font-size: 13px; }
+.osmo-agent-provider summary::-webkit-details-marker { display: none; }
+.osmo-agent-provider summary:hover { background: var(--accent); }
 /* Keep the focus indicator inside the search row instead of drawing across its icon and edges. */
-.osmo-agent-disclosure [data-slot="command-input-wrapper"] { height: 40px; }
-.osmo-agent-disclosure [data-slot="command-input-wrapper"]:focus-within { box-shadow: inset 0 0 0 1px var(--ring); }
-.osmo-agent-disclosure [data-slot="command-input"] { height: 100%; min-width: 0; padding: 0; outline: none; box-shadow: none; }
-.osmo-agent-disclosure [data-slot="command-list"] { overscroll-behavior: contain; }
-.osmo-agent-disclosure [data-slot="command-group"] { padding: 4px 8px; }
-.osmo-agent-disclosure [data-slot="command-group"] + [data-slot="command-group"] { border-top: 1px solid var(--border); }
-.osmo-agent-disclosure [data-slot="command-item"] { min-height: 36px; border-bottom: 1px solid var(--border); border-radius: 0; cursor: pointer; }
-.osmo-agent-disclosure [data-slot="command-item"]:last-child { border-bottom: 0; }
-.osmo-agent-disclosure[open] summary svg, .osmo-agent-provider[open] summary svg { transform: rotate(180deg); }
+.osmo-agent-provider[open] summary svg { transform: rotate(180deg); }
 .osmo-agent-provider + .osmo-agent-provider { border-top: 1px solid var(--border); }
 .osmo-agent-provider-name { flex: 1; font-weight: 500; }
 .osmo-agent-provider-status { color: var(--fg-tertiary); font-size: 12px; }
@@ -537,49 +493,13 @@ button.osmo-list-row { cursor: pointer; }
 .osmo-settings-footer { padding: 8px; border-top: 1px solid var(--border); }
 [data-state="collapsed"] .osmo-settings-footer { align-items: center; }
 .osmo-settings-button { width: calc(100% - 16px); }
-.osmo-agent-model { margin: 0 8px; }
-.osmo-agent-model > span:first-of-type { flex: 0 0 auto; }
-.osmo-agent-model .osmo-agent-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--fg-tertiary); font-size: 12px; font-weight: 400; }
 .osmo-desktop-footer { gap: 10px; padding: 12px; border-top: 1px solid var(--border); }
 [data-state="collapsed"] .osmo-desktop-footer { display: none; }
-/* The music mini player (GUI's music-mini mockup, sidebar footer): 32px art, title and artist, a 24px round play button. */
-.osmo-player-footer { padding: 0; border-top: 1px solid var(--border); }
-.osmo-player-footer:empty { display: none; }
-.osmo-music-mini { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px; }
-.osmo-music-mini[data-collapsed] { display: flex; justify-content: center; }
-.osmo-music-art { display: grid; place-items: center; width: 32px; height: 32px; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; background: #111; color: #ededed; font-size: 10px; font-weight: 500; letter-spacing: -.04em; }
-.osmo-music-art img { width: 100%; height: 100%; object-fit: cover; }
-.osmo-music-text { min-width: 0; }
-.osmo-music-title { margin: 0; overflow: hidden; font-size: 12px; font-weight: 500; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.osmo-music-sub { margin: 0; overflow: hidden; color: var(--muted-foreground); font-size: 11px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.osmo-music-sub[data-error="true"] { color: #e5484d; }
-.osmo-music-play { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--foreground); color: var(--background); cursor: pointer; }
-.osmo-music-connect { height: 20px; margin-top: 2px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-button); background: transparent; color: var(--foreground); font-size: 11px; cursor: pointer; }
-.osmo-music-connect:hover { border-color: var(--muted-foreground); }
-.osmo-music-connect:disabled { opacity: .5; cursor: default; }
-.osmo-music-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.osmo-music-wide { grid-column: 1 / -1; white-space: normal; }
-.osmo-music-setup { grid-column: 1 / -1; display: grid; gap: 6px; color: var(--muted-foreground); font-size: 11px; line-height: 16px; }
-.osmo-music-setup p { margin: 0; }
-.osmo-music-setup a { color: var(--foreground); text-decoration: underline; }
-.osmo-music-setup .osmo-music-sub { white-space: normal; }
-.osmo-music-setup-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.osmo-music-setup-row .osmo-music-connect { flex: none; margin-top: 0; }
-.osmo-music-setup code { flex: 1; min-width: 0; overflow: hidden; padding: 2px 6px; border: 1px solid var(--border); border-radius: 3px; color: var(--foreground); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.osmo-music-setup input { height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--foreground); font: inherit; font-family: ui-monospace, monospace; }
-.osmo-music-setup input:focus { outline: none; border-color: var(--muted-foreground); }
 .desktop-support { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: var(--radius-button); background: var(--accent); padding: 8px 14px; font-size: 12px; font-weight: 500; cursor: pointer; }
 .desktop-support.active { color: var(--background); background: var(--foreground); }
 .desktop-support-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--muted-foreground); }
 .desktop-support.active .desktop-support-dot { background: var(--foreground); }
 .desktop-support:disabled { opacity: .5; cursor: wait; }
-.osmo-provider-connections summary { color: var(--muted-foreground); font-size: 12px; padding: 4px 0; cursor: pointer; }
-.osmo-provider-connections button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none; padding: 6px 0; font-size: 12px; cursor: pointer; }
-.osmo-provider-connections button span { color: var(--fg-tertiary); font-size: 11px; }
-.osmo-appearance { display: flex; gap: 8px; }
-.osmo-appearance button { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; border: 1px solid transparent; border-radius: var(--radius-button); background: none; color: var(--muted-foreground); padding: 7px; font-size: 12px; cursor: pointer; }
-.osmo-appearance button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); border-color: var(--border); }
-.osmo-appearance .osmo-ascii { font-size: 2.5px; line-height: 1.15; opacity: 1; }
 .osmo-card-art { float: right; font-size: 9px; margin: 0 0 12px 20px; }
 
 /* Symphony task workbench */

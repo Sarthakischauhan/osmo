@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const css = strip(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"));
-const pickerCss = strip(readFileSync(new URL("../../../packages/osmo-composer/src/radial-picker/radialPicker.css", import.meta.url), "utf8"));
+const pickerCss = strip(readFileSync(new URL("../../../packages/composer/src/radial-picker/radialPicker.css", import.meta.url), "utf8"));
 const button = readFileSync(new URL("../src/components/ui/button.tsx", import.meta.url), "utf8");
 
 /** The `border-radius` declared by a rule that lists exactly this selector, with `var(--x)` resolved from the `:root` block. */
@@ -29,7 +29,6 @@ describe("border radii", () => {
     ".osmo-thread-action",
     ".osmo-list-row",
     ".desktop-support",
-    ".osmo-appearance button",
     ".osmo-card-actions button",
     ".canvas.chat-root .chat-question button",
     ".canvas.chat-root .chat-subagent-inspect",
@@ -38,7 +37,6 @@ describe("border radii", () => {
     ".osmo-notes-link",
     ".osmo-week-nav",
     ".osmo-browser-takeover",
-    ".osmo-music-connect",
     ".agent-workbench-origin",
   ];
 
@@ -54,11 +52,6 @@ describe("border radii", () => {
     expect(button).not.toMatch(/rounded-(md|sm|lg|xl|full)/);
     expect(button.match(/rounded-\[var\(--radius-button\)\]/g)?.length).toBe(5);
     expect(/--radius-button:\s*8px/.test(css)).toBe(true);
-  });
-
-  it("keeps the mini player's play button round and its art 6px, as in the music-mini mockup", () => {
-    expect(radiusOf(css, ".osmo-music-play")).toBe("50%");
-    expect(radiusOf(css, ".osmo-music-art")).toBe("6px");
   });
 
   it("makes the orb in a message fully round", () => {

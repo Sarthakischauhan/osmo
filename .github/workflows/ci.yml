@@ -15,8 +15,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  commit-messages:
+    name: Conventional commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check every non-merge commit of the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          while IFS= read -r commit; do
+            git show -s --format=%B "$commit" > "$RUNNER_TEMP/commit-message"
+            echo "Checking $commit"
+            python3 scripts/check-commit-message.py "$RUNNER_TEMP/commit-message" || exit 1
+          done < <(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+
   web:
-    name: Web, packages and desktop main (typecheck, tests, build)
+    name: Web, packages and desktop main (lint, typecheck, tests, build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -33,6 +53,10 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
+      - name: Architecture (package boundaries, AGENTS.md)
+        run: make architecture
+      - name: Lint every workspace (oxlint)
+        run: make lint
       - name: Typecheck every workspace
         run: make typecheck
       - name: Test every workspace
@@ -145,17 +169,19 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: apps/symphony-server
+        working-directory: apps/server
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: |
-            apps/symphony-server/requirements.txt
-            apps/symphony-server/pyproject.toml
+            apps/server/requirements.txt
+            apps/server/pyproject.toml
       - run: uv venv -p 3.12 .venv
       - run: uv pip install -p .venv -r requirements.txt
+      - name: Lint (ruff)
+        run: .venv/bin/ruff check src tests
       - name: Type check (mypy strict)
         run: .venv/bin/mypy
       - name: Unit and integration tests

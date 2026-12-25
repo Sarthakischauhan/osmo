@@ -41,7 +41,6 @@ export const AMBER = ["#b45309", "#f59e0b", "#fbbf24", "#fde68a"] as const;
 
 export const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const RADIUS = 8;
-export const RADIUS_SMALL = 3;
 
 export const themeTokens = (theme: OverlayTheme | undefined): ThemeTokens => THEMES[theme === "light" ? "light" : "dark"];
 

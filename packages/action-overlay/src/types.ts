@@ -28,7 +28,7 @@ export interface Rect {
  * "wrong" (red) and plain chalk (white). */
 export type Accent = "indigo" | "amber" | "green" | "red" | "white";
 
-/** One data series, the same shape as the chart widget's (`@osmo/osmo-widgets` chartPropsSchema). */
+/** One data series, the same shape as the chart widget's (`@osmo/widgets` chartPropsSchema). */
 export interface ChartSeries {
   name: string;
   points: { x: string; y: number }[];

@@ -1,9 +1,9 @@
-import type { ServerEvent } from "@osmo/osmo-composer";
-import { BrowserWidget } from "@osmo/osmo-widgets";
+import type { ServerEvent } from "@osmo/composer";
+import { BrowserWidget } from "@osmo/widgets";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AgentPlan, AgentQuestion } from "../src/components/AgentPrompts";
-import { emptyFeed, reduceFeed } from "../src/feed";
+import { emptyFeed, reduceFeed } from "../src/feed/feed";
 import { answerLoginOffer } from "../src/lib/logins";
 import { type Runs, mergeListed, reduceRuns, replyToRun, runListSchema, sendNote } from "../src/lib/runs";
 

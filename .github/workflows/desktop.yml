@@ -39,8 +39,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: |
-            apps/symphony-server/requirements.txt
-            apps/symphony-server/pyproject.toml
+            apps/server/requirements.txt
+            apps/server/pyproject.toml
       - name: Cache Bun packages and the Electron downloads
         uses: actions/cache@v4
         with:
@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apps/desktop/build/python
-          key: python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/symphony-server/requirements.txt', 'apps/symphony-server/pyproject.toml', 'apps/desktop/scripts/prepare-python.js') }}
+          key: python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/server/requirements.txt', 'apps/server/pyproject.toml', 'apps/desktop/scripts/prepare-python.js') }}
       - run: bun install --frozen-lockfile
       - name: Bundle the Python runtime and server dependencies
         working-directory: apps/desktop

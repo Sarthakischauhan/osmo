@@ -42,7 +42,7 @@ import { createSoftDotTexture } from "./textures";
 type Slot = "pill" | "card" | "keys" | "scroll" | "board" | "bubble";
 
 /** At most this many traced annotations (rings, arrows, sketches, SVG drawings) at once: the oldest fades for a new one. */
-export const MAX_ANNOTATIONS = 8;
+const MAX_ANNOTATIONS = 8;
 
 const unsupported: ActionOverlay = Object.freeze({
   supported: false,

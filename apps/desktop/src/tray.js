@@ -3,7 +3,7 @@
 // Osmo never registers itself to start at login. The tray reads the scheduler's state over the local API, shows a
 // notification for each automation run, and offers Pause all / Resume all.
 
-export const TRAY_POLL_MS = 20_000;
+const TRAY_POLL_MS = 20_000;
 
 /** "Today, 3:00 PM · in 3 min" for the next run, as GUI's tray mockup has it. */
 export function nextLabel(iso, now = new Date()) {
