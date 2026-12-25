@@ -32,7 +32,7 @@ export function bridgeScript(theme: KitTheme): string {
 })();`;
 }
 
-export const VALUE_MAX = 2000;
+const VALUE_MAX = 2000;
 
 /** What the frame may post: an action id and an optional value. */
 export const bridgeMessageSchema = z

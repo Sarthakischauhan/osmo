@@ -322,7 +322,7 @@ function useReducedMotion(): boolean {
  * typed into is outlined with its label and the text, a scroll shows chevrons and opening a page a chip with its host.
  * It fades `AGENT_LINGER_MS` after the last action. Pointer events go through it to the page.
  */
-export function AgentLayer({ agent, frame }: { agent: BrowserAgentAction; frame?: Size }) {
+function AgentLayer({ agent, frame }: { agent: BrowserAgentAction; frame?: Size }) {
   const host = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>();
   const [cursor, setCursor] = useState<{ x: number; y: number; glide: boolean }>();

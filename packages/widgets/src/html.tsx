@@ -12,13 +12,13 @@ import type { HtmlProps, WidgetAction } from "./schema";
  * chat-sdk's ArtifactWidget previews files as text/images only, so this stays local.
  */
 
-export const ZOOM_LEVELS = [0.75, 1, 1.25, 1.5] as const;
+const ZOOM_LEVELS = [0.75, 1, 1.25, 1.5] as const;
 const DEFAULT_ZOOM = 1;
 /**
  * Nothing loads from outside the document: inline script and style, data: images, fonts and media.
  * Forms cannot submit anywhere (the bridge sends them), and <base> cannot move relative URLs.
  */
-export const CSP_POLICY =
+const CSP_POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 
 /**
