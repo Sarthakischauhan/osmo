@@ -174,7 +174,7 @@ class PageDesktop:
 
     async def act(self, action: Coroutine[Any, Any, Any], before: str) -> None:
         """Run a page action; a dialog it opens stops the run (the page waits for the agent's answer)."""
-        result = await self.session.perform(action, before)
+        result = await self.session.perform(action, before, report=False)
         if "dialog" in result:
             raise BrowserError(f"the page opened a {result['dialog'].get('kind', 'dialog')}: answer it with browser_dialog")
 

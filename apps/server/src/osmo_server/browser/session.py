@@ -494,7 +494,7 @@ class BrowserSession:
                 element["sensitive"] = kind
             if layout:
                 element["box"] = known.box if known is not None else await self.box_of(node.backendDOMNodeId)
-                element["filled"] = bool(known and known.filled)
+                element["filled"] = bool(known and known.filled and role in TEXT_ROLES)
             elements.append(element)
         return elements, (facts.viewport if facts is not None else None)
 
@@ -671,7 +671,7 @@ class BrowserSession:
 
     # ------------------------------------------------------------ after an action
 
-    async def perform(self, action: Coroutine[Any, Any, Any], before: str) -> dict[str, Any]:
+    async def perform(self, action: Coroutine[Any, Any, Any], before: str, report: bool = True) -> dict[str, Any]:
         """Run an action, then report what it did to the page (browser-use's state after each action, agent-browser's
         diff): where the page is now, whether it navigated, controls that appeared, a tab or dialog it opened. When a
         confirm or prompt opens, the action is left waiting for browser_dialog (the page is stuck until it is answered)."""
@@ -689,7 +689,7 @@ class BrowserSession:
             self.pending = task
             return self.dialog_report()
         await task
-        return await self.observe(before)
+        return await self.observe(before) if report else {}
 
     async def observe(self, before: str) -> dict[str, Any]:
         """What the page is like once what an action set off has settled."""
