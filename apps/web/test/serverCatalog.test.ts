@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CatalogOutcome, type CatalogState, type Fetcher, loadCatalog, nextCatalogState, retryDelay } from "../src/serverCatalog";
+import { type CatalogOutcome, type CatalogState, type Fetcher, loadCatalog, nextCatalogState, retryDelay } from "../src/providers/serverCatalog";
 
 const MODELS = {
   type: "models",

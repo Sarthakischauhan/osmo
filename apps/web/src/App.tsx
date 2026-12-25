@@ -25,8 +25,8 @@ import { type ApprovalRequest, type RunView, type Runs, decideApproval, reduceRu
 import { threadApi } from "@/lib/threads";
 import { answerLoginOffer } from "@/lib/logins";
 import { toast } from "sonner";
-import { type ProviderInfo, lockedProviderAction } from "./ConnectProvider";
-import { useServerCatalog } from "./serverCatalog";
+import { type ProviderInfo, lockedProviderAction } from "./providers/ConnectProvider";
+import { useServerCatalog } from "./providers/serverCatalog";
 import { useAppView, type AppView } from "./app/views";
 import { useNow } from "./app/Clock";
 import { useThreadActions } from "./app/useThreadActions";

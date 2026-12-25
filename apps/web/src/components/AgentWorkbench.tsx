@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { threadApi, type AgentRun } from "@/lib/threads";
 import { decideApproval, fetchRuns, startTask, stopTask, type ApprovalRequest, type RunList } from "@/lib/runs";
 import { AgentNote, AgentPlan, AgentQuestion } from "@/components/AgentPrompts";
-import { agentModelApi, type AgentModelState } from "@/agentModel";
+import { agentModelApi, type AgentModelState } from "@/providers/agentModel";
 import { calendarApi, taskOrigin, taskPrompt, type TaskLink } from "@/lib/calendar";
 
 const active = (run: AgentRun) => run.status === "running" || run.status === "waiting_approval";

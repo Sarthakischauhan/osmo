@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { type AgentModelState, type Spend, agentModelApi, groupOptions, modelName, priceLine } from "../agentModel";
+import { type AgentModelState, type Spend, agentModelApi, groupOptions, modelName, priceLine } from "../providers/agentModel";
 import { formatCost, formatTokens } from "@/lib/usage";
-import type { ProviderInfo } from "../ConnectProvider";
-import { SubscriptionSignIn } from "../SubscriptionSignIn";
+import type { ProviderInfo } from "../providers/ConnectProvider";
+import { SubscriptionSignIn } from "../providers/SubscriptionSignIn";
 import { DesktopSupport, type useDesktopSupport } from "../desktop/desktopSupport";
 
 const TEXT_PROVIDERS = new Set(["grok", "openai", "anthropic", "gemini", "vercel", "openrouter"]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ProviderInfo, lockedProviderAction } from "../src/ConnectProvider";
+import { type ProviderInfo, lockedProviderAction } from "../src/providers/ConnectProvider";
 
 const PROVIDERS: ProviderInfo[] = [
   { id: "xai", label: "xAI", authKinds: ["api_key"], connected: true, capabilities: ["Voice"] },

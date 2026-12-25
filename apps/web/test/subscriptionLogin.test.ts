@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { providerInfoSchema } from "../src/ConnectProvider";
-import { SignInError, subscriptionLogin } from "../src/subscriptionLogin";
+import { providerInfoSchema } from "../src/providers/ConnectProvider";
+import { SignInError, subscriptionLogin } from "../src/providers/subscriptionLogin";
 
 type Call = { url: string; init?: RequestInit };
 
