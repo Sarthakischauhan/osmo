@@ -19,15 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from test_browser import (  # noqa: F401  (chrome is a fixture)
-    PAGE,
-    FakeChrome,
-    Shown,
-    chrome,
-    sessions_for,
-    settle,
-    use,
-)
+from fake_chrome import PAGE, FakeChrome, Shown, sessions_for, settle, use
 
 import symphony_server.browser.session as browser_session
 from symphony_server.agent.collab import OSMO_SETTLED

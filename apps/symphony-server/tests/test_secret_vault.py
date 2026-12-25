@@ -12,15 +12,8 @@ from typing import Any
 import keyring
 import pytest
 from cryptography.fernet import Fernet
+from fake_chrome import FakeChrome, Shown, settle, use
 from pydantic import SecretStr
-from test_browser import (  # noqa: F401  (chrome is a fixture)
-    PAGE,
-    FakeChrome,
-    Shown,
-    chrome,
-    settle,
-    use,
-)
 
 from symphony_server.browser.botauth import KEY_ACCOUNT, keygen, load_bot_auth
 from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions

@@ -12,22 +12,9 @@ from typing import Any
 
 import pytest
 from conftest import FakeGrok
+from fake_chrome import AX_NODES, PAGE, FakeChrome, sessions_for, until, use
 from test_agents import ScriptedAgent, Step, start_agent, told
-from test_browser import (
-    AX_NODES,
-    PAGE,
-    FakeChrome,
-    browser_client,
-    chrome,
-    dead_pid,
-    next_event,
-    open_step,
-    sessions_for,
-    until,
-    until_run,
-    use,
-    user_sends,
-)
+from test_browser import browser_client, dead_pid, next_event, open_step, until_run, user_sends
 from test_session import answer, call, say, tool_output
 
 from symphony_server.agent.approvals import APPROVAL_REQUIRED, APPROVAL_RESOLVED, ApprovalAddon, ApprovalBroker
@@ -37,8 +24,6 @@ from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
 from symphony_server.browser.tools import BrowserApprovalPolicy
 from symphony_server.settings import Settings, browser_profile
 from symphony_server.widgets import WidgetBoard
-
-__all__ = ["chrome"]  # the fixture, shared with test_browser
 
 LOGIN_NODES = [
     *AX_NODES,

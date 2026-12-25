@@ -6,15 +6,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from fake_chrome import PAGE, FakeChrome, Shown, sessions_for, use
 from pydantic import ValidationError
-from test_browser import PAGE, FakeChrome, Shown, chrome, sessions_for, use
 
 from symphony_server.browser.session import page_box, shorten
 from symphony_server.browser.sessions import RUN_BROWSER
 from symphony_server.protocol import BrowserClick, BrowserKey, BrowserScroll
 from symphony_server.widgets import BrowserProps, widget_adapter
-
-__all__ = ["chrome"]  # the fixture, shared with test_browser
 
 # A viewport that is not the frames' 800 x 600, to tell which one the places were measured against.
 LAYOUT = {"cssLayoutViewport": {"pageX": 0, "pageY": 0, "clientWidth": 1000, "clientHeight": 500}}

@@ -9,6 +9,7 @@ import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,6 +18,7 @@ from core_ai import GrokProvider, ModelRegistry
 from core_ai.voice import VOICE_MODELS, VoiceInfo, VoiceModelSpec
 from core_ai.voice.grok import open_grok_realtime
 from core_ai.voice.models import REALTIME_CLIENTS
+from fake_chrome import FakeChrome
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from starlette.testclient import WebSocketTestSession
@@ -248,3 +250,10 @@ def quick_browser_settle(monkeypatch: pytest.MonkeyPatch) -> None:
     import symphony_server.browser.session as browser_session
 
     monkeypatch.setattr(browser_session, "SETTLE_SECONDS", 0.0)
+
+
+@pytest.fixture
+def chrome(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeChrome]:
+    fake = FakeChrome(tmp_path, monkeypatch)
+    yield fake
+    fake.close()

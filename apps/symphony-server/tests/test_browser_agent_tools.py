@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from core_harness import EventSink
-from test_browser import PAGE, FakeChrome, chrome, sessions_for, settle, use  # noqa: F401  (chrome is a fixture)
+from fake_chrome import PAGE, FakeChrome, sessions_for, settle, use
 
 import symphony_server.browser.session as browser_session
 from symphony_server.browser.session import ELEMENTS_MAX, TEXT_MAX, tidy_text

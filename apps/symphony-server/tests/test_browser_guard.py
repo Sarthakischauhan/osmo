@@ -5,14 +5,12 @@ The host spelling rules (S2) are in test_browser_upgrades."""
 from __future__ import annotations
 
 import pytest
-from test_browser import PAGE, FakeChrome, chrome, use
+from fake_chrome import PAGE, FakeChrome, use
 
 from symphony_server.browser.guard import DomainRules, NetworkGuard
 from symphony_server.browser.sessions import RUN_BROWSER, BrowserSessions
 from symphony_server.browser.tools import BrowserApprovalPolicy
 from symphony_server.widgets import WidgetBoard
-
-__all__ = ["chrome"]  # the fixture, shared with test_browser
 
 OWN_TOKEN_URL = "http://127.0.0.1:8787/api/music/spotify/token"
 
