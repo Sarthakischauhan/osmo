@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from osmo_server.browser.sessions import BrowserSessions
-from osmo_server.logins import LoginError, LoginStore, SavedLogin
+from osmo_server.logins.store import LoginError, LoginStore, SavedLogin
 
 
 class LoginList(BaseModel):

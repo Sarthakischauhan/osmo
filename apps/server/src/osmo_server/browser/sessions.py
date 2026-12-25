@@ -47,7 +47,7 @@ from osmo_server.browser.cdp import BrowserError
 from osmo_server.browser.chrome import BrowserUnavailable
 from osmo_server.browser.guard import DomainRules, NetworkGuard, site_of
 from osmo_server.browser.session import BrowserSession, Show
-from osmo_server.logins import LoginStore
+from osmo_server.logins.store import LoginStore
 from osmo_server.protocol import BrowserClick, BrowserKey, BrowserScroll, ServerEvent, WidgetUpdate
 from osmo_server.widgets import BrowserProps, BrowserWidget, WidgetBoard, render_event
 

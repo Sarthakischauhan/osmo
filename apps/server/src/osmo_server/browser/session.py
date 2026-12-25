@@ -61,7 +61,7 @@ from osmo_server.browser.chrome import (
 )
 from osmo_server.browser.guard import DomainRules, NetworkGuard, site_of
 from osmo_server.browser.snapshot import SENSITIVE_AUTOCOMPLETE, DomFacts, parse_snapshot
-from osmo_server.logins import OFFER_SECONDS, LoginStore, SaveOffer, origin_of
+from osmo_server.logins.store import OFFER_SECONDS, LoginStore, SaveOffer, origin_of
 from osmo_server.protocol import (
     BrowserClick,
     BrowserKey,

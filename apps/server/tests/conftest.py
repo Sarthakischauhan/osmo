@@ -26,8 +26,8 @@ from websockets.asyncio.server import ServerConnection, serve
 
 import osmo_server.voice.catalog
 from osmo_server.app import create_app
-from osmo_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore
-from osmo_server.keychain import Keychain
+from osmo_server.credentials.keychain import Keychain
+from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore
 from osmo_server.providers import TEXT_PROVIDERS
 from osmo_server.settings import Settings
 

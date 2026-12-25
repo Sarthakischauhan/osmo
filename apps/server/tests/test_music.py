@@ -22,7 +22,7 @@ from mutagen.id3 import APIC, TALB, TIT2, TPE1
 from mutagen.wave import WAVE
 from test_session import call, next_event, say, start, tool_output
 
-from osmo_server.credentials import DEFAULT_OWNER, FileSecretStore
+from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore
 from osmo_server.music.library import LocalLibrary, MusicRoot, names_from_filename, parse_music_dirs
 from osmo_server.music.spotify import SPOTIFY_TOKEN_URL, SpotifyAccount, SpotifyError
 from osmo_server.music.tools import OSMO_MUSIC, MusicNow, music_tools

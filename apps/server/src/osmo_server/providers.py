@@ -47,7 +47,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from osmo_server.credentials import DEFAULT_OWNER, AuthKind, ProviderAuth, SecretStore, SecretStoreError
+from osmo_server.credentials.store import DEFAULT_OWNER, AuthKind, ProviderAuth, SecretStore, SecretStoreError
 from osmo_server.settings import OAuthClient
 from osmo_server.voice.catalog import VoiceModel, voice_models
 from osmo_server.voice.compat import install_compat

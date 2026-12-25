@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter
 
-from osmo_server.keychain import Keychain, KeychainError
+from osmo_server.credentials.keychain import Keychain, KeychainError
 
 log = logging.getLogger("symphony.logins")
 
@@ -232,7 +232,7 @@ OFFER_SECONDS = 300.0
 
 def main(argv: list[str]) -> int:
     """`python -m osmo_server.logins import-chrome FILE.csv` / `list` / `delete ID`, on this machine's vault."""
-    from osmo_server.keychain import machine_keychain, os_keychain
+    from osmo_server.credentials.keychain import machine_keychain, os_keychain
 
     index = Path(os.getenv("OSMO_LOGINS_FILE") or DEFAULT_LOGINS_FILE).expanduser()
     keychain = machine_keychain(os_keychain() if os.getenv("OSMO_KEYCHAIN", "1") != "0" else None, index.with_name("secrets.enc"))
@@ -252,6 +252,3 @@ def main(argv: list[str]) -> int:
     print("usage: python -m osmo_server.logins import-chrome FILE.csv | list | delete ID", file=sys.stderr)
     return 2
 
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))

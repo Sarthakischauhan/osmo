@@ -26,7 +26,7 @@ from typing import Literal, Protocol
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ConfigDict, SecretStr, TypeAdapter
 
-from osmo_server.keychain import Keychain, KeychainError, credentials_key
+from osmo_server.credentials.keychain import Keychain, KeychainError, credentials_key
 
 AuthKind = Literal["api_key", "oauth"]
 

@@ -13,7 +13,7 @@ from conftest import make_client
 from core_ai.oauth import OAuthToken
 from pydantic import SecretStr
 
-from osmo_server.credentials import FileSecretStore
+from osmo_server.credentials.store import FileSecretStore
 from osmo_server.providers import CredentialStore, TokenRefresher
 from osmo_server.settings import OAuthClient, Settings
 

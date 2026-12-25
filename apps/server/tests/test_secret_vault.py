@@ -18,15 +18,15 @@ from pydantic import SecretStr
 from osmo_server.browser.botauth import KEY_ACCOUNT, keygen, load_bot_auth
 from osmo_server.browser.sessions import RUN_BROWSER, BrowserSessions
 from osmo_server.browser.tools import BrowserApprovalPolicy
-from osmo_server.credentials import FileSecretStore, ProviderAuth
-from osmo_server.keychain import (
+from osmo_server.credentials.keychain import (
     CREDENTIALS_KEY_ACCOUNT,
     FileKeychain,
     MemoryKeychain,
     credentials_key,
     os_keychain,
 )
-from osmo_server.logins import (
+from osmo_server.credentials.store import FileSecretStore, ProviderAuth
+from osmo_server.logins.store import (
     LOGIN_PREFIX,
     LoginError,
     LoginStore,

@@ -31,7 +31,7 @@ from infisical_sdk import InfisicalError, InfisicalSDKClient
 from infisical_sdk.infisical_requests import APIError
 from pydantic import SecretStr, ValidationError
 
-from osmo_server.credentials import ROOT_FOLDER, ProviderAuth, SecretStoreError, owner_path, secret_path
+from osmo_server.credentials.store import ROOT_FOLDER, ProviderAuth, SecretStoreError, owner_path, secret_path
 
 DEFAULT_SITE_URL = "https://app.infisical.com"
 DEFAULT_CACHE_TTL_S = 60.0

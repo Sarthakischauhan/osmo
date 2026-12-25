@@ -18,8 +18,8 @@ from cryptography.fernet import Fernet
 from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
 from fastapi.testclient import TestClient
 
-from osmo_server.credentials import SecretStore
-from osmo_server.infisical import InfisicalSecretStore
+from osmo_server.credentials.infisical import InfisicalSecretStore
+from osmo_server.credentials.store import SecretStore
 from osmo_server.providers import PROVIDERS
 from osmo_server.settings import Settings
 
@@ -321,7 +321,7 @@ def test_api_through_any_store_never_returns_or_logs_the_secret(
 def test_credentials_under_the_old_xai_id_move_to_grok(tmp_path: Path, fake: FakeProviders) -> None:
     from pydantic import SecretStr
 
-    from osmo_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
+    from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 
     store = FileSecretStore(None)
     store.put(DEFAULT_OWNER, ProviderAuth(provider="xai", kind="api_key", secret=SecretStr(GOOD_KEY)))

@@ -18,7 +18,7 @@ from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, DEVICE_CODE_URL, TOKEN_UR
 from core_ai.types import Message
 from pydantic import SecretStr
 
-from osmo_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
+from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from osmo_server.providers import CredentialStore, Disconnected, ModelAccess, subscription_provider
 from osmo_server.settings import Settings
 from osmo_server.subscriptions import SubscriptionRefresher, SubscriptionStore

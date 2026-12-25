@@ -8,8 +8,8 @@ from infisical_sdk import InfisicalError
 from infisical_sdk.infisical_requests import APIError
 from pydantic import SecretStr
 
-from osmo_server.credentials import ProviderAuth
-from osmo_server.infisical import InfisicalConfig
+from osmo_server.credentials.infisical import InfisicalConfig
+from osmo_server.credentials.store import ProviderAuth
 
 FAKE_CONFIG = InfisicalConfig(
     client_id="machine-id", client_secret=SecretStr("machine-secret-value"), project_id="proj-1", environment="prod"

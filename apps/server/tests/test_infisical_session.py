@@ -9,8 +9,8 @@ from conftest import make_client
 from fakes import FAKE_CONFIG, FakeClock, FakeInfisical
 from infisical_sdk.infisical_requests import APIError
 
-from osmo_server.credentials import DEFAULT_OWNER, ProviderAuth, SecretStoreError
-from osmo_server.infisical import InfisicalSecretStore
+from osmo_server.credentials.infisical import InfisicalSecretStore
+from osmo_server.credentials.store import DEFAULT_OWNER, ProviderAuth, SecretStoreError
 from osmo_server.settings import Settings
 
 SECRET = "sk-session-0123456789-secret"

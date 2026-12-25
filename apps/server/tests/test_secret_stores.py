@@ -11,8 +11,8 @@ from conftest import make_client
 from fakes import FAKE_CONFIG, FakeInfisical, FakeSecretStore
 from pydantic import SecretStr
 
-from osmo_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore, secret_path
-from osmo_server.infisical import InfisicalConfig, InfisicalSecretStore
+from osmo_server.credentials.infisical import InfisicalConfig, InfisicalSecretStore
+from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore, secret_path
 from osmo_server.settings import Settings
 
 SECRET = "sk-contract-0123456789-secret"

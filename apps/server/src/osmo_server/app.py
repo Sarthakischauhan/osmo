@@ -30,7 +30,7 @@ from core_server import (
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.staticfiles import StaticFiles
 
-import osmo_server.infisical as infisical_store
+import osmo_server.credentials.infisical as infisical_store
 from osmo_server import observability
 from osmo_server.agent.approvals import ApprovalAddon, ApprovalBroker, create_approval_router
 from osmo_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
@@ -46,12 +46,12 @@ from osmo_server.browser.tools import BROWSER_TOOL_NAMES, BrowserApprovalPolicy,
 from osmo_server.calendar.api import CALENDAR_TOOL_NAMES, calendar_tools, create_calendar_router
 from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
-from osmo_server.credentials import FileSecretStore, SecretStore
+from osmo_server.credentials.keychain import Keychain, MemoryKeychain, machine_keychain, os_keychain
+from osmo_server.credentials.store import FileSecretStore, SecretStore
 from osmo_server.github import GITHUB_TOOL_NAMES, github_tools
-from osmo_server.keychain import Keychain, MemoryKeychain, machine_keychain, os_keychain
 from osmo_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
-from osmo_server.logins import LoginStore
-from osmo_server.logins_api import logins_router
+from osmo_server.logins.api import logins_router
+from osmo_server.logins.store import LoginStore
 from osmo_server.music.library import LocalLibrary
 from osmo_server.music.spotify import SpotifyAccount
 from osmo_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, create_music_router, music_tools

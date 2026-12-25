@@ -6,7 +6,7 @@ For local setup, start with [getting started](getting-started.md). See [architec
 ## Provider keys: file or Infisical
 
 Provider keys entered in **Connect provider** live only on the server, behind a `SecretStore`
-(`apps/server/src/osmo_server/credentials.py`). `OSMO_SECRET_STORE` picks one:
+(`apps/server/src/osmo_server/credentials/store.py`). `OSMO_SECRET_STORE` picks one:
 
 - `file` (default, for local use): one Fernet-encrypted file, `OSMO_CREDENTIALS_FILE`
   (default `~/.config/osmo/credentials.enc`), with the key from `OSMO_CREDENTIALS_KEY` or, when that is

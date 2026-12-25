@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from osmo_server.keychain import Keychain, os_keychain
+from osmo_server.credentials.keychain import Keychain, os_keychain
 
 # How long a signature is good for: short, as Cloudflare checks no nonces (a minute is plenty for one request).
 SIGNATURE_SECONDS = 60

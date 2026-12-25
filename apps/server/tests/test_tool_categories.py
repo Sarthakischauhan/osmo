@@ -15,7 +15,7 @@ from osmo_server.browser.sessions import BrowserSessions
 from osmo_server.browser.tools import BROWSER_TOOL_NAMES
 from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
-from osmo_server.credentials import FileSecretStore
+from osmo_server.credentials.store import FileSecretStore
 from osmo_server.github import GITHUB_TOOL_NAMES
 from osmo_server.music.library import LocalLibrary
 from osmo_server.music.spotify import SpotifyAccount

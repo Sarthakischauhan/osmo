@@ -22,7 +22,7 @@ from osmo_server.browser.guard import site_of
 from osmo_server.browser.session import LOOP_REPEATS, PRESSABLE_KEYS, WAIT_MAX_SECONDS, BrowserSession
 from osmo_server.browser.sessions import RUN_BROWSER, BrowserSessions
 from osmo_server.computer_use import Goal, Pilot
-from osmo_server.logins import LoginError, origin_of
+from osmo_server.logins.store import LoginError, origin_of
 
 
 class OpenArgs(BaseModel):

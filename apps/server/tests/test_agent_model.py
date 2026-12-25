@@ -9,7 +9,7 @@ from conftest import make_client
 from pydantic import SecretStr
 
 from osmo_server.agent.runs import agent_models
-from osmo_server.credentials import DEFAULT_OWNER, FileSecretStore, ProviderAuth
+from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from osmo_server.settings import Settings
 
 

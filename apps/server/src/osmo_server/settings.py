@@ -12,9 +12,9 @@ from osmo_server.browser.chrome import find_chrome
 from osmo_server.browser.guard import DomainRules
 from osmo_server.calendar.models import local_zone_name
 from osmo_server.computer_use.drivers import DEFAULT_DRIVERS
-from osmo_server.infisical import DEFAULT_CACHE_TTL_S, DEFAULT_SITE_URL, InfisicalConfig
+from osmo_server.credentials.infisical import DEFAULT_CACHE_TTL_S, DEFAULT_SITE_URL, InfisicalConfig
 from osmo_server.local_access import LOCAL_HOSTS, allowed_hosts
-from osmo_server.logins import DEFAULT_LOGINS_FILE
+from osmo_server.logins.store import DEFAULT_LOGINS_FILE
 from osmo_server.music.library import MusicRoot, parse_music_dirs
 from osmo_server.notes.index import Vault, parse_vaults
 
