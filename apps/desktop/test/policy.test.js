@@ -82,7 +82,7 @@ test('input may name the app it was aimed at (expect): a positive pid and nothin
 test('the agent may draw on the screen (annotate): a plain object of a known kind, of a bounded size, and nothing else', () => {
   for (const annotation of [
     { kind: 'point', x: 0.5, y: 0.5, label: 'Wi-Fi' }, { kind: 'highlight', rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 } },
-    { kind: 'arrow', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }, { kind: 'sketch', strokes: [] }, { kind: 'svg', paths: [] },
+    { kind: 'arrow', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }, { kind: 'sketch', strokes: [] }, { kind: 'svg', code: '<svg/>' },
     { kind: 'diagram', nodes: [] }, { kind: 'chart', chart: 'bar', series: [] },
   ]) assert.deepEqual(validateAction({ action: 'annotate', annotation }), { action: 'annotate', annotation });
   // The overlay package's own kinds (main cannot import its TypeScript).
@@ -95,9 +95,9 @@ test('the agent may draw on the screen (annotate): a plain object of a known kin
   const cyclic = { kind: 'sketch' };
   cyclic.self = cyclic;
   assert.throws(() => validateAction({ action: 'annotate', annotation: cyclic }), /Invalid annotation/);
-  const big = { kind: 'svg', paths: [{ d: 'M0 0'.repeat(ANNOTATION_MAX_BYTES / 4) }] };
+  const big = { kind: 'svg', code: 'x'.repeat(ANNOTATION_MAX_BYTES) };
   assert.throws(() => validateAction({ action: 'annotate', annotation: big }), /too large/);
-  assert.doesNotThrow(() => validateAction({ action: 'annotate', annotation: { kind: 'svg', paths: [{ d: 'M0 0'.repeat(12_000 / 4) }] } }));
+  assert.doesNotThrow(() => validateAction({ action: 'annotate', annotation: { kind: 'svg', code: '<"é '.repeat(32_000 / 4) } }));
   for (const extra of [{ label: 'x' }, { x: 0.5 }, { expect: { pid: 1 } }]) {
     assert.throws(() => validateAction({ action: 'annotate', annotation: { kind: 'point', x: 0, y: 0 }, ...extra }), /Unsupported/);
   }

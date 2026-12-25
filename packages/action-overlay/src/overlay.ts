@@ -376,7 +376,7 @@ class Overlay implements ActionOverlay {
   private draw(time: number): boolean {
     const live: Effect[] = [];
     for (const e of this.effects) {
-      if (e.update(time)) live.push(e);
+      if (stillShowing(e, time)) live.push(e);
       else {
         this.scene.remove(e.object);
         e.dispose();
@@ -406,6 +406,14 @@ class Overlay implements ActionOverlay {
   private stop(): void {
     if (this.frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.frame);
     this.frame = null;
+  }
+}
+
+function stillShowing(effect: Effect, time: number): boolean {
+  try {
+    return effect.update(time);
+  } catch {
+    return false;
   }
 }
 

@@ -50,7 +50,7 @@ export interface DiagramEdge {
 
 /**
  * What the agent draws on the screen to explain or show something, without touching it (Clicky-style teaching): it
- * points at a thing, rings a region, draws an arrow, sketches, animates an SVG path, or lays a diagram or a chart over
+ * points at a thing, rings a region, draws an arrow, sketches, draws anything it can write as SVG, or lays a diagram or a chart over
  * the page. Each draws itself on (strokes are traced, boxes and bars grow), stays `holdMs` (clamped to 1..30 s,
  * a default per kind) and fades; `clear()` fades them all.
  */
@@ -64,9 +64,10 @@ export type Annotation =
   | { kind: "arrow"; from: Point; to: Point; label?: string; accent?: Accent; holdMs?: number }
   /** Freehand strokes (each a list of points), traced in order. */
   | { kind: "sketch"; strokes: Point[][]; label?: string; accent?: Accent; holdMs?: number }
-  /** SVG path data (`d`, in `viewBox` units, default 0 0 100 100) drawn into `rect` (default: a centered square),
-   * traced on like stroke-dashoffset, then filled when `fill`. */
-  | { kind: "svg"; paths: { d: string; fill?: boolean; accent?: Accent }[]; viewBox?: [number, number, number, number]; rect?: Rect; label?: string; holdMs?: number }
+  /** A drawing the agent wrote as SVG code (`parseSvg` in svg/document.ts says what it may hold), drawn on, then moving
+   * if it has animations. It goes in `rect`, or `height` of the screen tall with its `anchor` (viewBox units, default its
+   * middle) exactly at `at` (default the middle of the screen). */
+  | { kind: "svg"; code: string; rect?: Rect; at?: Point; anchor?: [number, number]; height?: number; label?: string; holdMs?: number }
   /** A flow diagram: boxes laid out in layers (`direction` right or down), drawn on node by node, edges traced after
    * their nodes. Shown in `rect` (default: the middle of the screen) on a translucent board with `title`. */
   | { kind: "diagram"; nodes: DiagramNode[]; edges: DiagramEdge[]; direction?: "right" | "down"; title?: string; rect?: Rect; holdMs?: number }

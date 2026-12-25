@@ -1,5 +1,6 @@
 // Turns the desktop app's computer-support actions into what the overlay draws.
 
+import { parseSvg } from "./svg/document";
 import type { Accent, Annotation, ChartSeries, DiagramEdge, DiagramNode, OverlayAction, Point, Rect } from "./types";
 
 const LABEL_MAX = 200;
@@ -84,8 +85,7 @@ export const ANNOTATION_LIMITS = {
   strokes: 24,
   pointsPerStroke: 400,
   totalPoints: 2400,
-  paths: 16,
-  pathChars: 12_000,
+  drawingMinHeight: 0.02,
   nodes: 16,
   edges: 32,
   series: 5,
@@ -111,6 +111,10 @@ function rect(v: unknown): Rect | undefined {
   const w = Math.min(1 - x, Math.max(0, v.w as number));
   const h = Math.min(1 - y, Math.max(0, v.h as number));
   return w > 0.002 && h > 0.002 ? { x, y, w, h } : undefined;
+}
+
+function numberPair(v: unknown): [number, number] | undefined {
+  return Array.isArray(v) && v.length === 2 && isFiniteNumber(v[0]) && isFiniteNumber(v[1]) ? [v[0], v[1]] : undefined;
 }
 
 const accent = (v: unknown): Accent | undefined => (typeof v === "string" && ACCENTS.has(v as Accent) ? (v as Accent) : undefined);
@@ -190,22 +194,12 @@ export function parseAnnotation(v: unknown): Annotation | null {
         return withOptional({ kind: "sketch" as const, strokes }, { label: text(v.label, L.label), accent: accent(v.accent), ...common });
       }
       case "svg": {
-        if (!Array.isArray(v.paths) || v.paths.length === 0 || v.paths.length > L.paths) return null;
-        let chars = 0;
-        const paths: { d: string; fill?: boolean; accent?: Accent }[] = [];
-        for (const p of v.paths) {
-          if (!isRecord(p) || typeof p.d !== "string" || !/^[\sMmLlHhVvCcSsQqTtAaZz0-9eE.,+-]+$/.test(p.d)) return null;
-          chars += p.d.length;
-          paths.push(withOptional({ d: p.d }, { fill: p.fill === true ? true : undefined, accent: accent(p.accent) }));
-        }
-        if (chars > L.pathChars) return null;
-        let viewBox: [number, number, number, number] | undefined;
-        if (v.viewBox !== undefined) {
-          const b = v.viewBox;
-          if (!Array.isArray(b) || b.length !== 4 || !b.every(isFiniteNumber) || !((b[2] as number) > 0) || !((b[3] as number) > 0)) return null;
-          viewBox = [b[0], b[1], b[2], b[3]] as [number, number, number, number];
-        }
-        return withOptional({ kind: "svg" as const, paths }, { viewBox, rect: rect(v.rect), label: text(v.label, L.label), ...common });
+        if (typeof v.code !== "string" || !parseSvg(v.code)) return null;
+        const at = point(v.at);
+        const anchor = numberPair(v.anchor);
+        if ((v.at !== undefined && !at) || (v.anchor !== undefined && !anchor)) return null;
+        const height = isFiniteNumber(v.height) ? Math.min(1, Math.max(L.drawingMinHeight, v.height)) : undefined;
+        return withOptional({ kind: "svg" as const, code: v.code }, { rect: rect(v.rect), at, anchor, height, label: text(v.label, L.label), ...common });
       }
       case "diagram": {
         if (!Array.isArray(v.nodes) || v.nodes.length === 0 || v.nodes.length > L.nodes) return null;

@@ -174,14 +174,27 @@ describe("parseAnnotation", () => {
     expect(parseAnnotation({ kind: "sketch", strokes: [long] })).toBeNull();
   });
 
-  it("accepts SVG path data and a viewBox, and rejects anything that is not path data", () => {
-    const svg = parseAnnotation({ kind: "svg", paths: [{ d: "M10 10 A5 5 0 1 1 20 20z", fill: true, accent: "amber" }], viewBox: [0, 0, 24, 24] });
-    expect(svg).toEqual({ kind: "svg", paths: [{ d: "M10 10 A5 5 0 1 1 20 20z", fill: true, accent: "amber" }], viewBox: [0, 0, 24, 24] });
-    expect(parseAnnotation({ kind: "svg", paths: [{ d: "M0 0 L1 1", fill: "yes" }] })).toEqual({ kind: "svg", paths: [{ d: "M0 0 L1 1" }] });
-    expect(parseAnnotation({ kind: "svg", paths: [{ d: "<script>" }] })).toBeNull();
-    expect(parseAnnotation({ kind: "svg", paths: [{ d: "M0 0" }], viewBox: [0, 0, 0, 10] })).toBeNull();
-    expect(parseAnnotation({ kind: "svg", paths: [{ d: "M0 0 " + "L1 1 ".repeat(3000) }] })).toBeNull();
-    expect(parseAnnotation({ kind: "svg", paths: [] })).toBeNull();
+  it("accepts a drawing written as SVG code, with where it goes", () => {
+    const code = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="gold"/></svg>';
+    expect(parseAnnotation({ kind: "svg", code })).toEqual({ kind: "svg", code });
+    expect(parseAnnotation({ kind: "svg", code, at: { x: 0.5, y: 2 }, anchor: [5, 9], height: 3, label: " a sun ", holdMs: 9000 })).toEqual({
+      kind: "svg",
+      code,
+      at: { x: 0.5, y: 1 },
+      anchor: [5, 9],
+      height: 1,
+      label: "a sun",
+      holdMs: 9000,
+    });
+    expect(parseAnnotation({ kind: "svg", code, height: 0 })).toMatchObject({ height: ANNOTATION_LIMITS.drawingMinHeight });
+    expect(parseAnnotation({ kind: "svg", code, rect: { x: 0, y: 0, w: 1, h: 1 } })).toMatchObject({ rect: { x: 0, y: 0, w: 1, h: 1 } });
+  });
+
+  it("rejects a drawing that is not SVG it can draw, or goes nowhere", () => {
+    const code = '<svg viewBox="0 0 10 10"><circle r="4"/></svg>';
+    for (const bad of [undefined, 7, "", "a cat", "<svg", '<svg viewBox="0 0 10 10"></svg>', "<html><body/></html>"]) expect(parseAnnotation({ kind: "svg", code: bad })).toBeNull();
+    expect(parseAnnotation({ kind: "svg", code, at: { x: "left", y: 0 } })).toBeNull();
+    expect(parseAnnotation({ kind: "svg", code, anchor: [1] })).toBeNull();
   });
 
   it("checks diagrams: unique node ids, known shapes, and edges only between real nodes", () => {

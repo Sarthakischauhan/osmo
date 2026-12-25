@@ -342,7 +342,7 @@ export const ANNOTATION_HOLD_MS = {
   highlight: 4000,
   arrow: 4000,
   sketch: 5000,
-  svg: 5000,
+  svg: 8000,
   diagram: 9000,
   chart: 9000,
 } as const;

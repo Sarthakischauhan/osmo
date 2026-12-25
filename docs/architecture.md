@@ -39,7 +39,7 @@ Packages never import apps, and each workspace imports only what its `package.js
 | `credentials/` | `store` (the `SecretStore` and its file store), `infisical` (the Infisical store), `keychain` (the OS secret store) |
 | `logins/` | `store` (saved site logins and the `python -m osmo_server.logins` command), `api` (the saved-logins HTTP API) |
 | `voice/` | The voice proxy: `bridge` (socket, voice switching, previews), `turns` (answers, transcript, quick tool calls), `catalog`, `compat` (core_ai session fixes) |
-| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `approvals`, `computer`, `drawing` |
+| `agent/` | The background agent: `runs` (runs and the agent model choice), `modes` (run presets), `approvals`, `computer`, `drawing`, `svg_code` |
 | `computer_use/` | The pilot that operates the screen toward a goal, its drivers, and the screen stream |
 | `browser/`, `calendar/`, `notes/`, `music/` | One package per integration: its models, storage, tools and HTTP API |
 
@@ -110,7 +110,7 @@ Agents can pick up work described in the notes when asked, without a separate is
 
 The voice model delegates with `run_agent` and continues the conversation. Every run has a mode. `default` is the full agent. `computer` is for tasks that are only on the user's screen: the run gets the computer tool and `screen_draw` and a short prompt, so it skips planning with tools it will not use. Both modes are the same core_server runs, with the same status, approvals, cancellation and Tasks card. A `default` run does not operate the screen itself: for the on-screen part of a mixed task (research, then the screen) it calls `spawn_agent`, which runs the same computer preset as a core_harness subagent inside the run. The subagent gets the run's approvals and holds the screen as its run, and its steps show as the run's phase.
 
-Both presets can also draw on the screen with `screen_draw` (`agent/drawing.py`): a point, a ring, an arrow, a sketch, an SVG path, a diagram or a chart, drawn by the desktop app's overlay without touching anything. The computer preset points at what it observed; a default run draws diagrams and charts itself and asks its subagent to point. A drawing respects the run that holds the screen but never takes it.
+Both presets can also draw on the screen with `screen_draw` (`agent/drawing.py`): a point, a ring, an arrow, a sketch, a diagram, a chart, or anything the model writes as SVG code, drawn by the desktop app's overlay without touching anything. `agent/svg_code.py` checks that code and tells the model what to change; the overlay then reads and paints it itself, never as HTML ([limits and what is drawn](../packages/action-overlay/README.md#drawings-written-as-svg-code)). The computer preset points at what it observed; a default run draws pictures, diagrams and charts itself and asks its subagent to point. A drawing respects the run that holds the screen but never takes it.
 
 The screen is one run's at a time. A computer run holds it from the start; a default run holds it from its subagent's first computer call. Until that run is over, a new computer run is refused and another run's computer calls fail with a message the agent reports back. Tasks have independent status and cancellation. Approval requests, completion, and failures notify and interrupt the voice model; intermediate steps remain in the task UI and status API.
 
