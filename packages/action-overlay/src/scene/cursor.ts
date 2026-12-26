@@ -15,7 +15,6 @@ const HOVER_Z = 14;
 const PRESSED_Z = 2;
 const RIM = 1.6;
 
-/** A THREE.Shape from a y-down px outline (world y is up). */
 function shapeOf(points: readonly Point[]): THREE.Shape {
   const s = new THREE.Shape();
   points.forEach((p, i) => (i === 0 ? s.moveTo(p.x, -p.y) : s.lineTo(p.x, -p.y)));
@@ -27,7 +26,6 @@ export type CursorStyle = "arrow" | "buddy";
 
 export class CursorView {
   readonly root = new THREE.Group();
-  /** Turns (a point's flight faces where it goes) and scales (the swoop) about the tip. */
   private readonly spin = new THREE.Group();
   private readonly pose = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -40,8 +38,6 @@ export class CursorView {
     const buddy = style === "buddy";
     const outline = buddy ? BUDDY : ARROW;
     this.center = polygonCentroid(outline);
-    // The bevel grows the outline by BEVEL, so extrude a slightly inset shape: the silhouette is then exactly the
-    // outline and the tip lands on the target pixel.
     const body = new THREE.ExtrudeGeometry(shapeOf(offsetPolygon(outline, -BEVEL)), {
       depth: BODY_DEPTH,
       bevelEnabled: true,
@@ -52,7 +48,6 @@ export class CursorView {
     });
     this.bodyMaterial = buddy
       ? new THREE.MeshPhysicalMaterial({
-          // Glossy indigo, lit a little from within so it stays vivid on dark wallpaper.
           color: new THREE.Color(INDIGO[1]),
           emissive: new THREE.Color(INDIGO[0]),
           emissiveIntensity: 0.35,
@@ -77,8 +72,6 @@ export class CursorView {
     const bodyMesh = new THREE.Mesh(body, this.bodyMaterial);
     bodyMesh.renderOrder = LAYER.cursor;
 
-    // The rim: a thin plate a little larger than the body, just behind it, reading as an indigo edge (a pale one round
-    // the indigo buddy, so it holds its shape on any background).
     const rim = new THREE.ExtrudeGeometry(shapeOf(offsetPolygon(outline, buddy ? RIM * 0.8 : RIM)), {
       depth: BODY_DEPTH * 0.6,
       bevelEnabled: true,
@@ -133,7 +126,6 @@ export class CursorView {
     this.glow.renderOrder = LAYER.cursorGlow;
   }
 
-  /** The objects to add to the scene. */
   get objects(): THREE.Object3D[] {
     return [this.shadow, this.glow, this.root];
   }
@@ -144,8 +136,6 @@ export class CursorView {
     if (!visible) return;
     const reduced = this.stage.reducedMotion;
 
-    // Hover above the screen, sink into it on a press; a slow breathing bob while idle.
-    // In flight it also rises off the screen with the swoop, so its shadow spreads and drifts as it would.
     const swoop = f.scale;
     const spin = f.spin;
     const bob = reduced ? 0 : Math.sin(time / 520) * 1.2;
@@ -153,20 +143,14 @@ export class CursorView {
     toWorld(this.stage, f.x, f.y, z, this.root.position);
     const s = 1 - 0.09 * f.press;
     this.root.scale.set(s, s, s);
-    // In flight: turned about the tip to face where it goes (screen angles are clockwise, world z is anticlockwise)
-    // and grown by the swoop.
     this.spin.rotation.set(0, 0, -spin);
     this.spin.scale.set(swoop, swoop, swoop);
 
-    // Lean into the move (the spring's tilt), tip forward a touch when pressed, and rest at a slight angle so the
-    // bevel and clearcoat catch the light even when still.
     this.pose.rotation.set(0.1 + f.tiltX + 0.18 * f.press, -0.12 + f.tiltY, -0.25 * f.tiltY);
 
     setOpacity(this.root, f.alpha);
 
-    // Contact shadow: offset down-right of the body as from a light above-left; tighter and darker when pressed.
     const lift = (z - PRESSED_Z) / (HOVER_Z - PRESSED_Z);
-    // The body's middle, turned and scaled with it.
     const cosS = Math.cos(spin);
     const sinS = Math.sin(spin);
     const c = {
@@ -179,7 +163,6 @@ export class CursorView {
     this.shadow.scale.set(shadowSize, shadowSize * 1.15, 1);
     setOpacity(this.shadow, f.alpha * Math.max(0.3, 0.95 + 0.4 * (1 - lift)));
 
-    // Glow: a soft indigo halo that blooms with speed and on a press.
     toWorld(this.stage, f.x + c.x, f.y + c.y, 0.5, this.tmp);
     this.glow.position.copy(this.tmp);
     const glowSize = 58 + 18 * f.press + Math.min(24, f.speed * 10);

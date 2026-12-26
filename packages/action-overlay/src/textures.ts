@@ -8,7 +8,6 @@ export interface Surface {
   canvas: HTMLCanvasElement | OffscreenCanvas;
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   texture: THREE.CanvasTexture;
-  /** CSS px. */
   width: number;
   height: number;
   dpr: number;
@@ -16,7 +15,7 @@ export interface Surface {
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-function makeCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas {
+export function makeCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas {
   if (typeof document !== "undefined") {
     const c = document.createElement("canvas");
     c.width = width;
@@ -26,7 +25,6 @@ function makeCanvas(width: number, height: number): HTMLCanvasElement | Offscree
   return new OffscreenCanvas(width, height);
 }
 
-/** A canvas of `width` x `height` CSS px at `dpr`, with its context scaled so drawing code works in CSS px. */
 export function createSurface(width: number, height: number, dpr: number): Surface {
   const w = Math.max(1, Math.ceil(width));
   const h = Math.max(1, Math.ceil(height));
@@ -48,7 +46,6 @@ export function clearSurface(s: Surface): void {
 
 let measureCtx: Ctx2D | null = null;
 
-/** Width of `text` in CSS px in `font`. */
 export function measureText(text: string, font: string): number {
   if (!measureCtx) measureCtx = makeCanvas(1, 1).getContext("2d") as Ctx2D;
   measureCtx.font = font;
@@ -68,7 +65,6 @@ export function roundRectPath(ctx: Ctx2D, x: number, y: number, w: number, h: nu
   ctx.closePath();
 }
 
-/** Osmo's panel: rounded rect, ~92% opaque theme background, 1px theme border. `pad` leaves room for the soft shadow. */
 export function drawPanel(ctx: Ctx2D, pad: number, w: number, h: number, theme: ThemeTokens, radius = RADIUS): void {
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.28)";
@@ -79,14 +75,12 @@ export function drawPanel(ctx: Ctx2D, pad: number, w: number, h: number, theme: 
   ctx.fillStyle = theme.background;
   ctx.fill();
   ctx.restore();
-  // The border sits on the half pixel so a 1px line stays 1px.
   roundRectPath(ctx, pad + 0.5, pad + 0.5, w - 1, h - 1, radius - 0.5);
   ctx.lineWidth = 1;
   ctx.strokeStyle = theme.border;
   ctx.stroke();
 }
 
-/** A small indigo dot with a soft halo, the overlay's mark for "the agent is doing this". */
 export function drawDot(ctx: Ctx2D, cx: number, cy: number, r = 3): void {
   ctx.save();
   const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.6);
@@ -103,7 +97,6 @@ export function drawDot(ctx: Ctx2D, cx: number, cy: number, r = 3): void {
   ctx.restore();
 }
 
-/** A white radial falloff, tinted by the material that uses it: contact shadows and glows. */
 export function createSoftDotTexture(size = 128, falloff = 1.6): THREE.CanvasTexture {
   const s = createSurface(size, size, 1);
   const r = size / 2;
@@ -118,8 +111,6 @@ export function createSoftDotTexture(size = 128, falloff = 1.6): THREE.CanvasTex
   return s.texture;
 }
 
-/** A speech bubble: Osmo's panel (rounded, ~92% opaque, 1px border, soft shadow) at (`x`, `y`) with a small tail out of
- * its left or right side at `tailY`, `tailLength` long, drawn as one outline so the border runs round the tail too. */
 export function drawBubble(
   ctx: Ctx2D,
   x: number,
@@ -172,8 +163,6 @@ export function drawBubble(
   ctx.stroke();
 }
 
-/** A window frame's title chip: a filled tab in the annotation's accent with the window's name in white (dark ink on
- * the light accents), rounded on top like a tab sitting on the frame's edge. */
 export function drawChip(ctx: Ctx2D, x: number, y: number, w: number, h: number, fill: string, text: string, ink: string): void {
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.25)";

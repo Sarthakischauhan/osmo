@@ -7,7 +7,6 @@ export interface ThemeTokens {
   foreground: string;
   muted: string;
   border: string;
-  /** Opacity of pill and card backgrounds. */
   surfaceAlpha: number;
   keycap: string;
   keycapEdge: string;
@@ -34,9 +33,7 @@ export const THEMES: Record<OverlayTheme, ThemeTokens> = {
   },
 };
 
-/** Osmo's indigo, darkest to lightest. */
 export const INDIGO = ["#4338ca", "#6366f1", "#818cf8", "#a5b4fc", "#dfe3ff"] as const;
-/** Right clicks get a warm tone so they never read as a left click. */
 export const AMBER = ["#b45309", "#f59e0b", "#fbbf24", "#fde68a"] as const;
 
 export const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -44,7 +41,6 @@ export const RADIUS = 8;
 
 export const themeTokens = (theme: OverlayTheme | undefined): ThemeTokens => THEMES[theme === "light" ? "light" : "dark"];
 
-/** The colors an annotation's `accent` names: [stroke, glow/fill]. White is chalk on dark and ink on light. */
 export function accentColors(accent: import("./types").Accent | undefined, theme: ThemeTokens): { stroke: string; fill: string } {
   switch (accent) {
     case "amber":

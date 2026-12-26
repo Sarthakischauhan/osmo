@@ -1,0 +1,37 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const desktop = fileURLToPath(new URL('../', import.meta.url));
+const server = path.resolve(desktop, '../../server');
+const runtime = path.join(desktop, 'build/python');
+const stamp = path.join(runtime, '.osmo-inputs');
+const inputs = [path.join(server, 'requirements.txt'), path.join(server, 'pyproject.toml'), fileURLToPath(import.meta.url)];
+const key = `${process.platform}-${process.arch}-${inputs.reduce((hash, file) => hash.update(readFileSync(file)), createHash('sha256')).digest('hex')}`;
+if (existsSync(stamp) && readFileSync(stamp, 'utf8') === key) {
+  console.log('Bundled Python is up to date');
+  process.exit(0);
+}
+const run = (args) => execFileSync('uv', args, { cwd: server, stdio: 'inherit' });
+run(['python', 'install', '3.12']);
+const sourcePython = execFileSync('uv', ['python', 'find', '--managed-python', '3.12'], { encoding: 'utf8' }).trim();
+const source = process.platform === 'win32' ? path.dirname(sourcePython) : path.dirname(path.dirname(sourcePython));
+rmSync(runtime, { recursive: true, force: true });
+mkdirSync(path.dirname(runtime), { recursive: true });
+cpSync(source, runtime, { recursive: true, verbatimSymlinks: true });
+const python = path.join(runtime, process.platform === 'win32' ? 'python.exe' : 'bin/python3.12');
+const site = path.join(runtime, process.platform === 'win32' ? 'Lib/site-packages' : 'lib/python3.12/site-packages');
+const temp = mkdtempSync(path.join(tmpdir(), 'osmo-requirements-'));
+try {
+  const requirements = path.join(temp, 'requirements.txt');
+  writeFileSync(requirements, readFileSync(path.join(server, 'requirements.txt'), 'utf8').replace(/^-e .*$/m, ''));
+  run(['pip', 'install', '--python', python, '--target', site, '-r', requirements, '.[desktop]']);
+  for (const file of globSync('**/.env*', { cwd: site })) rmSync(path.join(site, file));
+  execFileSync(python, ['-c', 'import ssl, certifi, dotenv, osmo_server, core_ai.voice; print("Bundled Python imports OK")'], { stdio: 'inherit', env: { ...process.env, PYTHONHOME: runtime } });
+  writeFileSync(stamp, key);
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

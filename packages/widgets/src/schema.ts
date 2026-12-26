@@ -1,17 +1,10 @@
 import { z } from "zod";
 
-/**
- * Prop schemas for the five widget types. Symphony validates every
- * render_widget call against these before anything reaches the canvas,
- * and the registry re-checks them on the client.
- */
-
 export const widgetActionSchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().min(1).max(80),
 });
 
-/** A card image: an http(s) link, or a picture inlined as a data: URL (same rule as Symphony). */
 export const cardImageSchema = z.union([
   z.string().url().regex(/^https?:\/\//),
   z.string().regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
@@ -45,11 +38,6 @@ export const optionsPropsSchema = z
   })
   .strict();
 
-/**
- * A chart: `line`, `bar` and `area` draw every series against the x labels of the longest one; `pie` is a donut
- * with one slice per point of the first series (its y the slice's size; zero and below are left out).
- * `title` heads it and `unit` goes with every value ("$" and other currency signs before it, the rest after).
- */
 export const chartPropsSchema = z
   .object({
     kind: z.enum(["line", "bar", "area", "pie"]),
@@ -76,19 +64,12 @@ export const htmlPropsSchema = z
   .object({
     html: z.string().min(1).max(100_000),
     title: z.string().min(1).max(80).optional(),
-    /** The ids the frame may send through `osmo.action` / `data-osmo-action`; anything else is dropped. */
     actions: z.array(widgetActionSchema).max(8).optional(),
   })
   .strict();
 
 const fraction = z.number().min(0).max(1);
 
-/**
- * What the agent just did in its browser, for the widget to draw over the page: where (`x`, `y`, or the `box` of
- * the element typed into, as fractions of the page's viewport), what it was (`label`) and what was typed (`text`;
- * never into a secret field, which the agent cannot type into). `seq` counts the actions of the browser, so the
- * same action shown twice is drawn once and a new one replays its click ripple.
- */
 export const browserAgentSchema = z
   .object({
     kind: z.enum(["click", "type", "scroll", "key", "open", "hover"]),
@@ -101,10 +82,6 @@ export const browserAgentSchema = z
   })
   .strict();
 
-/**
- * The agent browser: the newest screencast frame (a data: URL, as card images) and the page it shows, the user's
- * site rule for that page (OSMO_BROWSER_RULES), who drives it (`user` after Take over) and the agent's last action.
- */
 export const browserPropsSchema = z
   .object({
     status: z.enum(["live", "ended"]),
@@ -113,19 +90,14 @@ export const browserPropsSchema = z
     rule: z.enum(["allow", "ask", "deny"]).optional(),
     control: z.enum(["agent", "user"]).optional(),
     agent: browserAgentSchema.optional(),
-    // More than one tab: the strip above the page (the server sends null when it is back to one).
     tabs: z
       .array(z.object({ id: z.number().int().min(1), title: z.string().max(80), url: z.string(), active: z.boolean() }).strict())
       .nullish(),
-    // A confirm or prompt the page waits on (null once it is answered).
     dialog: z.object({ kind: z.enum(["confirm", "prompt"]), message: z.string().max(300) }).strict().nullish(),
-    // A site's bot check, CAPTCHA or block page in the agent's way (null once it is gone); `waiting` while the agent
-    // waits for the user to get past it.
     block: z
       .object({ kind: z.enum(["challenge", "captcha", "blocked"]), by: z.string().max(60), reason: z.string().max(200), waiting: z.boolean() })
       .strict()
       .nullish(),
-    // An offer to save the login the user just signed in with themselves (site and user name only; null once answered).
     save_login: z
       .object({ id: z.string().max(40), host: z.string().max(253), username: z.string().max(200), update: z.boolean() })
       .strict()
@@ -133,7 +105,6 @@ export const browserPropsSchema = z
   })
   .strict();
 
-/** A day of the local calendar (calendar_events with show=true): time, title and state per row, and the next automation. */
 export const agendaPropsSchema = z
   .object({
     title: z.string().min(1).max(80),
@@ -177,7 +148,6 @@ export type WidgetAction = z.infer<typeof widgetActionSchema>;
 
 export const WIDGET_TYPES: readonly WidgetType[] = ["card", "options", "chart", "html", "browser", "agenda"];
 
-/** One-line description of a validated widget, returned to the model as `shown`. */
 export function describeWidget(widget: Widget): string {
   switch (widget.type) {
     case "card":
@@ -204,7 +174,6 @@ export function describeWidget(widget: Widget): string {
   }
 }
 
-/** True when a widget is waiting on the user to choose: any options list, or a card or html widget with actions. */
 export function isActionableWidget(type: string, props: unknown): boolean {
   const parsed = widgetSchema.safeParse({ type, props });
   if (!parsed.success) return false;

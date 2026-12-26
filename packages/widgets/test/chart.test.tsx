@@ -51,7 +51,6 @@ describe("ChartWidget", () => {
     expect(bars).toHaveLength(4);
     expect(bars.map((bar) => bar.classList.contains("is-negative"))).toEqual([false, true, false, false]);
     const zero = Number(document.querySelector(".osmo-chart-zero")?.getAttribute("y1"));
-    // The positive bar ends on zero, the negative one starts there.
     expect(Number(bars[0]?.getAttribute("y")) + Number(bars[0]?.getAttribute("height"))).toBeCloseTo(zero);
     expect(Number(bars[1]?.getAttribute("y"))).toBeCloseTo(zero);
     expect(bars.map((bar) => bar.style.getPropertyValue("--delay"))).toEqual(["0ms", "160ms", "320ms", "480ms"]);

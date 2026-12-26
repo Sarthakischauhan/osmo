@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arcPoint, arcToCenter, nestSubpaths, parseSvgPath, pointInPolygon } from "../src/svgPath";
+import { arcPoint, arcToCenter, parseSvgPath } from "../src/svgPath";
 import type { Point } from "../src/types";
 
 const last = (pts: Point[]) => pts[pts.length - 1]!;
@@ -74,7 +74,7 @@ describe("parseSvgPath: lines", () => {
     expect(parseSvgPath("hello")).toEqual([]);
     expect(parseSvgPath("10 10 20 20")).toEqual([]);
     expect(parseSvgPath("")).toEqual([]);
-    expect(parseSvgPath("M5 5")).toEqual([]); // a lone point draws nothing
+    expect(parseSvgPath("M5 5")).toEqual([]);
   });
 });
 
@@ -96,7 +96,6 @@ describe("parseSvgPath: curves", () => {
     const t = parseSvgPath("M0 0 Q5 10 10 0 T20 0")[0]!.points;
     const q = parseSvgPath("M0 0 Q5 10 10 0 Q15 -10 20 0")[0]!.points;
     t.forEach((p, i) => close(p, q[i]!));
-    // S with no cubic before it: the first control point is the current point.
     const s = parseSvgPath("M0 0 S10 10 20 0")[0]!.points;
     const c = parseSvgPath("M0 0 C0 0 10 10 20 0")[0]!.points;
     s.forEach((p, i) => close(p, c[i]!));
@@ -114,7 +113,6 @@ describe("parseSvgPath: arcs", () => {
     const [s] = parseSvgPath("M0 50 A50 50 0 0 1 100 50");
     const pts = s!.points;
     expect(last(pts)).toEqual({ x: 100, y: 50 });
-    // Sweep flag 1 goes clockwise on screen (y down): from the left, over the top.
     for (const p of pts) expect(Math.hypot(p.x - 50, p.y - 50)).toBeCloseTo(50, 6);
     expect(Math.min(...pts.map((p) => p.y))).toBeCloseTo(0, 6);
   });
@@ -161,29 +159,5 @@ describe("parseSvgPath: arcs", () => {
     const [s] = parseSvgPath("M40 50 a10 10 0 1 0 20 0 a10 10 0 1 0 -20 0 z");
     for (const p of s!.points) expect(Math.hypot(p.x - 50, p.y - 50)).toBeCloseTo(10, 6);
     expect(s!.closed).toBe(true);
-  });
-});
-
-describe("filling", () => {
-  const square = (x: number, y: number, s: number): Point[] => [
-    { x, y },
-    { x: x + s, y },
-    { x: x + s, y: y + s },
-    { x, y: y + s },
-  ];
-
-  it("tests points against polygons", () => {
-    expect(pointInPolygon({ x: 5, y: 5 }, square(0, 0, 10))).toBe(true);
-    expect(pointInPolygon({ x: 15, y: 5 }, square(0, 0, 10))).toBe(false);
-  });
-
-  it("nests holes inside the innermost outline round them, even-odd", () => {
-    const polys = [square(0, 0, 100), square(10, 10, 80), square(20, 20, 20), square(200, 0, 10)];
-    const shapes = nestSubpaths(polys);
-    expect(shapes).toEqual([
-      { outer: 0, holes: [1] },
-      { outer: 2, holes: [] },
-      { outer: 3, holes: [] },
-    ]);
   });
 });

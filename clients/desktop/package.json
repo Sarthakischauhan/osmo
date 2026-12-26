@@ -1,0 +1,102 @@
+{
+  "name": "@osmo/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Osmo voice assistant and computer support desktop app",
+  "author": "Sarthak Chauhan",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "dev": "node src/dev.js",
+    "start": "electron .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.js",
+    "pack": "bun run prepare:python && bun run --filter @osmo/web build && electron-builder --dir",
+    "dist": "bun run prepare:python && bun run --filter @osmo/web build && electron-builder",
+    "prepare:python": "node scripts/prepare-python.js && node scripts/sign-python.js",
+    "signing:create": "node scripts/create-signing-identity.js",
+    "postinstall": "node -e \"require(require.resolve('electron/install.js'))\""
+  },
+  "devDependencies": {
+    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "dev.sarchauhan.osmo",
+    "productName": "Osmo",
+    "electronVersion": "45.2.1+wvcus",
+    "electronDownload": {
+      "mirror": "https://github.com/castlabs/electron-releases/releases/download/"
+    },
+    "afterPack": "scripts/vmp-sign.cjs",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "python/input.py",
+        "to": "input.py"
+      },
+      {
+        "from": "python/screen.py",
+        "to": "screen.py"
+      },
+      {
+        "from": "python/desktop_worker.py",
+        "to": "desktop_worker.py"
+      },
+      {
+        "from": "python/ax.py",
+        "to": "ax.py"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
+      },
+      {
+        "from": "../../server/src",
+        "to": "server/src",
+        "filter": [
+          "**/*",
+          "!**/.env*"
+        ]
+      },
+      {
+        "from": "build/python",
+        "to": "python"
+      }
+    ],
+    "icon": "assets/icon.png",
+    "mac": {
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": false,
+      "timestamp": "none",
+      "signIgnore": [
+        "/Contents/Resources/python/",
+        "\\.(pak|pyc|woff2?|nib|dat|bin|icns|asar)$"
+      ],
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Osmo listens to your voice while a session is active.",
+        "NSScreenCaptureUsageDescription": "Osmo captures your primary display only while computer support is enabled."
+      }
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility"
+    }
+  }
+}

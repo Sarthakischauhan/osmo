@@ -2,13 +2,6 @@ import { z } from "zod";
 
 export type KitTheme = "light" | "dark";
 
-/**
- * The html widget's click bridge. The frame gets `osmo.action(id, value?)`, and any element with
- * `data-osmo-action="<id>"` (optionally `data-osmo-value`) calls it on click; a form with the
- * attribute sends its fields as JSON on submit. The message goes to the parent, which accepts it
- * only from this frame's window and only for an id the widget declared in `actions`.
- * The parent sets the frame's starting theme and sends changes as `{osmo: "theme"}`, checked against `parent`.
- */
 export function bridgeScript(theme: KitTheme): string {
   return `(() => {
   document.documentElement.dataset.theme = "${theme}";
@@ -34,7 +27,6 @@ export function bridgeScript(theme: KitTheme): string {
 
 const VALUE_MAX = 2000;
 
-/** What the frame may post: an action id and an optional value. */
 export const bridgeMessageSchema = z
   .object({
     osmo: z.literal("action"),

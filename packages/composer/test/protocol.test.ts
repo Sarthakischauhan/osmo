@@ -23,7 +23,6 @@ describe("wire protocol", () => {
   it("rejects malformed events", () => {
     expect(clientEventSchema.safeParse({ type: "widget.action", id: "" }).success).toBe(false);
     expect(serverEventSchema.safeParse({ type: "state", state: "dancing" }).success).toBe(false);
-    // The page is addressed in fractions of what is displayed; a key is something.
     expect(clientEventSchema.safeParse({ type: "browser.click", id: "w1", x: 1.5, y: 0.5 }).success).toBe(false);
     expect(clientEventSchema.safeParse({ type: "browser.click", id: "", x: 0.5, y: 0.5 }).success).toBe(false);
     expect(clientEventSchema.safeParse({ type: "browser.key", id: "w1", key: "", code: "", keyCode: 0 }).success).toBe(false);

@@ -1,105 +1,176 @@
-// SVG paths the agent sends (an icon, a logo, a shape it wants to show), fitted into their rect like an <svg> with the
-// default xMidYMid meet, traced on path by path (staggered, like a stroke-dashoffset animation), and, for paths marked
-// `fill`, filled in faintly once each path is drawn (holes such as the inside of an "o" stay open).
-
 import * as THREE from "three";
-import { boundsOf, defaultSvgRect, fitViewBox, placeLabel, toPx, traceSchedule } from "../annotate";
-import { nestSubpaths, parseSvgPath } from "../svgPath";
+import { annotationAlpha, intersect, placeDrawing, placeLabel, traceProgress, traceSchedule, type PxRect, type TraceStep } from "../annotate";
+import { parseSvg, shapeBounds, type SvgDrawing } from "../svg/document";
+import { SETTLED } from "../svg/motion";
+import { SvgPainter } from "../svg/paint";
+import type { Matrix } from "../svg/values";
 import { labelText } from "../text";
-import { accentColors } from "../theme";
+import { FONT_FAMILY, accentColors } from "../theme";
 import type { Annotation, Point } from "../types";
 import { polylineLength } from "../vector";
-import { LAYER, toWorld, type Stage } from "./stage";
+import { createSurface, makeCanvas, type Surface } from "../textures";
+import { LAYER, texturedPlane, toWorld, type Stage } from "./stage";
 import { TraceEffect } from "./trace";
 
 type Svg = Extract<Annotation, { kind: "svg" }>;
 
-const SVG_TOTAL_MS = 2000;
-const FILL_OPACITY = 0.26;
-const FILL_MS = 380;
+const DRAW_MS = 2200;
+const MAX_PIXELS = 3_000_000;
+const TEXT_LENGTH_PX = 240;
+const SHADOW_PX = 12;
+const SHADOW_OPACITY = 0.4;
 
 export class SvgEffect extends TraceEffect {
+  private readonly surface: Surface;
+  private readonly painter: SvgPainter;
+  private readonly steps: readonly TraceStep[];
+  private readonly view: Matrix;
+  private readonly moving: boolean;
+  private painted: number | null = null;
+
   constructor(stage: Stage, a: Svg, start: number, holdMs: number) {
     super(stage, start, holdMs);
-    const rect = a.rect ? toPx(a.rect, stage) : defaultSvgRect(stage);
-    const map = fitViewBox(a.viewBox ?? [0, 0, 100, 100], rect);
-    const paths = a.paths.map((p) => ({
-      ...p,
-      subpaths: parseSvgPath(p.d).map((s) => ({ closed: s.closed, points: s.points.map(map) })),
-    }));
+    const drawing = parseSvg(a.code);
+    if (!drawing) throw new Error("the drawing is not SVG the overlay can draw");
+    const region = placeDrawing(a, drawing.viewBox, drawing.stretch, stage);
+    const shown = intersect(region, { x: 0, y: 0, w: stage.width, h: stage.height });
+    if (!shown) throw new Error("the drawing is off the screen");
 
-    // One schedule over every subpath of every path, in order, overlapping a little so it reads as one drawing.
-    const flat = paths.flatMap((p, pi) => p.subpaths.map((s) => ({ pi, points: s.points })));
-    const steps = traceSchedule(
-      flat.map((s) => polylineLength(s.points)),
-      { pxPerMs: 1.4, minMs: 160, maxMs: 1000, totalMs: SVG_TOTAL_MS, gapMs: 20, overlap: 0.35 },
-      stage.reducedMotion,
-    );
-    const pathDrawn = paths.map(() => 0);
-    flat.forEach((s, i) => {
-      const step = steps[i]!;
-      const color = accentColors(paths[s.pi]!.accent, stage.theme).stroke;
-      this.addStroke(s.points, step, { color, width: 2.6 });
-      pathDrawn[s.pi] = Math.max(pathDrawn[s.pi]!, step.at + step.ms);
+    const dpr = Math.min(stage.dpr, Math.sqrt(MAX_PIXELS / (shown.w * shown.h)));
+    this.surface = createSurface(shown.w, shown.h, dpr);
+    const { width, height } = this.surface.canvas;
+    this.view = viewMatrix(drawing, region, shown, dpr);
+    this.painter = new SvgPainter(drawing, {
+      accent: accentColors(undefined, stage.theme).stroke,
+      fontFamily: FONT_FAMILY,
+      layer: () => {
+        const canvas = makeCanvas(width, height);
+        const ctx = canvas.getContext("2d") as Surface["ctx"] | null;
+        if (!ctx) throw new Error("2d canvas unavailable");
+        return { canvas, ctx };
+      },
     });
+    this.moving = drawing.moving && !stage.reducedMotion;
+    this.steps = drawingSchedule(drawing, region, stage.reducedMotion);
+    this.drawnMs = Math.max(0, ...this.steps.map((step) => step.at + step.ms));
+    this.addPlanes(shown);
 
-    paths.forEach((p, pi) => {
-      if (!p.fill || p.subpaths.length === 0) return;
-      const mesh = fillMesh(stage, p.subpaths.map((s) => s.points), accentColors(p.accent, stage.theme).fill);
-      if (!mesh) return;
-      const material = mesh.material as THREE.MeshBasicMaterial;
-      this.addPart(
-        mesh,
-        Math.max(0, pathDrawn[pi]! - 100),
-        stage.reducedMotion ? 0 : FILL_MS,
-        (k, alpha) => {
-          material.opacity = FILL_OPACITY * k * alpha;
-          mesh.visible = material.opacity > 0.001;
-        },
-        () => {
-          mesh.geometry.dispose();
-          material.dispose();
-        },
-      );
-    });
-
+    const bounds = shapeBounds(drawing, viewMatrix(drawing, region, { x: 0, y: 0 }, 1));
+    const drawn = (bounds && intersect(bounds, shown)) ?? shown;
     const text = labelText(a);
-    if (text) {
-      const drawn = boundsOf(flat.map((s) => s.points));
-      const region = drawn.w > 0 || drawn.h > 0 ? drawn : rect;
-      this.addLabel(text, Math.max(0, this.drawnMs - 200), (size) => placeLabel(region, size, stage));
+    if (text) this.addLabel(text, Math.max(0, this.drawnMs - 200), (size) => placeLabel(centered(drawn, size.width), size, stage));
+  }
+
+  private addPlanes(shown: PxRect): void {
+    const { stage, surface } = this;
+    const picture = texturedPlane(surface.texture, surface.width, surface.height, LAYER.annotation);
+    const shadow = shadowPlane(surface, LAYER.annotation - 0.1);
+    for (const mesh of [shadow, picture]) {
+      toWorld(stage, shown.x + surface.width / 2, shown.y + surface.height / 2, 0, mesh.position);
+      mesh.frustumCulled = false;
     }
+    this.addPart(
+      shadow,
+      0,
+      0,
+      (_, alpha) => {
+        shadow.material.uniforms.opacity!.value = SHADOW_OPACITY * alpha;
+      },
+      () => {
+        shadow.geometry.dispose();
+        shadow.material.dispose();
+      },
+    );
+    const material = picture.material as THREE.MeshBasicMaterial;
+    this.addPart(
+      picture,
+      0,
+      0,
+      (_, alpha) => {
+        material.opacity = alpha;
+      },
+      () => {
+        picture.geometry.dispose();
+        material.dispose();
+        surface.texture.dispose();
+      },
+    );
+  }
+
+  override update(time: number): boolean {
+    const live = super.update(time);
+    const elapsed = time - this.start;
+    const moment = this.moving ? elapsed : Math.min(elapsed, this.drawnMs);
+    if (elapsed < 0 || moment === this.painted || annotationAlpha(elapsed, this.drawnMs, this.holdMs, this.stage.reducedMotion) <= 0) return live;
+    this.painted = moment;
+    this.painter.paint(this.surface.ctx, this.view, {
+      clock: this.stage.reducedMotion ? SETTLED : Math.max(0, elapsed - this.drawnMs),
+      drawn: (order) => traceProgress(elapsed, this.steps[order]!),
+    });
+    this.surface.texture.needsUpdate = true;
+    return live;
   }
 }
 
-/** A flat fill of the polylines (CSS px), outlines with their holes nested even-odd; null when nothing is fillable. */
-function fillMesh(stage: Stage, polys: Point[][], color: string): THREE.Mesh | null {
-  const usable = polys.filter((p) => p.length >= 3);
-  if (usable.length === 0) return null;
-  const v = new THREE.Vector3();
-  const world = (p: Point) => {
-    toWorld(stage, p.x, p.y, 1, v);
-    return new THREE.Vector2(v.x, v.y);
-  };
-  const shapes = nestSubpaths(usable).map(({ outer, holes }) => {
-    const shape = new THREE.Shape(usable[outer]!.map(world));
-    for (const h of holes) shape.holes.push(new THREE.Path(usable[h]!.map(world)));
-    return shape;
-  });
-  if (shapes.length === 0) return null;
-  const material = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color),
+const centered = (box: PxRect, width: number): PxRect => ({ ...box, x: box.x + (box.w - width) / 2, w: width });
+
+function viewMatrix({ viewBox: [x, y, w, h] }: SvgDrawing, region: PxRect, origin: Point, dpr: number): Matrix {
+  const sx = region.w / w;
+  const sy = region.h / h;
+  return [sx * dpr, 0, 0, sy * dpr, (region.x - origin.x - x * sx) * dpr, (region.y - origin.y - y * sy) * dpr];
+}
+
+function drawingSchedule({ leaves, viewBox }: SvgDrawing, region: PxRect, reducedMotion: boolean): TraceStep[] {
+  const scale = Math.min(region.w / viewBox[2], region.h / viewBox[3]);
+  const lengths = leaves.map((leaf) => (leaf.kind === "text" ? TEXT_LENGTH_PX : scale * Math.max(0, ...leaf.subpaths.map((s) => polylineLength(s.points)))));
+  return traceSchedule(lengths, { pxPerMs: 1.6, minMs: 260, maxMs: 900, totalMs: DRAW_MS, gapMs: 0, overlap: 0.72 }, reducedMotion);
+}
+
+const SHADOW_VERTEX = `
+varying vec2 at;
+uniform vec2 grow;
+void main() {
+  at = (uv - 0.5) * grow + 0.5;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const SHADOW_FRAGMENT = `
+varying vec2 at;
+uniform sampler2D map;
+uniform vec2 reach;
+uniform float opacity;
+float ink(vec2 p) {
+  vec2 inside = step(vec2(0.0), p) * step(p, vec2(1.0));
+  return texture2D(map, p).a * inside.x * inside.y;
+}
+void main() {
+  float sum = 0.0;
+  for (int i = 0; i < 24; i++) {
+    float k = sqrt((float(i) + 0.5) / 24.0);
+    float turn = float(i) * 2.399963;
+    sum += ink(at + vec2(cos(turn), sin(turn)) * k * reach + vec2(0.0, reach.y * 0.35));
+  }
+  gl_FragColor = vec4(0.0, 0.0, 0.0, sum / 24.0 * opacity);
+}`;
+
+function shadowPlane(surface: Surface, renderOrder: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  const width = surface.width + 4 * SHADOW_PX;
+  const height = surface.height + 4 * SHADOW_PX;
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      map: { value: surface.texture },
+      grow: { value: new THREE.Vector2(width / surface.width, height / surface.height) },
+      reach: { value: new THREE.Vector2(SHADOW_PX / surface.width, SHADOW_PX / surface.height) },
+      opacity: { value: 0 },
+    },
+    vertexShader: SHADOW_VERTEX,
+    fragmentShader: SHADOW_FRAGMENT,
     transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
   });
-  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes, 1), material);
-  mesh.position.z = 1;
-  mesh.renderOrder = LAYER.annotation - 0.2;
-  mesh.frustumCulled = false;
-  mesh.visible = false;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+  mesh.renderOrder = renderOrder;
   return mesh;
 }

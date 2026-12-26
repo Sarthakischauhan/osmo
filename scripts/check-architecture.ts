@@ -11,8 +11,9 @@ const APPS = ["@osmo/web", "@osmo/desktop"];
 type Workspace = { dir: string; name: string; declared: Set<string>; isPackage: boolean };
 
 function workspaces(): Workspace[] {
-  return ["apps", "packages"].flatMap((group) =>
+  return ["clients", "packages"].flatMap((group) =>
     readdirSync(join(root, group))
+      .filter((name) => !(group === "clients" && name === "landing"))
       .filter((name) => statSync(join(root, group, name)).isDirectory())
       .filter((name) => {
         try {
@@ -60,28 +61,49 @@ function importViolations(workspace: Workspace): string[] {
       const name = packageOf(specifier);
       const where = relative(root, file);
       if (workspace.isPackage && name !== undefined && APPS.includes(name)) return [`${where}: a package imports the app ${name}`];
-      if (workspace.isPackage && /(^|\/)apps\//.test(specifier)) return [`${where}: a package imports from apps/ (${specifier})`];
+      if (workspace.isPackage && /(^|\/)clients\//.test(specifier)) return [`${where}: a package imports from clients/ (${specifier})`];
       if (name !== undefined && !workspace.declared.has(name)) return [`${where}: imports ${name}, which ${workspace.name}'s package.json does not declare`];
       return [];
     });
   });
 }
 
-function agentsViolations(all: Workspace[]): string[] {
-  const dirs = [root, ...all.map((workspace) => workspace.dir), join(root, "apps", "server")];
-  return dirs.flatMap((dir) => {
-    const where = relative(root, join(dir, "AGENTS.md")) || "AGENTS.md";
-    try {
-      const size = statSync(join(dir, "AGENTS.md")).size;
-      return size > AGENTS_MD_MAX_BYTES ? [`${where} is ${size} bytes (cap is ${AGENTS_MD_MAX_BYTES})`] : [];
-    } catch {
-      return [`${where} is missing`];
+const AGENTS_MD_MAX_LINES = 60;
+
+function findAgentDocFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git" || entry.name === "node_modules" || entry.name === ".venv" || entry.name === "dist" || entry.name === "out") continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      findAgentDocFiles(full, out);
+    } else if (entry.name === "AGENTS.md" || entry.name === "CLAUDE.md") {
+      out.push(relative(root, full));
     }
-  });
+  }
+  return out;
+}
+
+function agentsViolations(): string[] {
+  const issues: string[] = [];
+  const rootAgents = join(root, "AGENTS.md");
+  try {
+    const size = statSync(rootAgents).size;
+    if (size > AGENTS_MD_MAX_BYTES) issues.push(`AGENTS.md is ${size} bytes (cap is ${AGENTS_MD_MAX_BYTES})`);
+    const lines = readFileSync(rootAgents, "utf8").split("\n").length;
+    if (lines > AGENTS_MD_MAX_LINES) issues.push(`AGENTS.md is ${lines} lines (cap is ${AGENTS_MD_MAX_LINES})`);
+  } catch {
+    issues.push("AGENTS.md is missing at repo root");
+  }
+  for (const rel of findAgentDocFiles(root)) {
+    if (rel !== "AGENTS.md") {
+      issues.push(`${rel} is not allowed; keep only a single root AGENTS.md`);
+    }
+  }
+  return issues;
 }
 
 const all = workspaces();
-const violations = [...all.flatMap(importViolations), ...agentsViolations(all)];
+const violations = [...all.flatMap(importViolations), ...agentsViolations()];
 if (violations.length > 0) {
   console.error(`Architecture check failed:\n${violations.map((line) => `  ${line}`).join("\n")}`);
   process.exit(1);

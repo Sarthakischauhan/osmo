@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PcmPlayer } from "../src/audio";
 
-/** Just enough of an AudioContext for PcmPlayer: buffers and sources that record that they were started. */
 class FakeContext {
   currentTime = 0;
   destination = {};
@@ -25,12 +24,10 @@ describe("the PCM player", () => {
     expect(player.playing).toBe(true);
     player.cut();
     expect(player.playing).toBe(false);
-    // Late chunks of the answer the user talked over.
     player.enqueue(new ArrayBuffer(960));
     player.enqueue(new ArrayBuffer(960));
     expect(player.playing).toBe(false);
     expect(context.started).toBe(1);
-    // The server stopped it and says so (a flush): the next answer plays.
     player.flush();
     player.enqueue(new ArrayBuffer(960));
     expect(player.playing).toBe(true);

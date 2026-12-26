@@ -13,11 +13,9 @@ class OsmoMicTap extends AudioWorkletProcessor {
 registerProcessor("osmo-mic-tap", OsmoMicTap);
 `;
 
-/** Mic capture at 24 kHz, delivered as 100 ms PCM16 frames. */
 export class MicCapture {
   private stream: MediaStream | null = null;
 
-  /** Reuse the exact stream for on-device VAD; MicCapture alone manages track lifetime. */
   get mediaStream(): MediaStream | null { return this.stream; }
   private node: AudioWorkletNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
@@ -43,13 +41,11 @@ export class MicCapture {
       for (const chunk of batcher.push(event.data)) onFrame(floatToPcm16(chunk));
     };
     this.source.connect(this.node);
-    // The analyser is only read for the orb; it is not connected to the speakers.
     this.source.connect(this.analyser);
   }
 
   private readonly samples = new Float32Array(256);
 
-  /** Mic loudness right now, 0..1. Zero until capture has started. */
   level(): number {
     if (!this.source) return 0;
     return loudness(this.analyser, this.samples);
@@ -66,7 +62,6 @@ export class MicCapture {
   }
 }
 
-/** RMS of an analyser's time domain, scaled so speech lands mid-range. */
 function loudness(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>): number {
   analyser.getFloatTimeDomainData(samples);
   let sum = 0;
@@ -74,12 +69,10 @@ function loudness(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>): n
   return Math.min(1, Math.sqrt(sum / samples.length) * 4);
 }
 
-/** Gapless PCM16 playback with an instant flush for barge-in. */
 export class PcmPlayer {
   private nextTime = 0;
   private readonly sources = new Set<AudioBufferSourceNode>();
   private remainder: Uint8Array | null = null;
-  // After `cut`, chunks of the answer that was cut off are still on their way: they are dropped until `flush`.
   private holding = false;
   readonly analyser: AnalyserNode;
 
@@ -95,12 +88,10 @@ export class PcmPlayer {
 
   private readonly samples = new Float32Array(256);
 
-  /** Output loudness right now, 0..1 (RMS of what is playing, scaled so speech lands mid-range). */
   level(): number {
     return loudness(this.analyser, this.samples);
   }
 
-  /** The plain RMS (PCM full scale) of what is playing right now: what the echo guard weighs the microphone against. */
   rms(): number {
     this.analyser.getFloatTimeDomainData(this.samples);
     return rms(this.samples);
@@ -141,16 +132,11 @@ export class PcmPlayer {
     };
   }
 
-  /**
-   * The user barged in here: stop now, and drop the rest of the cut-off answer still arriving until the server says
-   * it stopped it (its barge-in state, which flushes again); what comes after that is a new answer.
-   */
   cut(): void {
     this.flush();
     this.holding = true;
   }
 
-  /** Stop everything queued, right now; playback takes new speech again. */
   flush(): void {
     this.holding = false;
     for (const source of this.sources) {

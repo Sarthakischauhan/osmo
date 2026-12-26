@@ -5,7 +5,7 @@ dist/
 *.png
 *.pdf
 coverage/
-apps/web/artifacts/
+clients/web/artifacts/
 .venv/
 __pycache__/
 *.egg-info/

@@ -1,11 +1,5 @@
 import type { OsmoState } from "./protocol";
 
-/**
- * Canvas orb: a solid blob whose wobble and size follow the assistant's output level.
- * The idea (state presets plus a live 0..1 volume that adds speed and distortion) follows
- * assistant-ui's VoiceOrb (https://www.assistant-ui.com/elements/orb, MIT); this 2D-canvas version
- * is Osmo's own code, with no dependency and no copied source.
- */
 export type OrbMode = "connecting" | "idle" | "listening" | "awaiting" | "thinking" | "speaking";
 
 export function orbMode(connection: "disconnected" | "connecting" | "connected", state: OsmoState, awaitingChoice: boolean): OrbMode {
@@ -16,11 +10,6 @@ export function orbMode(connection: "disconnected" | "connecting" | "connected",
   return awaitingChoice ? "awaiting" : state === "idle" ? "idle" : "listening";
 }
 
-/**
- * The orb's mood: a session state (`OrbMode`), or how the work around it is going when nobody is talking. The floating
- * orb shows these, since it has no transcript: a satellite while a background task runs, a heartbeat while an approval
- * waits, a hop when a task finishes, a shake when one fails, and slow, dim breathing after a long quiet.
- */
 export type OrbMood = OrbMode | "working" | "attention" | "happy" | "error" | "sleepy";
 
 export const MOODS: readonly OrbMood[] = ["idle", "listening", "connecting", "awaiting", "thinking", "speaking", "working", "attention", "happy", "error", "sleepy"];
@@ -33,23 +22,16 @@ interface Preset {
   speed: number;
   breathe: number;
   glow: number;
-  /** How high the orb hops when the mood starts (happy). */
   lift: number;
-  /** A ring that beats outward (attention). */
   pulse: number;
-  /** A short sideways shake when the mood starts (error). */
   shake: number;
-  /** Flattened this much (a sigh: error, sleepy). */
   squash: number;
-  /** A small satellite circling the orb (working). */
   orbit: number;
-  /** Darkened this much (sleepy). */
   dim: number;
 }
 
 const STILL = { lift: 0, pulse: 0, shake: 0, squash: 0, orbit: 0, dim: 0 };
 
-/** Brand colors shift with the session state; speech adds the strongest glow. */
 export const PRESETS: Record<OrbMood, Preset> = {
   idle: { colors: [[226, 230, 255], [140, 150, 240], [62, 58, 170]], wobble: 0.12, speed: 0.35, breathe: 0.01, glow: 0.25, ...STILL },
   listening: { colors: [[230, 236, 255], [129, 146, 248], [67, 56, 202]], wobble: 0.28, speed: 0.6, breathe: 0.03, glow: 0.4, ...STILL },
@@ -68,15 +50,11 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 const css = (c: Rgb, alpha = 1) => `rgba(${c[0].toFixed(0)}, ${c[1].toFixed(0)}, ${c[2].toFixed(0)}, ${alpha})`;
 
-/** Mutable per-canvas animation state, kept in a ref so frames never touch React state. */
 export interface OrbFrameState {
   preset: Preset;
   level: number;
-  /** Animation time: runs faster with the mood's speed and the voice. */
   time: number;
-  /** Wall time in seconds, for beats that keep their own tempo (the pulse ring, the satellite). */
   clock: number;
-  /** The mood the frame is easing toward, and seconds since it became that mood (hops and shakes play once). */
   mood: OrbMood;
   since: number;
 }
@@ -85,10 +63,8 @@ export function initialFrame(mode: OrbMood): OrbFrameState {
   return { preset: PRESETS[mode], level: 0, time: 0, clock: 0, mood: mode, since: 0 };
 }
 
-/** Ease the shown preset and level toward their targets; returns the smoothed level. */
 export function step(frame: OrbFrameState, mode: OrbMood, rawLevel: number, dt: number, still: boolean): void {
   const target = PRESETS[mode];
-  // A hop or a shake plays once, at the start: its color arrives with it rather than after it, by way of muddy blends.
   const k = Math.min(1, dt * (target.lift > 0 || target.shake > 0 ? 10 : 4));
   const p = frame.preset;
   frame.preset = {
@@ -108,8 +84,6 @@ export function step(frame: OrbFrameState, mode: OrbMood, rawLevel: number, dt: 
     frame.mood = mode;
     frame.since = 0;
   }
-  // Speech drives the blob in every state: the user's voice while listening, the assistant's
-  // while speaking. Fast attack, slower release, like a VU meter.
   const level = rawLevel;
   frame.level = mix(frame.level, level, level > frame.level ? Math.min(1, dt * 22) : Math.min(1, dt * 6));
   if (!still) {
@@ -119,38 +93,26 @@ export function step(frame: OrbFrameState, mode: OrbMood, rawLevel: number, dt: 
   }
 }
 
-/**
- * A speaking level for an orb that hears no audio (the desktop orb window: the call's audio plays in another process),
- * so it still talks while Osmo speaks: syllables about 4 a second, in phrases. 0..~0.45.
- */
 export function voiceEnvelope(seconds: number): number {
   const syllables = Math.abs(Math.sin(seconds * Math.PI * 4.1));
   const phrase = 0.55 + 0.45 * Math.sin(seconds * 1.7 + Math.sin(seconds * 0.6) * 2);
   return 0.08 + 0.36 * syllables * Math.max(0, phrase);
 }
 
-/** Where the body sits and what is drawn around it this frame, in fractions of the canvas size. */
 export interface OrbMotion {
-  /** Body offset; +y is up. */
   dx: number;
   dy: number;
-  /** Body scale on each axis. */
   sx: number;
   sy: number;
-  /** The pulse ring: its radius as a multiple of the body radius, and its opacity (0 hides it). */
   ring: number;
   ringAlpha: number;
-  /** The satellite: its angle in radians and its opacity (0 hides it). */
   orbit: number;
   orbitAlpha: number;
-  /** How much darker the colors are drawn. */
   dim: number;
 }
 
-/** How far the satellite circles from the body's centre, in body radii. */
 export const ORBIT_RADIUS = 1.2;
 
-/** Two hops that settle, over the first 1.1 s of a mood. */
 function hop(since: number): number {
   if (since >= 1.1) return 0;
   return Math.abs(Math.sin((since / 1.1) * Math.PI * 2)) * (1 - since / 1.1) ** 0.6;
@@ -158,12 +120,10 @@ function hop(since: number): number {
 
 export function motionOf(frame: OrbFrameState): OrbMotion {
   const { preset, since, clock } = frame;
-  // Hops and shakes play once, at full strength from the mood's first frame: easing them in would spend them.
   const target = PRESETS[frame.mood];
   const lift = target.lift * hop(since);
   const shake = target.shake * Math.sin(since * 38) * Math.exp(-since * 4.5);
   const beat = (clock * 0.8) % 1;
-  // A hop stretches the body upward a little; landing squashes it.
   const stretch = lift * 0.08;
   return {
     dx: shake * 0.03,
@@ -178,7 +138,6 @@ export function motionOf(frame: OrbFrameState): OrbMotion {
   };
 }
 
-/** Radius of the blob edge at angle `a`. */
 function edge(radius: number, a: number, t: number, amount: number, seed: number): number {
   const n =
     Math.sin(2 * a + t * 1.3 + seed) * 0.5 +
@@ -201,7 +160,6 @@ function blob(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: num
   ctx.closePath();
 }
 
-/** Draw one frame. `size` is the canvas size in device pixels; the body fills about 45% of it. */
 export function drawOrb(ctx: CanvasRenderingContext2D, size: number, frame: OrbFrameState, mode: OrbMood): void {
   const { preset, level, time: t } = frame;
   const motion = motionOf(frame);

@@ -8,7 +8,7 @@ import type { Point } from "../types";
 import { Effect } from "./effect";
 import { LAYER, toWorld, type Stage } from "./stage";
 
-const SIZE = 150; // px; the largest ring is well inside this
+const SIZE = 150;
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;

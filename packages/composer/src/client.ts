@@ -6,7 +6,6 @@ export interface OsmoClientHandlers {
   onClose: () => void;
 }
 
-/** The single browser WebSocket to Symphony: binary = PCM16, text = JSON events. */
 export class OsmoClient {
   private socket: WebSocket | null = null;
 
@@ -57,7 +56,6 @@ export class OsmoClient {
   }
 }
 
-/** ws(s)://<host>/ws for the page's own origin. */
 export function sameOriginSocketUrl(location: Location): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 }

@@ -10,16 +10,11 @@ import { resample } from "../vector";
 import { toWorld, type Stage } from "./stage";
 
 export interface StrokeOptions {
-  /** CSS px. */
   width?: number;
   color: string;
-  /** Height off the screen plane, px. */
   z?: number;
   renderOrder: number;
   opacity?: number;
-  /** Draw each pixel of the line once. A line's segments overlap at every joint (each has round caps), so a
-   * translucent line shows darker beads there; with this, the line writes depth at its own height and a fragment at
-   * the same height is rejected, so overlaps blend once. Things nearer the camera (the cursor) still draw over it. */
   blendOnce?: boolean;
 }
 
@@ -29,7 +24,6 @@ export class Stroke {
   private readonly material: LineMaterial;
   private readonly segments: number;
 
-  /** `points` are screen px (y down). They are resampled so the reveal is smooth. */
   constructor(private readonly stage: Stage, points: readonly Point[], opts: StrokeOptions) {
     const pts = resample(points, 5);
     if (pts.length === 1) pts.push({ x: pts[0]!.x + 0.01, y: pts[0]!.y });
@@ -62,7 +56,6 @@ export class Stroke {
     this.setProgress(0);
   }
 
-  /** How much of the line shows, 0..1 by segment count (the segments are near equal in length). */
   setProgress(progress: number): void {
     const p = Math.min(1, Math.max(0, progress));
     const n = p >= 1 ? this.segments : Math.floor(p * this.segments);
@@ -70,7 +63,6 @@ export class Stroke {
     this.line.visible = n > 0;
   }
 
-  /** `alpha` times the opacity it was built with. Also keeps the line width right if the overlay was resized. */
   setOpacity(alpha: number): void {
     this.material.opacity = (this.material.userData.baseOpacity as number) * alpha;
     this.material.resolution.set(this.stage.width, this.stage.height);

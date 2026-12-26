@@ -13,18 +13,18 @@ import {
   htmlPropsSchema,
   optionsPropsSchema,
 } from "../packages/widgets/src/schema";
-import { createSessionController } from "../apps/desktop/src/session-controller.js";
+import { createSessionController } from "../clients/desktop/src/session-controller.js";
 
 const root = join(import.meta.dir, "..");
-const pythonBin = join(root, "apps", "server", ".venv", "bin", "python");
-const harnessPath = join(root, "apps", "server", "tests", "e2e_harness.py");
-const serverTestsDir = join(root, "apps", "server", "tests");
+const pythonBin = join(root, "server", ".venv", "bin", "python");
+const harnessPath = join(root, "server", "tests", "e2e_harness.py");
+const serverTestsDir = join(root, "server", "tests");
 
 type HarnessInfo = { port: number; pid: number; vaultDir: string };
 
 async function bootHarness(): Promise<{ info: HarnessInfo; stop: () => Promise<void> }> {
   const child = spawn(pythonBin, [harnessPath], {
-    cwd: join(root, "apps", "server"),
+    cwd: join(root, "server"),
     env: { ...process.env, PYTHONPATH: serverTestsDir },
     stdio: ["ignore", "pipe", "pipe"],
   });

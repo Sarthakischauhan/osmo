@@ -107,7 +107,6 @@ describe("withKit", () => {
     expect(kit).toContain('dataset.theme = "light"');
   });
 
-  // Review B1: a CSP meta outside <head> is ignored, and a script parsed before the meta runs unrestricted.
   const leak = '<script>fetch("http://127.0.0.1:8799/leak")</script>';
   it.each([
     ["a <header> and no <head>", `<!doctype html><body><header>Today</header>${leak}</body>`],
@@ -124,7 +123,7 @@ describe("withKit", () => {
   });
 
   it("defines every class the render_widget description tells the model about", () => {
-    const widgets = readFileSync(join(__dirname, "../../../apps/server/src/osmo_server/widgets.py"), "utf8");
+    const widgets = readFileSync(join(__dirname, "../../../server/src/osmo_server/widgets.py"), "utf8");
     const listed = /instead of inline CSS: "\s*"([^"]+)"\s*"([^"]+)"/.exec(widgets);
     expect(listed).not.toBeNull();
     const names = `${listed?.[1]} ${listed?.[2]}`.replace(/\([^)]*\)/g, "").split(/[,.\s]+/).filter(Boolean);
@@ -144,9 +143,7 @@ describe("click bridge", () => {
     act(() => {
       window.dispatchEvent(new MessageEvent("message", { data, source }));
     });
-  // jsdom has no user activation: each test says whether the user just clicked.
   const activation = (isActive: boolean) => Object.defineProperty(navigator, "userActivation", { value: { isActive, hasBeenActive: isActive }, configurable: true });
-  // The user clicked into the widget's own frame (a real focus on its element), so its activation is theirs.
   const focusFrame = () => act(() => onlyFrame().focus());
   beforeEach(() => activation(true));
   afterEach(() => activation(false));
@@ -171,7 +168,6 @@ describe("click bridge", () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
-  // Review S4: a widget script must not answer for the user, and a widget answers once.
   it("ignores a message the frame posts without a user click", () => {
     const onAction = vi.fn();
     render(<HtmlWidget html={DOC} title="t" actions={actions} onAction={onAction} />);
@@ -199,7 +195,6 @@ describe("click bridge", () => {
     expect(onAction).toHaveBeenCalledWith({ id: "approve", label: "Approve" }, undefined);
   });
 
-  // Re-review N1: the user's activation must come from a gesture on this widget's own frame.
   it("ignores a message posted while the user is typing or clicking in Osmo itself, outside the frame", () => {
     const onAction = vi.fn();
     render(

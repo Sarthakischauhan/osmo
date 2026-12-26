@@ -5,28 +5,11 @@ import { type KitTheme, bridgeMessageSchema, bridgeScript } from "./kit/bridge";
 import { OSMO_UI_CSS } from "./kit/osmoUi";
 import type { HtmlProps, WidgetAction } from "./schema";
 
-/**
- * Generated HTML in an opaque-origin iframe (scripts yes, same-origin no,
- * network no) under a header bar: title, reload, zoom and fullscreen. The frame gets the
- * Osmo UI kit (kit/osmoUi.ts) and the click bridge (kit/bridge.ts).
- * chat-sdk's ArtifactWidget previews files as text/images only, so this stays local.
- */
-
 const ZOOM_LEVELS = [0.75, 1, 1.25, 1.5] as const;
 const DEFAULT_ZOOM = 1;
-/**
- * Nothing loads from outside the document: inline script and style, data: images, fonts and media.
- * Forms cannot submit anywhere (the bridge sends them), and <base> cannot move relative URLs.
- */
 const CSP_POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 
-/**
- * The CSP, kit and bridge as the very first thing in the document: right after the doctype (which keeps standards
- * mode), or at the start. Never after a searched-for `<head>`: that match can be a `<header>` in the body, where a CSP
- * meta is ignored, and a script before `<head>` would run before the policy exists. The parser puts these elements in
- * the implied head, so the document's own scripts find `osmo` already defined and run under the policy.
- */
 export function withKit(html: string, theme: KitTheme): string {
   const kit = `<meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}"><style>${OSMO_UI_CSS}</style><script>${bridgeScript(theme)}</script>`;
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
@@ -34,7 +17,6 @@ export function withKit(html: string, theme: KitTheme): string {
   return kit + html;
 }
 
-/** The app's appearance (the `light` class on the root element, set by appearance.ts), kept current. */
 function useDocumentTheme(): KitTheme {
   const read = (): KitTheme => (document.documentElement.classList.contains("light") ? "light" : "dark");
   const [theme, setTheme] = useState<KitTheme>(read);
@@ -99,11 +81,6 @@ function HtmlFrame({ srcDoc, title, state, height, frame, theme }: HtmlBodyProps
   );
 }
 
-/**
- * The frame the user last moved focus into with a real click, tap or Tab (trusted focus events on its element, or
- * this window blurring onto it), or null once focus leaves it. A frame script cannot fake these: its own events stay
- * in its document, and an opaque-origin frame cannot take focus without the user.
- */
 function useUserFocusedFrame(frame: RefObject<HTMLIFrameElement | null>): RefObject<HTMLIFrameElement | null> {
   const focused = useRef<HTMLIFrameElement | null>(null);
   useEffect(() => {
@@ -128,11 +105,6 @@ function useUserFocusedFrame(frame: RefObject<HTMLIFrameElement | null>): RefObj
   return focused;
 }
 
-/**
- * Whether a message from the frame can be the user's answer: the user is interacting right now (transient activation)
- * and that interaction is inside this widget's own frame, which they focused themselves. Activation alone is not
- * enough: typing or clicking in Osmo itself activates this window too, and a widget's timer could post then.
- */
 function userGesturedIn(own: HTMLIFrameElement | null, focused: HTMLIFrameElement | null): boolean {
   return navigator.userActivation?.isActive === true && own !== null && focused === own && document.activeElement === own;
 }
@@ -177,7 +149,6 @@ function HtmlHeader({ title, zoom, onReload, onZoom, trailing }: HeaderProps) {
 }
 
 export interface HtmlWidgetProps extends HtmlProps {
-  /** A declared action the frame asked for; absent when the widget cannot be answered (already answered, or not live). */
   onAction?: (action: WidgetAction, value: string | undefined) => void;
 }
 
@@ -185,12 +156,10 @@ export function HtmlWidget({ html, title = "Widget", actions, onAction }: HtmlWi
   const [state, setState] = useState<FrameState>({ zoom: DEFAULT_ZOOM, generation: 0 });
   const [fullscreen, setFullscreen] = useFullscreen();
   const theme = useDocumentTheme();
-  // The theme the document starts in; later changes are posted, so a theme switch does not reload the frame.
   const [startTheme] = useState(theme);
   const srcDoc = withKit(html, startTheme);
   const frame = useRef<HTMLIFrameElement>(null);
 
-  // One answer per widget: after the first accepted action the frame cannot send another.
   const answered = useRef(false);
   const focused = useUserFocusedFrame(frame);
 

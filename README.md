@@ -9,10 +9,10 @@
 <p align="center">A voice-first AI assistant for your conversations, research, notes, and everyday tasks.<br />Talk naturally, see results on an interactive canvas, and keep going while Osmo works in the background.</p>
 
 <p align="center">
-  <a href="docs/getting-started.md"><strong>Get started</strong></a> ·
-  <a href="apps/desktop/README.md">Desktop app</a> ·
+  <a href="#get-started"><strong>Get started</strong></a> ·
+  <a href="clients/desktop/README.md">Desktop app</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="#repository-map">Repository map</a>
 </p>
 
 ## An assistant to think with—and work alongside
@@ -60,24 +60,37 @@ flowchart LR
 
 ## Get started
 
-Osmo currently runs from source. You will need **Bun**, **uv**, and a provider connection; an **xAI API key** is the default path for live voice.
+Osmo currently runs from source. You will need **[Bun](https://bun.sh/)**, **[uv](https://docs.astral.sh/uv/)** (installs Python 3.12 via `make install`), and a provider connection; an **xAI API key** is the default path for live voice.
 
-**[Run Osmo locally →](docs/getting-started.md)**
+```sh
+git clone https://github.com/Sarthakischauhan/osmo.git
+cd osmo
+make install
+```
 
-Install dependencies, start the web app and server, and connect your provider.
+Start the server and web client in separate terminals:
 
-**[Set up the desktop app →](apps/desktop/README.md)**
+```sh
+make dev-server   # FastAPI server on 127.0.0.1:8787
+make dev-web      # Vite client on http://localhost:5173
+```
 
-Launch the orb, configure computer support, and review OS permissions and packaging limits.
+Open `http://localhost:5173`, connect xAI in **Providers**, and start a session from the orb. Provider keys are stored server-side only; threads, runs, calendar, and automations persist in `~/.config/osmo/osmo.db`.
+
+**[Set up the desktop app →](clients/desktop/README.md)** — launch the orb, configure computer support, and review OS permissions and packaging limits.
 
 ## Built on Symphony and Chat SDK
 
 [Symphony](https://github.com/Sarthakischauhan/symphony) powers agent execution and tools. [Chat SDK](https://github.com/Sarthakischauhan/chat-sdk) brings the conversation and interactive UI together. Osmo makes them a voice-first workspace.
 
-For the implementation rather than the tour:
+## Repository map
 
-- [Architecture](docs/architecture.md) — packages, session flow, and execution boundaries.
-- [Configuration](docs/configuration.md) — providers, storage, tools, approvals, and integrations.
-- [Contributing](CONTRIBUTING.md) — development setup and checks.
+| Directory | Responsibility | Map |
+| --- | --- | --- |
+| `server/` | Domain-driven FastAPI backend: voice proxy, Symphony agent runs, browser/desktop tools, SQLite persistence, credentials, vaults, calendar, music | [server/README.md](server/README.md) |
+| `clients/` | User-facing applications: web workspace (`@osmo/web`), Electron desktop host (`@osmo/desktop`), and Next.js landing site | [clients/README.md](clients/README.md) |
+| `packages/` | Reusable TypeScript libraries: voice/audio/orb composer, widget schemas & renderers, WebGL action overlay | [packages/README.md](packages/README.md) |
+| `docs/` | Runtime configuration, macOS desktop code signing, and brand assets | [docs/configuration.md](docs/configuration.md) |
+| `scripts/` | Architecture boundary enforcement (`check-architecture.ts`) and commit-message verification | — |
 
-**Before enabling tools:** browser actions and computer support can affect real websites and your desktop. Review [approvals and browser controls](docs/configuration.md#approvals-and-status) and [desktop controls and limits](apps/desktop/README.md#use). Approval prompts do not undo actions already taken.
+**Before enabling tools:** browser actions and computer support can affect real websites and your desktop. Review [approvals and browser controls](docs/configuration.md#approvals-and-status) and [desktop controls and limits](clients/desktop/README.md) before enabling them; approval prompts do not undo actions already taken.

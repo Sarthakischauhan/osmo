@@ -12,10 +12,9 @@ const CAPSULE_W = 34;
 const CAPSULE_H = 64;
 const PAD = 10;
 
-/** A chevron pointing down the screen (world -y), centered on the origin. */
 function chevronGeometry(): THREE.ExtrudeGeometry {
   const arm = 7.5;
-  const t = 2.4; // stroke thickness
+  const t = 2.4;
   const s = new THREE.Shape();
   s.moveTo(-arm, arm / 2);
   s.lineTo(0, -arm / 2);
@@ -69,8 +68,6 @@ export class ScrollEffect extends Effect {
       this.chevrons.push(m);
     }
 
-    // To the left of the pointer, since the cursor's own body takes the space to its right; to the right of the
-    // cursor's body only when there is no room on the left.
     const margin = 12;
     let x = anchor.x - 18 - CAPSULE_W;
     if (x < margin) x = anchor.x + 40;
@@ -84,7 +81,6 @@ export class ScrollEffect extends Effect {
       this.group.visible = false;
       return true;
     }
-    // The capsule shows from the start; the chevrons move once the real scroll begins.
     const scrolled = time - this.scrollAt;
     const f = scrollFrame(scrolled, this.amount, this.stage.reducedMotion);
     const total = scrollDuration(this.amount, this.stage.reducedMotion);
@@ -95,7 +91,7 @@ export class ScrollEffect extends Effect {
       const c = f.chevrons[i];
       m.visible = c !== undefined;
       if (!c) return;
-      m.position.y = -c.offset; // offsets are screen px (y down); world y is up
+      m.position.y = -c.offset;
       m.rotation.z = f.direction === 1 ? 0 : Math.PI;
       m.material.userData.baseOpacity = c.alpha * rise;
     });

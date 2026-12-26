@@ -51,34 +51,21 @@ import {
 export interface RadialPickerProps {
   registry: VoiceModel[];
   value: VoiceSelection;
-  /** Fires once per commit (click, Enter or Space) with the full path. Send `session.configure` from here. */
   onChange: (next: VoiceSelection) => void;
-  /** Last picks per provider and model (`usePersistedPick`): a provider or model commit recalls the rest of its path. */
   memory?: PickMemory;
   orbSize?: number;
-  /** Provider glyphs and labels keyed by `VoiceModel.provider`; unknown providers get a monogram. */
   providerIcons?: Record<string, ProviderIcon>;
-  /** Orb face; defaults to a neutral glass sphere. Osmo passes its `GlassOrb`. */
   orb?: ReactNode;
-  /** When set, a click on the orb calls this (e.g. start talking) and the dial opens on hover or focus only. */
   onOrbActivate?: () => void;
-  /** Accessible name of the orb button when it has its own action. */
   orbLabel?: string;
-  /** Called ~400 ms after a voice pill is hovered or focused; play a short sample. */
   onPreview?: (pick: { model: string; voice: string }) => void;
-  /** Called when the hovered/focused voice changes or the dial closes. */
   onPreviewStop?: () => void;
-  /** The voice currently previewing, for the pill's playing indicator. */
   previewing?: { model: string; voice: string };
-  /** No previews right now (e.g. the agent is speaking). */
   previewDisabled?: boolean;
-  /** Every provider the server knows (`GET /providers`); those without voice models show locked. */
   providers?: readonly PickerProvider[];
-  /** A locked provider (not connected, or no voice models yet) was committed: offer to connect it. */
   onLockedProvider?: (provider: string) => void;
 }
 
-/** Dial canvas: R3 radius plus room for half a pill. */
 const REACH = 300;
 const KEY_ORDER: RingKey[] = ["providers", "models", "voices", "effort"];
 
@@ -88,7 +75,6 @@ interface Glide {
   to: number;
   start: number;
 }
-
 
 export function RadialPicker({
   registry,
@@ -148,16 +134,12 @@ export function RadialPicker({
 
   const offsetOf = (ring: RingKey) => (glide?.ring === ring ? glide.value : state.offsets[ring]);
 
-  // The keyboard's place in a ring belongs to the path that opened it: another provider's models (or another model's
-  // voices and effort) start again from their selection, not at an index that may not exist in the new list.
   useEffect(() => {
     setActive((previous) => (previous.models === undefined && previous.voices === undefined && previous.effort === undefined ? previous : { providers: previous.providers }));
   }, [state.provider]);
   useEffect(() => {
     setActive((previous) => (previous.voices === undefined && previous.effort === undefined ? previous : { providers: previous.providers, models: previous.models }));
   }, [state.model]);
-
-  // ---------------------------------------------------------------- open / close
 
   const open = useCallback(() => {
     window.clearTimeout(timers.current.close);
@@ -203,10 +185,6 @@ export function RadialPicker({
     };
   }, []);
 
-  // ---------------------------------------------------------------- hover
-
-  /** Hover an item. With the next ring already open, a pointer switches it only after resting
-   *  HOVER_INTENT_MS on the item, so crossing neighbours on the way outward leaves the path alone. */
   const hoverItem = useCallback((ring: RingKey, index: number | undefined, immediate = false) => {
     setHover(index === undefined ? undefined : { ring, index });
     window.clearTimeout(timers.current.intent);
@@ -251,7 +229,6 @@ export function RadialPicker({
       const ring = ringSpec(hit.ring, countsRef.current[hit.ring]);
       hoverItem(hit.ring, itemAt(ring, countsRef.current[hit.ring], current.offsets[hit.ring], hit.angle));
     },
-    // scheduleClose / cancelClose only touch refs.
     [cx, cy, hoverItem, open],
   );
 
@@ -259,8 +236,6 @@ export function RadialPicker({
     const box = root.current?.getBoundingClientRect();
     return box ? { x: clientX - box.left, y: clientY - box.top } : undefined;
   };
-
-  // ---------------------------------------------------------------- scrolling
 
   const settleLater = useCallback(
     (ring: RingKey) => {
@@ -271,7 +246,6 @@ export function RadialPicker({
         window.clearTimeout(t.thaw);
         t.thaw = window.setTimeout(() => {
           dispatch({ type: "thaw", now: performance.now() });
-          // Resume hover where the pointer rests now.
           const point = lastPointer.current;
           if (point) window.setTimeout(() => pointAt(point.x, point.y), 0);
         }, FREEZE_AFTER_SNAP_MS + 5);
@@ -309,7 +283,6 @@ export function RadialPicker({
       }
       window.clearTimeout(t.snap);
       if (reduced) {
-        // Whole slots only, no glide.
         wheelCarry.current += slots;
         const whole = wheelCarry.current >= 0.5 ? 1 : wheelCarry.current <= -0.5 ? -1 : 0;
         if (whole === 0) return;
@@ -324,7 +297,6 @@ export function RadialPicker({
     [reduced, settleLater],
   );
 
-  // Wheel needs a non-passive listener to stop the page from scrolling.
   useEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -346,8 +318,6 @@ export function RadialPicker({
     return () => element.removeEventListener("wheel", onWheel);
   }, [cx, cy, scrollBy]);
 
-  // ---------------------------------------------------------------- previews
-
   const previewTarget =
     hover?.ring === "voices" && !reduced ? hover.index : document.activeElement?.id === `${ids}-voices` ? active.voices : undefined;
   const previewVoice = previewTarget === undefined ? undefined : pathModel?.voices[previewTarget];
@@ -363,8 +333,6 @@ export function RadialPicker({
       onPreviewStop?.();
     };
   }, [previewKey, previewDisabled, onPreview, onPreviewStop]);
-
-  // ---------------------------------------------------------------- commit
 
   const commit = (ring: RingKey, index: number) => {
     if (ring === "providers") {
@@ -382,7 +350,6 @@ export function RadialPicker({
     }
     if (ring === "models") {
       const model = group?.models[index];
-      // A transcription-only model cannot answer, so it is shown but never becomes the selection.
       if (model && model.capabilities.speaks !== false) {
         window.clearTimeout(timers.current.intent);
         dispatch({ type: "hoverModel", model: model.id, now: Number.POSITIVE_INFINITY, ...ctx });
@@ -390,7 +357,6 @@ export function RadialPicker({
       }
       return;
     }
-    // Voices and effort of a transcription-only model never become the selection either.
     if (!pathModel || !speaks(pathModel)) return;
     const base = recallModel(pathModel, memory, value);
     if (ring === "voices") {
@@ -401,8 +367,6 @@ export function RadialPicker({
       if (effort) onChange({ ...base, effort });
     }
   };
-
-  // ---------------------------------------------------------------- keyboard
 
   const onRingKey = (ring: RingKey, event: KeyboardEvent<HTMLDivElement>) => {
     const count = counts[ring];
@@ -420,7 +384,6 @@ export function RadialPicker({
       setActive((previous) => ({ ...previous, [ring]: next }));
       dispatch({ type: "reveal", ring, index: next, count });
       if (ring === "providers" || ring === "models") {
-        // Keyboard moves count as hover for opening the next ring.
         const now = performance.now();
         if (!isFrozen(stateRef.current, ring, now)) hoverItem(ring, next, true);
         setHover(undefined);
@@ -449,9 +412,6 @@ export function RadialPicker({
     if (ring === "voices") return pathModel.voices.findIndex((v) => v.id === value.voice);
     return value.effort === undefined ? -1 : efforts.indexOf(value.effort);
   };
-
-  // ---------------------------------------------------------------- render
-
 
   const renderRing = (key: RingKey) => {
     const ring = ringSpec(key, counts[key]);
@@ -607,7 +567,6 @@ export function RadialPicker({
         aria-expanded={state.depth > 0}
         aria-label={orbLabel === undefined ? PICKER_LABEL : `${orbLabel}. ${PICKER_LABEL}`}
         onFocus={(event) => {
-          // Keyboard focus only: a tap or click focuses the orb too, and must not open the dial.
           if (focusVisible(event.currentTarget)) open();
         }}
         onClick={() => {
@@ -620,13 +579,11 @@ export function RadialPicker({
       >
         {orb ?? <span className="rp-glass" aria-hidden />}
       </button>
-      {/* After the orb in DOM order so Tab goes orb → providers → models → voices → effort. */}
       <div className="rp-dial">{openRings.map(renderRing)}</div>
     </div>
   );
 }
 
-/** Whether `element` has keyboard (`:focus-visible`) focus; false where the selector is unsupported. */
 export function focusVisible(element: Element): boolean {
   try {
     return element.matches(":focus-visible");

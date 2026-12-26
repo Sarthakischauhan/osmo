@@ -2,7 +2,7 @@
 
 install:
 	bun install
-	cd apps/server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
+	cd server && uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
 
 hooks:
 	git config core.hooksPath .githooks
@@ -13,10 +13,10 @@ dev-web:
 	bun run --filter @osmo/web dev
 
 dev-server:
-	cd apps/server && .venv/bin/python -m osmo_server
+	cd server && .venv/bin/python -m osmo_server
 
 start:
-	cd apps/server && .venv/bin/python -m osmo_server --host 0.0.0.0
+	cd server && .venv/bin/python -m osmo_server --host 0.0.0.0
 
 build:
 	bun run --filter @osmo/web build
@@ -43,10 +43,10 @@ test:
 	bun run --filter '*' test
 
 server-test:
-	cd apps/server && .venv/bin/python -m pytest -q
+	cd server && .venv/bin/python -m pytest -q
 
 server-check:
-	cd apps/server && .venv/bin/ruff check src tests && .venv/bin/mypy
+	cd server && .venv/bin/ruff check src tests && .venv/bin/mypy
 
 instant-test:
 	bun run test:instant

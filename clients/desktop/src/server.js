@@ -1,0 +1,94 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+function pythonRuntime(resourcesPath = process.resourcesPath) {
+  if (process.env.OSMO_DESKTOP_PYTHON) return { executable: process.env.OSMO_DESKTOP_PYTHON, home: undefined };
+  const bundledRoot = resourcesPath ? path.join(resourcesPath, 'python') : '';
+  const bundled = bundledRoot && path.join(bundledRoot, process.platform === 'win32' ? 'python.exe' : 'bin/python3.12');
+  if (bundled && existsSync(bundled)) return { executable: bundled, home: bundledRoot };
+  const venv = path.join(root, 'server/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  if (existsSync(venv)) return { executable: venv, home: undefined };
+  return { executable: process.platform === 'win32' ? 'python' : 'python3', home: undefined };
+}
+
+export function pythonExecutable() {
+  return pythonRuntime().executable;
+}
+
+async function responseAt(origin, path, token) {
+  const headers = token ? { [TOKEN_HEADER]: token } : undefined;
+  return fetch(`${origin}${path}`, { headers, signal: AbortSignal.timeout(500) });
+}
+
+export async function trustedServer(origin, token) {
+  try {
+    const health = await responseAt(origin, '/api/health', token);
+    if (!health.ok || health.headers.get('x-osmo-desktop-token') !== token) return false;
+    const page = await responseAt(origin, '/', token);
+    return page.ok && page.headers.get('content-type')?.includes('text/html') === true;
+  } catch { return false; }
+}
+
+const TOKEN_HEADER = 'X-Osmo-Desktop-Token';
+const TOKEN_COOKIE = 'osmo_token';
+const SOCKET_PROTOCOL = 'osmo';
+const TOKEN_PROTOCOL_PREFIX = 'osmo-token.';
+
+export function socketProtocols(token) {
+  return token ? [SOCKET_PROTOCOL, `${TOKEN_PROTOCOL_PREFIX}${token}`] : [];
+}
+
+/**
+ * The cookie that lets this app's windows (and only them) call the server: HttpOnly, so page scripts never see it.
+ * @returns {import('electron').CookiesSetDetails}
+ */
+export function tokenCookie(origin, token) {
+  return { url: origin, name: TOKEN_COOKIE, value: token, httpOnly: true, sameSite: 'strict' };
+}
+
+export function withToken(init, token) {
+  return token ? { ...init, headers: { ...init?.headers, [TOKEN_HEADER]: token } } : init;
+}
+
+export const DEFAULT_TOOLS = 'search,osmo,vault,calendar,music,github,browser,desktop';
+
+export function serverEnvironment(base, extra) {
+  const { OSMO_DESKTOP_TOKEN: _token, ...rest } = base;
+  return { ...rest, ...extra, OSMO_DESKTOP_TOKEN_STDIN: '1' };
+}
+
+export async function startServer({ packaged, resourcesPath, origin, token = process.env.OSMO_DESKTOP_TOKEN }) {
+  if (!token) throw new Error('OSMO_DESKTOP_TOKEN is required before the desktop app can trust its server');
+  if (await trustedServer(origin, token)) return { stop() {}, token };
+  if (origin !== 'http://127.0.0.1:8787') throw new Error(`Start your Osmo server at ${origin}`);
+  const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'server');
+  const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'clients/web/dist');
+  if (!existsSync(path.join(web, 'index.html'))) throw new Error('Build the web client with make build before starting the desktop app');
+  const python = pythonRuntime(resourcesPath);
+  if (python.home) process.env.PYTHONHOME = python.home;
+  const child = spawn(python.executable, ['-m', 'osmo_server', '--host', '127.0.0.1', '--port', '8787'], {
+    cwd: server,
+    stdio: ['pipe', 'inherit', 'pipe'],
+    env: serverEnvironment(process.env, { ...(python.home ? { PYTHONHOME: python.home } : {}),
+      PYTHONPATH: [path.join(server, 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
+      OSMO_STATIC_DIR: web, OSMO_TOOLS: process.env.OSMO_TOOLS ?? DEFAULT_TOOLS }),
+  });
+  child.stdin.end(`${token}\n`);
+  let error = '';
+  let exited = false;
+  child.stderr.on('data', chunk => { error = (error + chunk).slice(-4000); process.stderr.write(chunk); });
+  child.on('error', cause => { error = cause.message; exited = true; });
+  child.on('exit', () => { exited = true; });
+  const stop = () => child.kill();
+  try {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (exited) throw new Error(error || 'Osmo server exited');
+      if (await trustedServer(origin, token)) return { stop, token };
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error(`Osmo server did not start. ${error}`);
+  } catch (error) { stop(); throw error; }
+}
