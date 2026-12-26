@@ -68,7 +68,7 @@ function importViolations(workspace: Workspace): string[] {
 }
 
 function agentsViolations(all: Workspace[]): string[] {
-  const dirs = [root, ...all.map((workspace) => workspace.dir), join(root, "apps", "server")];
+  const dirs = [root, ...all.map((workspace) => workspace.dir), join(root, "server")];
   return dirs.flatMap((dir) => {
     const where = relative(root, join(dir, "AGENTS.md")) || "AGENTS.md";
     try {

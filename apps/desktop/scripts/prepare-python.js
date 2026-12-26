@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
-const server = path.resolve(desktop, '../server');
+const server = path.resolve(desktop, '../../server');
 const runtime = path.join(desktop, 'build/python');
 const stamp = path.join(runtime, '.osmo-inputs');
 const inputs = [path.join(server, 'requirements.txt'), path.join(server, 'pyproject.toml'), fileURLToPath(import.meta.url)];

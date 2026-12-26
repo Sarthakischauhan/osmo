@@ -58,7 +58,7 @@
         "to": "web"
       },
       {
-        "from": "../server/src",
+        "from": "../../server/src",
         "to": "server/src",
         "filter": [
           "**/*",
