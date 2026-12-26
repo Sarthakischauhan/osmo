@@ -6,6 +6,7 @@
     "lint": "oxlint --deny-warnings clients packages",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun run --filter '*' test",
+    "test:instant": "bun scripts/test-instant.ts",
     "build": "bun run --filter @osmo/web build",
     "dev:web": "bun run --filter @osmo/web dev",
     "dev:desktop": "bun run --filter @osmo/desktop dev",

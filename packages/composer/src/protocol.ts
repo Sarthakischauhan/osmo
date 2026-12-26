@@ -105,6 +105,15 @@ export const clientEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("desktop.configure"), enabled: z.boolean() }),
   z.object({ type: z.literal("desktop.result"), requestId: z.string(), result: z.record(z.unknown()).optional(), error: z.string().max(2000).optional() }),
+  z.object({
+    type: z.literal("desktop.frame"),
+    image: z.string().min(1).max(3_000_000),
+    width: z.number().int().gt(0).max(8192),
+    height: z.number().int().gt(0).max(8192),
+    motion: z.number().min(0).max(1),
+    keyframe: z.boolean().optional(),
+  }),
+  z.object({ type: z.literal("desktop.user"), kind: z.literal("pointer").optional() }),
   z.object({ type: z.literal("session.end") }),
   z.object({ type: z.literal("interrupt") }),
   z.object({

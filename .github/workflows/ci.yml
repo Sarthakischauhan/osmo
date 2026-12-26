@@ -189,6 +189,36 @@ jobs:
       - name: Simulated background agent sessions (notes, calendar and the voice-to-screen demo)
         run: .venv/bin/python -m pytest -v tests/test_agent_notes_calendar.py tests/test_desktop.py -k "notes or calendar or demo"
 
+
+  instant-e2e:
+    name: Instant cross-language E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.2
+      - name: Cache Bun packages and the Electron download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/electron
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            server/requirements.txt
+            server/pyproject.toml
+      - working-directory: server
+        run: uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt
+      - name: Run instant E2E suite
+        run: bun run test:instant
+
   landing:
     name: Landing site
     runs-on: ubuntu-latest

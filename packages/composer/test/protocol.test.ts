@@ -13,6 +13,8 @@ describe("wire protocol", () => {
       { type: "browser.key", id: "w1", key: "Enter", code: "Enter", keyCode: 13 },
       { type: "browser.close", id: "w1" },
       { type: "browser.takeover", id: "w1", user: true },
+      { type: "desktop.frame", image: "abc", width: 1280, height: 800, motion: 0.25, keyframe: false },
+      { type: "desktop.user", kind: "pointer" },
     ]) {
       expect(clientEventSchema.parse(ev)).toEqual(ev);
     }

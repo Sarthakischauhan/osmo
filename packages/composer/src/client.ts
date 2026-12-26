@@ -29,7 +29,13 @@ export class OsmoClient {
           this.handlers.onAudio(message.data);
           return;
         }
-        const parsed = serverEventSchema.safeParse(JSON.parse(message.data));
+        let raw: unknown;
+        try {
+          raw = JSON.parse(message.data);
+        } catch {
+          return;
+        }
+        const parsed = serverEventSchema.safeParse(raw);
         if (parsed.success) this.handlers.onEvent(parsed.data);
       };
       this.socket = socket;
