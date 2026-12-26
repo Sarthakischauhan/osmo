@@ -211,20 +211,35 @@ export function boundsOf(lines: readonly (readonly Point[])[]): PxRect {
 
 // ------------------------------------------------------------------------------------------------- SVG placement
 
-/** Where an SVG drawing goes when the agent gives no rect: a centered square 40% of the screen's height. */
-export function defaultSvgRect(viewport: Size): PxRect {
-  const side = viewport.height * 0.4;
-  return { x: (viewport.width - side) / 2, y: (viewport.height - side) / 2, w: side, h: side };
+export interface DrawingPlace {
+  rect?: { x: number; y: number; w: number; h: number };
+  at?: Point;
+  anchor?: readonly [number, number];
+  height?: number;
 }
 
-/** Maps viewBox units into `rect` the way SVG's default preserveAspectRatio (xMidYMid meet) does: uniform scale, the
- * whole viewBox visible, centered. */
-export function fitViewBox(viewBox: readonly [number, number, number, number], rect: PxRect): (p: Point) => Point {
+export const DRAWING_HEIGHT = 0.4;
+
+export function placeDrawing(place: DrawingPlace, viewBox: readonly [number, number, number, number], stretch: boolean, viewport: Size): PxRect {
   const [vx, vy, vw, vh] = viewBox;
-  const s = Math.min(rect.w / vw, rect.h / vh);
-  const dx = rect.x + (rect.w - vw * s) / 2;
-  const dy = rect.y + (rect.h - vh * s) / 2;
-  return (p) => ({ x: dx + (p.x - vx) * s, y: dy + (p.y - vy) * s });
+  if (place.rect) {
+    const rect = toPx(place.rect, viewport);
+    if (stretch) return rect;
+    const fit = Math.min(rect.w / vw, rect.h / vh);
+    return { x: rect.x + (rect.w - vw * fit) / 2, y: rect.y + (rect.h - vh * fit) / 2, w: vw * fit, h: vh * fit };
+  }
+  const at = place.at ?? { x: 0.5, y: 0.5 };
+  const [ax, ay] = place.anchor ?? [vx + vw / 2, vy + vh / 2];
+  const scale = ((place.height ?? DRAWING_HEIGHT) * viewport.height) / vh;
+  return { x: at.x * viewport.width - (ax - vx) * scale, y: at.y * viewport.height - (ay - vy) * scale, w: vw * scale, h: vh * scale };
+}
+
+export function intersect(a: PxRect, b: PxRect): PxRect | null {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const w = Math.min(a.x + a.w, b.x + b.w) - x;
+  const h = Math.min(a.y + a.h, b.y + b.h) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
 // ------------------------------------------------------------------------------------------------- label placement

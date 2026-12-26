@@ -29,6 +29,8 @@ from osmo_server.agent.link import RUN_ID, RUN_THREAD
 from osmo_server.protocol import DesktopRequest, DesktopResult
 from osmo_server.turn_events import activity_label
 
+SUN = '<svg viewBox="0 0 100 100"><title>A sun</title><circle cx="50" cy="50" r="30" fill="gold"/></svg>'
+
 
 def drawn(annotation: dict[str, Any]) -> dict[str, Any]:
     """`annotation` as the desktop app would be sent it."""
@@ -49,8 +51,8 @@ def test_every_kind_goes_to_the_desktop_with_the_overlays_field_names() -> None:
     assert drawn({"kind": "arrow", "from": {"x": 0.1, "y": 0.1}, "to": {"x": 0.5, "y": 0.5}, "accent": "amber"}) == {
         "kind": "arrow", "from": {"x": 0.1, "y": 0.1}, "to": {"x": 0.5, "y": 0.5}, "accent": "amber",
     }
-    assert drawn({"kind": "svg", "paths": [{"d": "M10 10 L90 90", "fill": False}, {"d": "M0 0h5v5z", "fill": True}], "viewBox": [0, 0, 100, 100]}) == {
-        "kind": "svg", "paths": [{"d": "M10 10 L90 90"}, {"d": "M0 0h5v5z", "fill": True}], "viewBox": [0, 0, 100, 100],
+    assert drawn({"kind": "svg", "code": f"  {SUN}\n", "at": {"x": 0.5, "y": 0.2}, "anchor": [50, 100], "height": 0.3, "label": "Sunny"}) == {
+        "kind": "svg", "code": SUN, "at": {"x": 0.5, "y": 0.2}, "anchor": [50.0, 100.0], "height": 0.3, "label": "Sunny",
     }
     assert drawn({"kind": "diagram", "nodes": [{"id": "a", "label": "Start", "shape": "pill"}, {"id": "b", "label": "Pay"}], "edges": [{"from": "a", "to": "b", "label": "then"}], "direction": "down"}) == {
         "kind": "diagram", "nodes": [{"id": "a", "label": "Start", "shape": "pill"}, {"id": "b", "label": "Pay"}], "edges": [{"from": "a", "to": "b", "label": "then"}], "direction": "down",
@@ -100,9 +102,11 @@ def test_a_long_chart_series_is_thinned_to_the_overlays_points_first_and_last_ke
         ({"kind": "sketch", "strokes": [[{"x": 0, "y": 0}]]}, "at least 2"),
         ({"kind": "sketch", "strokes": [[{"x": 0, "y": 0}, {"x": 1, "y": 1}]] * 25}, "at most 24"),
         ({"kind": "sketch", "strokes": [[{"x": i / 400, "y": 0.5} for i in range(400)]] * 7}, "2400 points"),
-        ({"kind": "svg", "paths": [{"d": "M0 0 <script>"}]}, "pattern"),
-        ({"kind": "svg", "paths": [{"d": "M0 0" + " L1 1" * 3000}]}, "12000 characters"),
-        ({"kind": "svg", "paths": [{"d": "M0 0"}], "viewBox": [0, 0, 0, 100]}, "positive"),
+        ({"kind": "svg", "code": "<svg viewBox='0 0 9 9'><script>alert(1)</script></svg>"}, "<script> is not drawn here"),
+        ({"kind": "svg", "code": "a rocket"}, "not well formed"),
+        ({"kind": "svg", "code": SUN, "height": 3}, "less than or equal to 1"),
+        ({"kind": "svg", "code": SUN, "rect": {"x": 0, "y": 0, "w": 1, "h": 1}, "height": 0.5}, "not both"),
+        ({"kind": "svg", "paths": [{"d": "M0 0h9"}]}, "Field required"),
         ({"kind": "diagram", "nodes": []}, "at least 1"),
         ({"kind": "diagram", "nodes": [{"id": str(i), "label": "n"} for i in range(17)]}, "at most 16"),
         ({"kind": "diagram", "nodes": [{"id": "a", "label": "A"}, {"id": "a", "label": "B"}]}, "unique"),
@@ -161,8 +165,10 @@ async def test_a_drawing_is_one_request_with_no_look_after_it_and_a_short_result
     edges = [{"from": str(i), "to": str(i + 1)} for i in range(4)]
     assert await draw(tool, kind="diagram", nodes=nodes, edges=edges) == {"drawn": "drew a diagram with 5 nodes and 4 edges"}
     assert await draw(tool, kind="chart", chart="line", series=[{"name": "Price", "points": [{"y": 1}]}]) == {"drawn": "drew a line chart of Price"}
+    assert await draw(tool, kind="svg", code=SUN) == {"drawn": "drew A sun"}
+    assert await draw(tool, kind="svg", code=SUN, label="Sunny all day") == {"drawn": "drew Sunny all day"}
 
-    assert [asked["action"] for asked in desktop.asked] == ["annotate"] * 4
+    assert [asked["action"] for asked in desktop.asked] == ["annotate"] * 6
     assert desktop.asked[0] == {"action": "annotate", "annotation": {"kind": "point", "x": 0.62, "y": 0.02, "label": "Wi-Fi"}}
     # Drawing never takes the screen: the run that next operates it is not held up by a run that only drew.
     assert desktops.holder is None
@@ -219,6 +225,15 @@ async def test_bad_drawings_and_desktop_failures_come_back_as_errors_the_agent_c
     assert "cannot draw on the screen yet" in (await draw(tool, kind="point", x=0.5, y=0.5))["error"]
     tool, _ = rig(Desktop(error="Computer support stopped"))
     assert await draw(tool, kind="point", x=0.5, y=0.5) == {"error": "Computer support stopped"}
+
+
+async def test_a_drawing_it_cannot_draw_tells_the_agent_what_to_change() -> None:
+    desktop = Desktop()
+    tool, _ = rig(desktop)
+    masked = SUN.replace("</svg>", '<mask id="m"/></svg>')
+    error = (await draw(tool, kind="svg", code=masked))["error"]
+    assert error.startswith("nothing drawn: svg.code:") and "use <clipPath>" in error
+    assert desktop.asked == []
 
 
 async def test_the_largest_sketch_fits_what_the_desktop_app_takes() -> None:

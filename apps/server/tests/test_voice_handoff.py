@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import pytest
 from core_ai.types import StreamEvent
+from core_ai.voice import ToolCall
 from test_agent_phases import Observer
 from test_computer_use import NOTES, Clock, FakeDesktop, Scripted, screen
 
@@ -34,6 +35,7 @@ from osmo_server.settings import DEFAULT_INSTRUCTIONS
 from osmo_server.storage import AgentRunRecord, MessageRecord, SQLiteStorage, UsageRecord
 from osmo_server.turn_events import activity_label
 from osmo_server.voice.bridge import REPLAY_MAX, REPLAY_WINDOW_S, recent_messages
+from osmo_server.voice.turns import announced
 from osmo_server.widgets import WidgetBoard
 
 # ------------------------------------------------------------------ wording
@@ -50,9 +52,19 @@ def test_the_voice_model_is_never_told_to_announce_an_agent() -> None:
 
 def test_hand_offs_read_as_osmo_getting_on_with_it() -> None:
     assert activity_label("run_agent", {"task": "x"}) == "Getting started"
+    assert activity_label("run_agent", {"task": "x", "mode": "draw"}) == "Sketching it"
     assert activity_label("open_on_screen", {"url": "https://www.youtube.com/results?search_query=doomsday"}) == "Opening www.youtube.com"
     assert activity_label("open_on_screen", {"app": "Spotify"}) == "Opening Spotify"
     assert activity_label("message_agent", {}) == "Passing that on"
+
+
+def test_the_voice_model_decides_by_itself_when_to_draw_and_when_not_to() -> None:
+    showing = DEFAULT_INSTRUCTIONS.split("# Showing, not only telling")[1].split("# Notes")[0]
+    assert "do not wait to be asked" in showing and "mode draw" in showing
+    assert "whether or not they said" in showing and "explain true" in showing
+    assert "Do not draw for a plain fact" in showing and "stop drawing for the rest of the conversation" in showing
+    assert not announced(ToolCall(call_id="c", name="run_agent", arguments=json.dumps({"task": "x", "mode": "draw"})))
+    assert announced(ToolCall(call_id="c", name="run_agent", arguments=json.dumps({"task": "x"})))
 
 
 # ------------------------------------------------------------------ open_on_screen
@@ -278,6 +290,7 @@ def test_a_new_run_is_told_only_recent_runs_and_a_computer_run_none() -> None:
     assert "doomsday" not in told
     assert told.endswith("The task now, the only one to do:\nbook the second one")
     assert runs.with_context(thread, "click Send", "computer") == "click Send"
+    assert runs.with_context(thread, "a heat pump, cut open", "draw") == "a heat pump, cut open"
 
 
 # ------------------------------------------------------------------ cost

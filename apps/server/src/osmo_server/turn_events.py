@@ -123,7 +123,7 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
         return f"{verb} · {args.get('repo', '')}".rstrip(" ·")
     # The voice model's hand-offs read as Osmo getting on with it, never as starting an agent or a task.
     if name == "run_agent":
-        return "Getting started"
+        return "Sketching it" if args.get("mode") == "draw" else "Getting started"
     if name == "open_on_screen":
         url = str(args.get("url") or "")
         return f"Opening {urlsplit(url).hostname or url}" if url else f"Opening {args.get('app', '')}"

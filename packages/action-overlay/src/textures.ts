@@ -16,7 +16,7 @@ export interface Surface {
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-function makeCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas {
+export function makeCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas {
   if (typeof document !== "undefined") {
     const c = document.createElement("canvas");
     c.width = width;

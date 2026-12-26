@@ -1,8 +1,8 @@
 """Drawing on the user's screen: the agent shows something without touching it.
 
 `screen_draw` asks the desktop app's overlay (packages/action-overlay) to draw one annotation over whatever is on the
-screen: the cursor flying to a point with a speech bubble, a ring or underline round a region, an arrow, a sketch, an
-animated SVG path, or a diagram or chart laid over the page. Each one draws itself on, stays a few seconds and fades.
+screen: the cursor flying to a point with a speech bubble, a ring or underline round a region, an arrow, a sketch, a
+drawing the agent writes itself as SVG code (checked in svg_code.py), or a diagram or chart laid over the page. Each one draws itself on, stays a few seconds and fades.
 Nothing is clicked or typed and no screenshot is taken, so a call is one quick request with no look after it, and the
 agent's next screenshot never shows its own drawing (the desktop app takes the overlay off the screen for it).
 
@@ -41,6 +41,7 @@ from pydantic import (
 
 from osmo_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops
 from osmo_server.agent.link import RUN_ID, RUN_THREAD
+from osmo_server.agent.svg_code import CHARS_MAX, check_svg
 
 # The overlay's limits (ANNOTATION_LIMITS in packages/action-overlay/src/desktop.ts).
 LABEL_MAX = 120
@@ -48,8 +49,7 @@ NODE_LABEL_MAX = 48
 STROKES_MAX = 24
 POINTS_PER_STROKE_MAX = 400
 TOTAL_POINTS_MAX = 2400
-PATHS_MAX = 16
-PATH_CHARS_MAX = 12_000
+DRAWING_HEIGHT_MIN = 0.02
 NODES_MAX = 16
 EDGES_MAX = 32
 SERIES_MAX = 5
@@ -62,7 +62,6 @@ ANNOTATION_MAX_BYTES = 64 * 1024
 PRECISION = 4
 MIN_SIZE = 0.002
 MIN_ARROW = 0.005
-PATH_DATA = re.compile(r"^[\sMmLlHhVvCcSsQqTtAaZz0-9eE.,+-]+$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 # Why the desktop app did not show a drawing (overlay.annotate in apps/desktop/src/overlay.js), for the agent.
@@ -185,38 +184,21 @@ class SketchAnnotation(_Strict):
         return strokes
 
 
-class SvgPath(_Strict):
-    d: str = Field(min_length=1, pattern=PATH_DATA.pattern)
-    fill: bool | None = None
-    accent: Accent | None = None
-
-    @field_validator("fill")
-    @classmethod
-    def _filled(cls, fill: bool | None) -> bool | None:
-        return True if fill else None
-
-
 class SvgAnnotation(_Strict):
     kind: Literal["svg"]
-    paths: list[SvgPath] = Field(min_length=1, max_length=PATHS_MAX)
-    viewBox: tuple[Finite, Finite, Finite, Finite] | None = None
+    code: Annotated[str, AfterValidator(lambda code: check_svg(code).code)]
+    at: Point | None = None
+    anchor: tuple[Finite, Finite] | None = None
+    height: Annotated[float, Field(ge=DRAWING_HEIGHT_MIN, le=1)] | None = None
     rect: Rect | None = None
     label: Label = None
     holdMs: HoldMs = None
 
-    @field_validator("paths")
-    @classmethod
-    def _chars(cls, paths: list[SvgPath]) -> list[SvgPath]:
-        if sum(len(path.d) for path in paths) > PATH_CHARS_MAX:
-            raise ValueError(f"at most {PATH_CHARS_MAX} characters of path data in all")
-        return paths
-
-    @field_validator("viewBox")
-    @classmethod
-    def _box(cls, box: tuple[float, float, float, float] | None) -> tuple[float, float, float, float] | None:
-        if box is not None and not (box[2] > 0 and box[3] > 0):
-            raise ValueError("viewBox width and height must be positive")
-        return box
+    @model_validator(mode="after")
+    def _one_place(self) -> SvgAnnotation:
+        if self.rect is not None and (self.at is not None or self.anchor is not None or self.height is not None):
+            raise ValueError("give either rect, or at with anchor and height, not both")
+        return self
 
 
 class DiagramNode(_Strict):
@@ -322,7 +304,7 @@ def describe(annotation: Annotation) -> str:
     if isinstance(annotation, SketchAnnotation):
         return f"sketched {_count(len(annotation.strokes), 'stroke')}"
     if isinstance(annotation, SvgAnnotation):
-        return f"drew {_count(len(annotation.paths), 'path')}"
+        return f"drew {annotation.label or check_svg(annotation.code).title or 'the picture'}"
     if isinstance(annotation, DiagramAnnotation):
         return f"drew a diagram with {_count(len(annotation.nodes), 'node')} and {_count(len(annotation.edges), 'edge')}"
     names = ", ".join(line.name for line in annotation.series)
@@ -352,7 +334,7 @@ PARAMETERS: dict[str, Any] = {
                 "highlight {rect, shape: box|circle|underline|window, label, accent}: rings, underlines or frames a region. "
                 "arrow {from, to, label, accent}: a curved arrow from one point to another, label at its tail. "
                 "sketch {strokes: [[{x, y}, ...], ...], label, accent}: freehand lines, traced in order. "
-                "svg {paths: [{d, fill, accent}], viewBox, rect, label}: SVG path data traced on in rect (viewBox default 0 0 100 100). "
+                "svg {code, at, anchor, height | rect, label}: anything you can picture, as SVG code you write: an object, a character, a scene, a cutaway with names, a route; it can move. "
                 "diagram {nodes: [{id, label, shape: box|pill|diamond|circle}], edges: [{from, to, label}], direction: right|down, title, rect}: a flow, laid out for you. "
                 "chart {chart: bar|line|pie, series: [{name, points: [{x, y}]}], title, unit, rect}: numbers over the page."
             ),
@@ -365,11 +347,16 @@ PARAMETERS: dict[str, Any] = {
         "from": _POINT,
         "to": _POINT,
         "strokes": {"type": "array", "items": {"type": "array", "items": _POINT}},
-        "paths": {
+        "code": {"type": "string", "description": "svg: one whole <svg viewBox=\"...\">...</svg> element."},
+        "at": {**_POINT, "description": "svg: the place on the screen (0..1) where anchor lands. Default: the middle."},
+        "anchor": {
             "type": "array",
-            "items": {"type": "object", "properties": {"d": {"type": "string"}, "fill": {"type": "boolean"}, "accent": _ACCENT}, "required": ["d"]},
+            "items": {"type": "number"},
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "svg: [x, y] in viewBox units, the part of the drawing that goes exactly at `at` (a fingertip, a cat's feet, a rocket's base). Default: its middle.",
         },
-        "viewBox": {"type": "array", "items": {"type": "number"}, "description": "svg: min-x, min-y, width, height."},
+        "height": {"type": "number", "description": f"svg: how tall the drawing is, as a fraction of the screen's height ({DRAWING_HEIGHT_MIN}..1, default 0.4)."},
         "nodes": {
             "type": "array",
             "items": {
@@ -404,7 +391,16 @@ PARAMETERS: dict[str, Any] = {
 }
 
 DESCRIPTION = """Draw on the user's real screen, over whatever is there, to show or explain something (only when computer support is on). Nothing is clicked or typed, and each drawing fades after a few seconds.
-Coordinates are fractions of the screen (0..1), the same as observe's click targets. One drawing per call; draw them in the order you explain."""
+Coordinates are fractions of the screen (0..1), the same as observe's click targets. One drawing per call; draw them in the order you explain.
+
+# Drawing with SVG code (kind svg)
+When no other kind shows it, or a real picture would explain or delight more, write the SVG yourself: be specific and imaginative. Draw the thing itself (the router with its lights, the bowl with its egg, a cat sitting on the window), not a labelled box. It is drawn on stroke by stroke, then its animations play while it stays.
+- Build it from layered, filled shapes, back to front, with gradients for volume, a highlight, a darker side and rounded strokes. A dozen to sixty elements is usually plenty; keep it under {chars} characters.
+- Elements: g, defs, use, symbol, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, linearGradient, radialGradient, clipPath, and filter with feGaussianBlur, feMerge or feDropShadow for a glow or a shadow. Put styling in attributes: there is no <style>, script, image, mask, pattern or marker.
+- Motion: animate, animateTransform, animateMotion (with mpath) and set, with times in seconds and repeatCount="indefinite" for a loop. One or two living details (steam, a blink, a flame, a plane on its route) are better than everything moving. animateTransform replaces the element's own transform, so put it on a <g> of its own.
+- It sits over the user's screen, so leave the background empty (or draw a board with rounded corners behind text), keep 5% free round the edge, and use colors that read on light and dark. Text of at least 1/25 of the viewBox height, in few words.
+- Place it so it does not hide what it is about: with at and anchor, a part of the drawing touches the exact spot; otherwise use empty space.
+- If it is refused, fix what the error names and draw it again once.""".format(chars=CHARS_MAX)
 
 
 class ScreenDrawTool(Tool):

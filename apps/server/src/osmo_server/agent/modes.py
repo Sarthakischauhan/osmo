@@ -8,8 +8,11 @@ The voice model starts every background run with `run_agent`; its `mode` picks t
 - `computer`: a run that only operates the user's screen. It gets the computer tool, screen_draw (to point at and
   explain what is there) and a short prompt, so a pure on-screen task ("open Notes and paste this", "where is the
   Wi-Fi setting?") skips planning with tools it will never use.
+- `draw`: a picture beside an answer the voice model is already giving out loud. The run gets screen_draw alone and a
+  short prompt. It does not take the screen, is refused while another run has it, and ends without a word: the voice
+  model decides when a picture helps, so it must never hold up, talk over or repeat the answer.
 
-Both are ordinary core_server runs: the same status, cancellation, approvals and Tasks card. Only the harness preset
+All are ordinary core_server runs: the same status, cancellation, approvals and Tasks card. Only the harness preset
 differs. The mode is in the run's metadata (`MODE`); a run without one is a `default` run.
 
 `computer_subagent` is that subagent: core_harness's `SubagentAddon`, whose every child is the computer preset.
@@ -30,7 +33,7 @@ from core_server import RunExecutor, RunSubmission, ServerConfig
 
 from osmo_server.agent.link import MODE, RUN_ID
 
-RunMode = Literal["default", "computer"]
+RunMode = Literal["default", "computer", "draw"]
 RUN_MODES: tuple[RunMode, ...] = get_args(RunMode)
 
 

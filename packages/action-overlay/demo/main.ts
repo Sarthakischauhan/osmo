@@ -1,9 +1,11 @@
 // A fake desktop with the overlay on top, for looking at it by hand and for exact screenshot frames.
 //   ?scene=click|right-click|type|key|scroll|look|sequence   the agent's actions (default: sequence)
-//   ?scene=point|buddy|highlight|window|arrow|sketch|svg|diagram|chart-bar|chart-line|chart-pie|teach   annotations
+//   ?scene=point|buddy|highlight|window|arrow|sketch|diagram|chart-bar|chart-line|chart-pie|teach   annotations
+//   ?scene=rocket|cat|plane|wifi|ramen|weather|octopus|celebration|magnifier   drawings written as SVG code
 //   ?at=ms          freeze on the frame at that time (manual clock, nothing animates); omit to loop live
 //   ?theme=dark|light   ?reduced=1   ?cursor=arrow|buddy
 import { CLICK_LEAD_MS, INPUT_LEAD_MS, createActionOverlay, type OverlayAction, type Point, type Rect } from "../src/index";
+import { CAT, CELEBRATION, MAGNIFIER, OCTOPUS, PAPER_PLANE, RAMEN, ROCKET, WEATHER, WIFI_HOUSE } from "./drawings";
 // Only to pick frames worth a screenshot and keep the fake desktop in step with the overlay.
 import { FLIGHT_MAX_MS, LOOK_MS, TRAVEL_MAX_MS, keyTiming, scrollDuration, typingTiming } from "../src/timeline";
 
@@ -214,11 +216,13 @@ function sketchStrokes(): Point[][] {
   return [wave, check];
 }
 
-const HEART = "M50 82 C22 62 16 40 30 31 C39 25 47 30 50 38 C53 30 61 25 70 31 C84 40 78 62 50 82 Z";
-const RING = "M50 6 a44 44 0 1 1 -0.01 0 Z";
-const SPARKLE = "M82 10 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z";
-/** A rounded rect with a slot cut out of it, written with arcs: the fill keeps the slot open. */
-const BADGE = "M16 70 h16 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-16 a4 4 0 0 1 -4 -4 v-10 a4 4 0 0 1 4 -4 z M18 78 h12 v2 h-12 z";
+type Drawing = Extract<OverlayAction, { kind: "svg" }>;
+
+const drawingScene = (draw: () => Omit<Drawing, "kind">, frames: Scene["frames"] = { moving: 3400 }): Scene => ({
+  duration: 9000,
+  steps: [{ at: 0, action: () => ({ kind: "svg", ...draw() }) }],
+  frames,
+});
 
 const DIAGRAM: OverlayAction = {
   kind: "diagram",
@@ -305,27 +309,15 @@ Object.assign(scenes, {
     steps: [{ at: 0, action: () => ({ kind: "sketch", strokes: sketchStrokes(), accent: "green", label: "This is the one" }) }],
     frames: { drawing: 700, drawn: 2200 },
   },
-  svg: {
-    duration: 7000,
-    steps: [
-      {
-        at: 0,
-        action: () => ({
-          kind: "svg",
-          viewBox: [0, 0, 100, 100],
-          rect: rectOf(messagesWindow.querySelector(".thread") as HTMLElement),
-          label: "Saved to favourites",
-          paths: [
-            { d: RING },
-            { d: HEART, fill: true, accent: "red" },
-            { d: SPARKLE, fill: true, accent: "amber" },
-            { d: BADGE, fill: true },
-          ],
-        }),
-      },
-    ],
-    frames: { tracing: 800, filled: 2600 },
-  },
+  rocket: drawingScene(() => ({ code: ROCKET, at: centerOf(sendButton), anchor: [120, 414], height: 0.42 }), { outline: 500, inking: 1300, moving: 3400 }),
+  cat: drawingScene(() => ({ code: CAT, at: pointIn(messagesWindow, 0.82, 0), anchor: [124, 214], height: 0.19 })),
+  plane: drawingScene(() => ({ code: PAPER_PLANE, at: pointIn(field, 0.12, 0), anchor: [560, 214], height: 0.42, label: "Send your list here" }), { route: 1300, moving: 4700 }),
+  wifi: drawingScene(() => ({ code: WIFI_HOUSE, height: 0.56, label: "How Wi-Fi reaches your laptop" }), { inking: 1400, moving: 3400 }),
+  ramen: drawingScene(() => ({ code: RAMEN, at: centerOf(messagesWindow), height: 0.58 })),
+  weather: drawingScene(() => ({ code: WEATHER, at: pointIn(threadPane, 0.5, 0.36), height: 0.34, label: "Friday: bring an umbrella" })),
+  octopus: drawingScene(() => ({ code: OCTOPUS, at: pointIn(threadPane, 0.5, 0.37), height: 0.42 }), { inking: 1300, moving: 3400, later: 4000 }),
+  celebration: drawingScene(() => ({ code: CELEBRATION, at: centerOf(messagesWindow), height: 0.5 })),
+  magnifier: drawingScene(() => ({ code: MAGNIFIER, at: pointIn(dinnerItem, 0.32, 0.5), anchor: [120, 120], height: 0.3 })),
   diagram: {
     duration: 10_500,
     steps: [{ at: 0, action: () => DIAGRAM }],

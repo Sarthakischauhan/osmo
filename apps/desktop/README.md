@@ -152,7 +152,8 @@ reloads. To turn it off, uncheck **Show agent actions on screen** in the Osmo me
 
 **Drawing to explain.** The agent can also show the user something without touching the screen (`annotate`, the
 server's `screen_draw` tool): point at a control (the cursor flies there with a speech bubble), ring or underline a
-region, draw an arrow, a sketch or an SVG path, or lay a diagram or a chart over the page. Main checks only its shape
+region, draw an arrow, a sketch or anything the model writes as SVG code, or lay a diagram or a chart over the page. The
+code is read and painted by the overlay package alone, never by the page as HTML, so it cannot run or load anything. Main checks only its shape
 (a known `kind`, at most 64 KB as JSON) and passes it to the overlay, which parses and draws it
 (`parseAnnotation` in `@osmo/action-overlay`). It runs no input, takes no screenshot and waits for no lead, so it
 neither waits for nor blocks the action in progress, and a screenshot still takes the overlay (and its drawings) off

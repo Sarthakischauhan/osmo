@@ -1,5 +1,5 @@
-// SVG path data (the `d` attribute) to polylines, for SVG annotations: the agent sends a path it wants drawn and the
-// overlay traces it on like a stroke-dashoffset animation, then fills it. Pure math, no DOM, so it runs in tests.
+// SVG path data (the `d` attribute) to polylines, for the drawings the agent writes as SVG code: the overlay traces them
+// on like a stroke-dashoffset animation, then fills them. Pure math, no DOM, so it runs in tests.
 //
 // Supports every command (M L H V C S Q T A Z, absolute and relative), implicit repeats (extra coordinate pairs after
 // M are line-tos), numbers in any SVG form ("-.5", "1e-3", "1.5.5" is 1.5 then .5), compact arc flags ("a1 1 0 00 1 1")
@@ -303,40 +303,4 @@ export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
     // Keep what parsed before the error, as SVG renderers do.
   }
   return subpaths.filter((s) => s.points.length > 1);
-}
-
-/** Whether `p` is inside the polygon `poly` (even-odd). */
-export function pointInPolygon(p: Point, poly: readonly Point[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!;
-    const b = poly[j]!;
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
-/** Groups subpaths into fillable shapes with holes, by nesting (even-odd, like fill-rule evenodd): a subpath inside an
- * even number of others is an outline, one inside an odd number is a hole in the innermost outline round it. Returns
- * indices into `polys`. */
-export function nestSubpaths(polys: readonly (readonly Point[])[]): { outer: number; holes: number[] }[] {
-  const depth = polys.map((p, i) => {
-    const probe = p[0];
-    if (!probe) return 0;
-    return polys.reduce((n, q, j) => (j !== i && q.length > 2 && pointInPolygon(probe, q) ? n + 1 : n), 0);
-  });
-  const shapes = new Map<number, number[]>();
-  polys.forEach((_, i) => {
-    if (depth[i]! % 2 === 0) shapes.set(i, []);
-  });
-  polys.forEach((p, i) => {
-    if (depth[i]! % 2 === 0 || !p[0]) return;
-    // The innermost outline containing it: the containing outline with the greatest depth.
-    let best = -1;
-    for (const outer of shapes.keys()) {
-      if (pointInPolygon(p[0], polys[outer]!) && (best < 0 || depth[outer]! > depth[best]!)) best = outer;
-    }
-    if (best >= 0) shapes.get(best)!.push(i);
-  });
-  return [...shapes].map(([outer, holes]) => ({ outer, holes }));
 }

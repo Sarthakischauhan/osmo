@@ -94,6 +94,8 @@ RUN_AGENT_PARAMETERS: dict[str, Any] = {
             "enum": list(RUN_MODES),
             "description": (
                 "computer: the task is only on the user's screen (open an app, click, type, find something there). "
+                "draw: a picture over the screen beside the answer you are giving out loud, when seeing it helps; "
+                "the task says what to picture, the facts it must get right and the few words on it. "
                 "default: everything else, including tasks that need research or browsing and then the screen."
             ),
         },
@@ -102,7 +104,7 @@ RUN_AGENT_PARAMETERS: dict[str, Any] = {
         "text": {"type": "string", "description": "computer: the exact text to type, when the task types something."},
         "explain": {
             "type": "boolean",
-            "description": "computer: true when the user asked where something is or how to do something: it points and draws instead of clicking.",
+            "description": "computer: true when showing serves the user better than doing (where something is, how to do something, what a part of the screen means), or they asked for a drawing: it points and draws instead of clicking.",
         },
     },
     "required": ["task"],
@@ -277,7 +279,7 @@ class AgentRuns:
     async def start(self, thread_id: str, task: str, mode: RunMode = "default", goal: Goal | None = None) -> AgentRunRecord | str:
         """Submit `task` for `thread_id` in `mode`; the record, or why it could not start. A computer run with a `goal`
         goes to the pilot first (`quick`), which skips the run model's planning and summing-up calls."""
-        if mode == "computer":
+        if mode != "default":
             # Say so now rather than start a run that can only fail at its first step.
             if self.desktops.get(thread_id) is None:
                 return NOT_ENABLED
@@ -287,6 +289,8 @@ class AgentRuns:
                     return SCREEN_BUSY.format(holder=holder)
                 # Its run is over without letting go (it cannot happen through `update`): free the screen.
                 self.desktops.release(holder)
+        if mode == "draw" and self.drawing(thread_id):
+            return STILL_DRAWING
         model_id = await self.select_model()
         provider = model_id.split(":", 1)[0]
         if provider not in TEXT_PROVIDERS or not await self.access.prepare(provider):
@@ -411,7 +415,9 @@ class AgentRuns:
         """`task`, after what the thread's recent runs did and where its browser is: a follow-up ("now book the
         second one") builds on them instead of starting over. Only runs that ended in the last EARLIER_WINDOW_S count:
         a thread the app keeps open for days must not bring last week's asks back as if they were today's. A computer
-        run gets none of them: what is on the screen now is all it should go by."""
+        run gets none of them: what is on the screen now is all it should go by. A draw run gets its task alone."""
+        if mode == "draw":
+            return task
         lines: list[str] = []
         if mode != "computer":
             recent = time.time() - EARLIER_WINDOW_S
@@ -463,6 +469,12 @@ class AgentRuns:
         record = self.get(run_id)
         return record is not None and record.status in ("running", "waiting_approval")
 
+    def drawing(self, thread_id: str) -> bool:
+        return any(mode == "draw" and self.live(run_id) and self.runs[run_id].threadId == thread_id for run_id, mode in self.modes.items())
+
+    def ending_tag(self, run_id: str) -> NoticeTag:
+        return "silent" if self.modes.get(run_id) == "draw" else "interrupt"
+
     async def cancel(self, run_id: str) -> AgentRunRecord | None:
         record = self.runs.get(run_id)
         if record is None:
@@ -511,8 +523,9 @@ class AgentRuns:
             record = self.runs[run_id]
             if record.status in ("running", "waiting_approval"):
                 message = "The agent stopped unexpectedly. Please try again."
+                tag = self.ending_tag(run_id)
                 await self.update(record, "failed", result=message)
-                await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] failed: {message}"))
+                await self.notify(record, Notice(run_id, tag, f"[agent {run_id}] failed: {message}"))
         finally:
             await self.browsers.release(self.runs[run_id].threadId)
 
@@ -584,15 +597,17 @@ class AgentRuns:
             await self.show(record.threadId, AgentPlan(runId=run_id, steps=steps))
         elif kind == "run_completed":
             result = CompletedPayload.model_validate(event.payload).output_text
+            tag = self.ending_tag(run_id)
             await self.update(record, "completed", result=result)
-            await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] done: {result[:RESULT_TOLD_MAX]}"))
+            await self.notify(record, Notice(run_id, tag, f"[agent {run_id}] done: {result[:RESULT_TOLD_MAX]}"))
         elif kind in ("run_failed", "run_limit_exceeded"):
             message = RunFailedPayload.model_validate(event.payload).message
             if (provider := self.on_key.get(run_id)) is not None and billing_error(message):
                 self.access.mark_out_of_credits(provider)
                 log.warning("the %s API key is out of credits; agents use another provider until it changes", provider)
+            tag = self.ending_tag(run_id)
             await self.update(record, "failed", result=message)
-            await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] failed: {message}"))
+            await self.notify(record, Notice(run_id, tag, f"[agent {run_id}] failed: {message}"))
         elif kind == "run_cancelled":
             await self.update(record, "cancelled")
             await self.notify(record, Notice(run_id, "silent", f"[agent {run_id}] was cancelled"))
@@ -773,6 +788,12 @@ SAY_STARTED = (
     "If you have not said so yet, say one short natural line such as \"On it.\" or \"Let me get started on that.\" "
     "Do not mention agents, tasks, runs or anything running in the background."
 )
+SAY_WHILE_DRAWING = (
+    "If you have not given the full answer yet, give it out loud now, in one or two sentences that stand on their own; "
+    "if you have, do not repeat it. Do not wait for the picture, announce it or describe it."
+)
+SAY_WITHOUT_DRAWING = "Give the answer in words. Mention the missing picture only if the user asked for one."
+STILL_DRAWING = "A picture is already being drawn; one at a time."
 
 
 class RunAgentTool(Tool):
@@ -785,7 +806,8 @@ class RunAgentTool(Tool):
                 "self-contained (it cannot hear the user). Set mode to computer when the work is only on the user's "
                 "screen, with app and text when there are; it uses their mouse and keyboard until done, and only one "
                 "job can use the screen at a time. Returns a run_id at once; keep talking. You will be told when it "
-                "needs approval, fails or is done. Never mention agents, runs or tasks to the user."
+                "needs approval, fails or is done. With mode draw, answer the user yourself in the same turn: the picture "
+                "appears beside your words and you hear nothing more about it. Never mention agents, runs or tasks to the user."
             ),
             parameters=RUN_AGENT_PARAMETERS,
         )
@@ -808,8 +830,8 @@ class RunAgentTool(Tool):
             )
         started = await self.desk.runs.start(self.desk.thread_id, task, mode, goal)
         if isinstance(started, str):
-            return json.dumps({"error": started})
-        return json.dumps({"run_id": started.runId, "status": started.status, "say": SAY_STARTED})
+            return json.dumps({"error": started, "say": SAY_WITHOUT_DRAWING} if mode == "draw" else {"error": started})
+        return json.dumps({"run_id": started.runId, "status": started.status, "say": SAY_WHILE_DRAWING if mode == "draw" else SAY_STARTED})
 
 
 OPEN_PARAMETERS: dict[str, Any] = {

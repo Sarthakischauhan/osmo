@@ -5,8 +5,8 @@ presses, scrolls and screenshots — in 3D with three.js, on a transparent, clic
 spirit of Clicks and Skydive: the user should never wonder what the agent just did.
 
 It also lets the agent explain without touching anything, like Clicky's buddy cursor: it flies to a thing and says what
-it is, rings a region, frames a window, draws an arrow or a sketch, traces an SVG, or lays a diagram or a chart over
-the page.
+it is, rings a region, frames a window, draws an arrow or a sketch, or lays a diagram or a chart over the page. And it draws
+anything the model can write as SVG code: a rocket on the Send button, a cat on a window, how Wi-Fi gets into a house.
 
 ## Use
 
@@ -43,8 +43,8 @@ default `performance.now`) and `cursorStyle` (`"arrow"` default, or `"buddy"`).
 ## Annotations
 
 All coordinates are 0..1 of the screen, like clicks. Each one draws itself on, stays `holdMs` once fully drawn (a
-default per kind: 2.6 s for a point, 4 s for a highlight or arrow, 5 s for a sketch or SVG, 9 s for a diagram or
-chart), then fades over 420 ms. `clear()` fades them all.
+default per kind: 2.6 s for a point, 4 s for a highlight or arrow, 5 s for a sketch, 8 s for an SVG drawing, 9 s for a
+diagram or chart), then fades over 420 ms. `clear()` fades them all.
 
 | Kind | What it draws | Timing |
 |---|---|---|
@@ -52,7 +52,7 @@ chart), then fades over 420 ms. `clear()` fades them all.
 | `highlight` `{rect, shape?, label?, accent?}` | `box` (hand-drawn rounded rect, the default), `circle` (a ring that goes round a little more than once), `underline` (a slight smile under it), or `window`: an exact frame round a window or widget with a soft glow and a title chip on its top edge carrying `label`, for "this browser window" or "this widget". A faint fill comes in after the trace; the label (not for windows) floats in below. | Trace 0.3–0.95 s (a window frame 0.38–0.76 s). |
 | `arrow` `{from, to, label?, accent?}` | A curve that always bows upward, like the cursor's moves, then the two strokes of its head; the label sits behind the tail. | Shaft 0.26–0.76 s, then the head in 190 ms. |
 | `sketch` `{strokes, label?, accent?}` | Freehand strokes, traced in order. | Each in time with its length; all in at most 1.6 s. |
-| `svg` `{paths: [{d, fill?, accent?}], viewBox?, rect?, label?}` | SVG path data fitted into `rect` (default: a centered square 40% of the screen's height) like `xMidYMid meet`, traced on path by path; `fill` paths fill in at 26% once drawn, holes kept open. | Staggered, all in at most 2 s. |
+| `svg` `{code, at?, anchor?, height?, rect?, label?}` | One `<svg>` element the model wrote: any object, character or scene, in its own colors, moving if it has animations (see below). | Drawn on in at most 2.2 s, then its animations start. |
 | `diagram` `{nodes, edges, direction?, title?, rect?}` | A layered flow diagram on a translucent board, drawn node by node with edges traced after their nodes. | See `scene/diagram.ts`. |
 | `chart` `{chart: bar \| line \| pie, series, title?, unit?, rect?}` | 3D bars rising, lines tracing on, or a donut sweeping round, with axis labels. | See `scene/chart.ts`. |
 
@@ -61,6 +61,23 @@ Accents: `indigo` (Osmo's, the default), `amber`, `green`, `red`, `white` (chalk
 Rings, arrows, sketches and SVG drawings stack, up to 8: a ninth fades out the oldest. A diagram or a chart takes the
 board, so a new one replaces the last. A point's bubble is replaced by the next point, and goes when the cursor moves
 away for a click or for input somewhere else.
+
+## Drawings written as SVG code
+
+The model writes the drawing; the overlay reads the code itself (`src/svg/`) and paints it. The markup never reaches the
+page's HTML or image parser, so nothing in it can run, load or be clicked, whatever a page on screen talked the model into.
+
+- **Drawn:** `g`, `use`, `symbol`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text` with `tspan`, `linearGradient`,
+  `radialGradient`, `clipPath`, and `filter` with `feGaussianBlur`, `feMerge` and `feDropShadow`. Style comes from attributes or an inline
+  `style`; `currentColor` is Osmo's indigo.
+- **Moving:** `animate`, `animateTransform`, `animateMotion` (`path` or `mpath`) and `set`, with `values`, `keyTimes`, `keySplines`, `begin`,
+  `repeatCount` and `fill="freeze"`. Their clock starts once the drawing is complete.
+- **Left out:** everything else (`script`, `style`, `image`, `foreignObject`, `mask`, `pattern`, `marker`, event handlers, links that leave the
+  drawing). The overlay skips it; the server (`apps/server/src/osmo_server/agent/svg_code.py`) refuses it first and tells the model what to use.
+- **Limits** (`SVG_LIMITS` in `svg/document.ts`, the same on the server): 32,000 characters, 600 elements counting each `use`, 32 levels,
+  60,000 outline points, 80 animations, 12 filtered elements. Code that is malformed or over a limit draws nothing.
+- **Where:** `at` is a point on the screen and `anchor` the place in the drawing (viewBox units) that lands exactly on it, at `height` of the
+  screen's height; or the whole drawing is fitted into `rect` (`preserveAspectRatio="none"` stretches it).
 
 ## The lead-time contract
 
@@ -76,7 +93,8 @@ desktop app hard-codes the same numbers (its tests read this file to check):
 
 - **Pure logic, no three.js** — `timeline.ts` (durations, easing, travel and flight curves, every effect's state at
   time t), `track.ts` (the cursor: position, visibility, press, a lean spring, a flight's turn and swoop), `annotate.ts`
-  (annotation shapes, trace schedules, label placement), `svgPath.ts` (SVG path data to polylines), `vector.ts`,
+  (annotation shapes, trace schedules, label and drawing placement), `svgPath.ts` (SVG path data to polylines), `svg/` (markup, styles,
+  shapes and animations of a drawing, and the painter that puts them on a 2D canvas), `vector.ts`,
   `text.ts`, `keys.ts`, `layout.ts`, `cursorShape.ts`, `desktop.ts`, plus the diagram layout and chart geometry. All
   unit-tested in node.
 - **Scene** — `overlay.ts` owns the renderer and dispatches actions; `scene/` has one module per effect (`cursor`,
@@ -117,7 +135,10 @@ desktop app hard-codes the same numbers (its tests read this file to check):
   little, the same way every time (seeded by the region), and a box runs a short way past its start.
 - `reducedMotion` replaces the curve with a short straight move, the ripple with a single ring, and shortens the rest;
   a point's flight is a 200 ms straight move with no turn or swoop, arrows are straight, and annotations fade in whole
-  instead of being traced.
+  instead of being traced. A drawing's loops stand still.
+- An SVG drawing is painted on a canvas the size it shows at (3 megapixels at most) and laid on the screen plane over a soft shadow of
+  itself, so it reads on any wallpaper. Each shape is outlined first, in its own stroke or a thin line of its fill, and the
+  ink comes in behind the pen. The canvas is repainted only while something in it changes.
 
 ## Develop
 
@@ -128,7 +149,7 @@ bunx vitest run
 ```
 
 The demo (`demo/`) is a fake desktop with the overlay on top: `?scene=` one of `click`, `right-click`, `type`, `key`,
-`scroll`, `look`, `sequence`, `point`, `buddy`, `highlight`, `window`, `arrow`, `sketch`, `svg`, `diagram`,
-`chart-bar`, `chart-line`, `chart-pie` or `teach` (point, ring, arrow, then a diagram, as Clicky would explain
-something), with `?at=ms` to freeze a frame, `?theme=light`, `?reduced=1` and `?cursor=buddy`. CI screenshots every
+`scroll`, `look`, `sequence`, `point`, `buddy`, `highlight`, `window`, `arrow`, `sketch`, `diagram`,
+`chart-bar`, `chart-line`, `chart-pie`, `teach` (point, ring, arrow, then a diagram, as Clicky would explain
+something), or a drawing of `demo/drawings.ts`: `rocket`, `cat`, `plane`, `wifi`, `ramen`, `weather`, `octopus`, `celebration`, `magnifier`, with `?at=ms` to freeze a frame, `?theme=light`, `?reduced=1` and `?cursor=buddy`. CI screenshots every
 scene's named frames with `apps/web/e2e/action-overlay-shots.ts`.

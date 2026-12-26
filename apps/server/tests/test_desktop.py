@@ -292,12 +292,12 @@ async def test_bad_calls_get_errors_the_agent_can_act_on(linked: tuple[Desktops,
 
 
 def test_only_the_computer_preset_operates_the_screen() -> None:
-    from osmo_server.app import AGENT_TOOLS, COMPUTER_RUN_TOOLS, VOICE_TOOLS
+    from osmo_server.app import AGENT_TOOLS, COMPUTER_RUN_TOOLS, DRAW_RUN_TOOLS, VOICE_TOOLS
 
     # A default run hands the screen to its computer subagent (spawn_agent) rather than having the tool itself; it may
     # draw there (screen_draw), which never touches the screen. The voice model does neither.
     assert "computer" not in VOICE_TOOLS and "computer" not in AGENT_TOOLS and COMPUTER_RUN_TOOLS == {"computer", "screen_draw"}
-    assert "screen_draw" in AGENT_TOOLS and "screen_draw" not in VOICE_TOOLS
+    assert "screen_draw" in AGENT_TOOLS and "screen_draw" not in VOICE_TOOLS and DRAW_RUN_TOOLS == {"screen_draw"}
 
 
 def spawn(goal: str) -> Step:
