@@ -5,9 +5,9 @@ name: Desktop app
 on:
   push:
     branches: [main]
-    paths-ignore: ['landing/**', 'docs/**', '**/*.md']
+    paths-ignore: ['clients/landing/**', 'docs/**', '**/*.md']
   pull_request:
-    paths-ignore: ['landing/**', 'docs/**', '**/*.md']
+    paths-ignore: ['clients/landing/**', 'docs/**', '**/*.md']
   workflow_dispatch:
 
 permissions:
@@ -54,20 +54,20 @@ jobs:
         # prepare-python.js rebuilds it whenever what it installs changes, whatever the cache restored.
         uses: actions/cache@v4
         with:
-          path: apps/desktop/build/python
-          key: python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/requirements.txt', 'server/pyproject.toml', 'apps/desktop/scripts/prepare-python.js') }}
+          path: clients/desktop/build/python
+          key: python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/requirements.txt', 'server/pyproject.toml', 'clients/desktop/scripts/prepare-python.js') }}
       - run: bun install --frozen-lockfile
       - name: Bundle the Python runtime and server dependencies
-        working-directory: apps/desktop
+        working-directory: clients/desktop
         run: bun run prepare:python
       - name: Build the web app
         run: make build
       - name: Package the production app (DMG)
-        working-directory: apps/desktop
+        working-directory: clients/desktop
         run: bunx electron-builder --mac --publish never
       - name: Install the app from the DMG
         run: |
-          dmg=$(ls apps/desktop/release/*.dmg | head -1)
+          dmg=$(ls clients/desktop/release/*.dmg | head -1)
           echo "Built $dmg ($(du -h "$dmg" | cut -f1))"
           mount=$(mktemp -d)
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
@@ -76,12 +76,12 @@ jobs:
           hdiutil detach "$mount"
           codesign -dv "$RUNNER_TEMP/Applications/Osmo.app" 2>&1 || true
       - name: Smoke-test the installed app
-        working-directory: apps/desktop
+        working-directory: clients/desktop
         run: node scripts/smoke-packaged.js "$RUNNER_TEMP/Applications/Osmo.app/Contents/MacOS/Osmo"
       - name: Upload the DMG
         uses: actions/upload-artifact@v4
         with:
           name: Osmo-macos-${{ runner.arch }}-${{ github.sha }}
-          path: apps/desktop/release/*.dmg
+          path: clients/desktop/release/*.dmg
           retention-days: 7
           if-no-files-found: error

@@ -1,4 +1,4 @@
-/** The hidden capture window's side of the Electron app's IPC contract (apps/desktop/src/session-contract.js). */
+/** The hidden capture window's side of the Electron app's IPC contract (clients/desktop/src/session-contract.js). */
 export interface CaptureOptions {
   fps: number;
   keyframeMs: number;

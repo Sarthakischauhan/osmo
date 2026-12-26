@@ -1,4 +1,4 @@
-// What the agent does on the screen, shown on it: main tells the overlay window (apps/web/src/desktop/OverlayApp.tsx, drawn with
+// What the agent does on the screen, shown on it: main tells the overlay window (clients/web/src/desktop/OverlayApp.tsx, drawn with
 // @osmo/action-overlay) each action just before it runs, and waits a moment, so the user sees the agent's cursor arrive
 // before the real click. No Electron here: the window is reached through the functions passed in, so the timing and
 // the failure cases are testable. The overlay is decoration: nothing it does may block, delay for long or break input.

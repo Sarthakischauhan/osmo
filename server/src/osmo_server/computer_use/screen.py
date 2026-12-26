@@ -1,4 +1,4 @@
-"""What is on the screen: the desktop app's `observe` answer (apps/desktop/src/screen.py), parsed and checked."""
+"""What is on the screen: the desktop app's `observe` answer (clients/desktop/python/screen.py), parsed and checked."""
 
 from __future__ import annotations
 

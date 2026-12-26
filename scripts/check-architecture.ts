@@ -11,8 +11,9 @@ const APPS = ["@osmo/web", "@osmo/desktop"];
 type Workspace = { dir: string; name: string; declared: Set<string>; isPackage: boolean };
 
 function workspaces(): Workspace[] {
-  return ["apps", "packages"].flatMap((group) =>
+  return ["clients", "packages"].flatMap((group) =>
     readdirSync(join(root, group))
+      .filter((name) => !(group === "clients" && name === "landing"))
       .filter((name) => statSync(join(root, group, name)).isDirectory())
       .filter((name) => {
         try {
@@ -60,7 +61,7 @@ function importViolations(workspace: Workspace): string[] {
       const name = packageOf(specifier);
       const where = relative(root, file);
       if (workspace.isPackage && name !== undefined && APPS.includes(name)) return [`${where}: a package imports the app ${name}`];
-      if (workspace.isPackage && /(^|\/)apps\//.test(specifier)) return [`${where}: a package imports from apps/ (${specifier})`];
+      if (workspace.isPackage && /(^|\/)clients\//.test(specifier)) return [`${where}: a package imports from clients/ (${specifier})`];
       if (name !== undefined && !workspace.declared.has(name)) return [`${where}: imports ${name}, which ${workspace.name}'s package.json does not declare`];
       return [];
     });

@@ -2,7 +2,7 @@
  * Every ring (providers, models, voices, effort) uses the one option primitive, so every option has the
  * same computed height and padding. Opens all four rings, measures every visible option, exits non-zero
  * if any ring differs, and saves one screenshot per ring. Server data is stubbed; nothing reaches a provider.
- *   OSMO_URL=http://127.0.0.1:8787 npx tsx apps/web/e2e/unified-options-shots.ts <outDir>
+ *   OSMO_URL=http://127.0.0.1:8787 npx tsx clients/web/e2e/unified-options-shots.ts <outDir>
  */
 import { writeFileSync } from "node:fs";
 import { type Page, chromium } from "playwright-core";
