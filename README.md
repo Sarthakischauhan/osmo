@@ -8,18 +8,21 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="apps/desktop/README.md">Desktop app</a> ·
-  <a href="docs/architecture.md">Architecture</a> ·
-  <a href="docs/configuration.md">Configuration</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="server/README.md">Server</a> ·
+  <a href="clients/README.md">Clients</a> ·
+  <a href="packages/README.md">Packages</a> ·
+  <a href="docs/configuration.md">Configuration</a>
 </p>
 
-## Capabilities
+## Repository map
 
-- **Live voice + canvas:** Duplex voice sessions with interruption/barge-in, transcripts, and structured interactive widgets (`@osmo/composer`, `@osmo/widgets`).
-- **Background agent runs:** Delegate research, browser automation, GitHub, and screen tasks to Symphony `core_server` runs while continuing the voice conversation. Approval-gated tools pause for user confirmation; runs cut off by a server restart are marked interrupted.
-- **Workspace tools:** Local Markdown note vaults (FTS5 search + file watcher), calendar with RRULE recurrence and `.ics` import/export, scheduled automations, and local/Spotify Connect music playback.
-- **Desktop app (`@osmo/desktop`):** Electron host with an always-on-top orb window, consent-gated primary-display computer support, screen streaming, and a WebGL action/annotation overlay (`@osmo/action-overlay`).
+| Directory | Responsibility | Map |
+| --- | --- | --- |
+| `server/` | Domain-driven FastAPI backend: voice proxy, Symphony agent runs, browser/desktop tools, SQLite persistence, credentials, vaults, calendar, music | [server/README.md](server/README.md) |
+| `clients/` | User-facing applications: web workspace (`@osmo/web`), Electron desktop host (`@osmo/desktop`), and Next.js landing site | [clients/README.md](clients/README.md) |
+| `packages/` | Reusable TypeScript libraries: voice/audio/orb composer, widget schemas & renderers, WebGL action overlay | [packages/README.md](packages/README.md) |
+| `docs/` | Runtime configuration, macOS desktop code signing, and brand assets | [docs/configuration.md](docs/configuration.md) |
+| `scripts/` | Architecture boundary enforcement (`check-architecture.ts`) and commit-message verification | — |
 
 ## Quick start
 
@@ -41,14 +44,8 @@ make dev-web      # Vite client on http://localhost:5173
 Open `http://localhost:5173`, connect xAI in **Providers**, and start a session from the orb.
 
 - Provider keys are stored server-side only; `XAI_API_KEY` in the environment is not read.
-- Vite proxies `/ws`, `/api`, `/voice-models`, `/agent-model`, and `/providers` to `127.0.0.1:8787` (override with `SYMPHONY_URL` and `SYMPHONY_HTTP_URL`).
+- Vite proxies `/ws`, `/api`, `/voice-models`, `/agent-model`, and `/providers` to `127.0.0.1:8787`.
 - Threads, runs, calendar, and automations persist in `~/.config/osmo/osmo.db` (override with `OSMO_DATABASE_FILE`).
+- Run `make check` for the full CI suite (architecture, oxlint, typecheck, workspace tests, ruff, mypy, pytest).
 
-## Documentation
-
-- [Architecture](docs/architecture.md) — workspace layout, voice/audio pipeline, background run modes, and wire boundaries.
-- [Configuration](docs/configuration.md) — secret stores, provider sign-in, tools, browser/computer-use controls, approvals, vaults, calendar, and music.
-- [Desktop app](apps/desktop/README.md) — Electron windows, IPC/token security, computer support, OS permissions, and packaging.
-- [Contributing](CONTRIBUTING.md) — checks, commit conventions, and coding standards.
-
-**Security note:** Browser automation and desktop computer support act on live websites and your primary display. Review [approvals and browser controls](docs/configuration.md#approvals-and-status) and [desktop controls](apps/desktop/README.md#use) before enabling them; approvals do not roll back completed actions.
+**Security note:** Browser automation and desktop computer support act on live websites and your primary display. Review [configuration & approvals](docs/configuration.md#approvals-and-status) and [desktop controls](clients/desktop/README.md) before enabling them; approvals do not roll back completed actions.
