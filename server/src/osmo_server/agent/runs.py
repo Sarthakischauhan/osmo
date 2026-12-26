@@ -69,9 +69,9 @@ from osmo_server.protocol import (
     UsageEvent,
     widget_event_adapter,
 )
-from osmo_server.providers import PROVIDERS, TEXT_PROVIDERS, ModelAccess, billing_error
-from osmo_server.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, AgentRunStatus, Storage, UsageRecord
-from osmo_server.subscriptions import SUBSCRIPTIONS
+from osmo_server.providers.credentials import PROVIDERS, TEXT_PROVIDERS, ModelAccess, billing_error
+from osmo_server.providers.subscriptions import SUBSCRIPTIONS
+from osmo_server.threads.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, AgentRunStatus, Storage, UsageRecord
 from osmo_server.turn_events import RunFailedPayload, ToolStartedPayload, activity_label
 from osmo_server.widgets import OSMO_WIDGET
 

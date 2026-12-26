@@ -17,8 +17,8 @@ from watchfiles import Change
 
 import osmo_server.notes.index as vault_index
 import osmo_server.notes.index as vault_paths
-from osmo_server.notes.api import VaultReadTool, VaultSearchTool, VaultWriteTool
 from osmo_server.notes.index import Vault, VaultError, VaultIndex, fts_query, parse_vaults, resolve_note
+from osmo_server.notes.router import VaultReadTool, VaultSearchTool, VaultWriteTool
 from osmo_server.settings import DEFAULT_APPROVAL_TOOLS, Settings
 
 

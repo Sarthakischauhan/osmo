@@ -36,7 +36,7 @@ from langfuse import Langfuse, propagate_attributes
 from pydantic import BaseModel
 
 from osmo_server.agent.link import RUN_ID, RUN_THREAD
-from osmo_server.storage import Storage, UsageRecord
+from osmo_server.threads.storage import Storage, UsageRecord
 
 usage_log = logging.getLogger("symphony.usage")
 

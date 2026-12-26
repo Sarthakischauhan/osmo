@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from osmo_server.storage import AgentRunStatus, ThreadRecord, UsageRecord
+from osmo_server.threads.storage import AgentRunStatus, ThreadRecord, UsageRecord
 from osmo_server.voice.catalog import Effort, Selection, VoiceModel
 
 OsmoState = Literal["idle", "listening", "thinking", "speaking", "working"]

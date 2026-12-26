@@ -59,7 +59,7 @@ from osmo_server.protocol import (
     VoiceErrorEvent,
     widget_event_adapter,
 )
-from osmo_server.storage import MessageRole, Storage
+from osmo_server.threads.storage import MessageRole, Storage
 from osmo_server.turn_events import activity_label
 from osmo_server.voice.catalog import OSMO_VOICE, Selection, SetVoiceArgs, VoiceModel
 from osmo_server.voice.compat import ReasoningDelta

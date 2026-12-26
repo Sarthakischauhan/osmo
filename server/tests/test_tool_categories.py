@@ -16,14 +16,14 @@ from osmo_server.browser.tools import BROWSER_TOOL_NAMES
 from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
 from osmo_server.credentials.store import FileSecretStore
-from osmo_server.github import GITHUB_TOOL_NAMES
+from osmo_server.integrations.github import GITHUB_TOOL_NAMES
+from osmo_server.integrations.web_search import EXA_MCP_URL, WebSearchTool
 from osmo_server.music.library import LocalLibrary
 from osmo_server.music.spotify import SpotifyAccount
 from osmo_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, music_tools
 from osmo_server.notes.index import VaultIndex
-from osmo_server.providers import CredentialStore, ModelAccess
+from osmo_server.providers.credentials import CredentialStore, ModelAccess
 from osmo_server.settings import Settings, tool_categories
-from osmo_server.web_search import EXA_MCP_URL, WebSearchTool
 from osmo_server.widgets import WidgetBoard
 
 

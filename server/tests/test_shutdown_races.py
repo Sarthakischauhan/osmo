@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from osmo_server.storage import DbClosed, SharedDb
+from osmo_server.threads.storage import DbClosed, SharedDb
 
 ITERATIONS = 30
 

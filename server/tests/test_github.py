@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from osmo_server.github import NOT_READY, GitHub, GitHubReadTool, GitHubWriteTool, gh_error
+from osmo_server.integrations.github import NOT_READY, GitHub, GitHubReadTool, GitHubWriteTool, gh_error
 from osmo_server.settings import DEFAULT_APPROVAL_TOOLS, DEFAULT_TOOL_CATEGORIES, TOOL_CATEGORIES
 from osmo_server.turn_events import activity_label
 

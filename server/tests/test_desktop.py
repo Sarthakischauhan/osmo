@@ -19,9 +19,9 @@ from test_session import answer, call, next_event, say, start, tool_output
 
 from osmo_server.agent.computer import LABEL_MAX, NOT_ENABLED, ComputerTool, Desktops, DesktopSession, label
 from osmo_server.agent.link import RUN_MODEL, RUN_THREAD
+from osmo_server.integrations.web_search import EXA_MCP_URL
 from osmo_server.protocol import DesktopRequest, DesktopResult
 from osmo_server.settings import Settings
-from osmo_server.web_search import EXA_MCP_URL
 
 SCREEN = "Finder is in front. The Safari icon is in the Dock at (0.52, 0.96)."
 AFTER_ACTION = "Did the last action work? Say what changed and describe the controls that matter now, with click targets."

@@ -34,7 +34,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from watchfiles import Change, awatch
 
-from osmo_server.storage import DbClosed, SharedDb
+from osmo_server.threads.storage import DbClosed, SharedDb
 
 NOTE_SUFFIX = ".md"
 NOTE_BYTES_MAX = 1_000_000

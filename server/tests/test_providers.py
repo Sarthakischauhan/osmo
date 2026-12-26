@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from osmo_server.credentials.infisical import InfisicalSecretStore
 from osmo_server.credentials.store import SecretStore
-from osmo_server.providers import PROVIDERS
+from osmo_server.providers.credentials import PROVIDERS
 from osmo_server.settings import Settings
 
 GOOD_KEY = "sk-good-0123456789-secret"

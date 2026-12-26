@@ -14,7 +14,7 @@ from core_ai.oauth import OAuthToken
 from pydantic import SecretStr
 
 from osmo_server.credentials.store import FileSecretStore
-from osmo_server.providers import CredentialStore, TokenRefresher
+from osmo_server.providers.credentials import CredentialStore, TokenRefresher
 from osmo_server.settings import OAuthClient, Settings
 
 TOKEN_URL = "https://api.vercel.com/login/oauth/token"

@@ -14,7 +14,7 @@ from test_session import answer, call, next_event, say, tool_output
 from osmo_server.agent.runs import AgentRuns, Notice
 from osmo_server.browser.sessions import BrowserSessions
 from osmo_server.protocol import AgentUpdate, ServerEvent
-from osmo_server.storage import AgentRunRecord, SQLiteStorage
+from osmo_server.threads.storage import AgentRunRecord, SQLiteStorage
 from osmo_server.widgets import WidgetBoard
 
 

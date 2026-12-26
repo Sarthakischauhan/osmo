@@ -14,7 +14,7 @@ from test_calendar import Clock, FakeAgent, FakeNotes
 from osmo_server.calendar.models import Automation, AutomationInput
 from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
-from osmo_server.storage import AgentRunRecord
+from osmo_server.threads.storage import AgentRunRecord
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 

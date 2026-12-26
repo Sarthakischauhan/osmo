@@ -32,7 +32,7 @@ from osmo_server.computer_use.actions import requests_for, web_address
 from osmo_server.computer_use.screen import Observation
 from osmo_server.observability import CallUsage
 from osmo_server.settings import DEFAULT_INSTRUCTIONS
-from osmo_server.storage import AgentRunRecord, MessageRecord, SQLiteStorage, UsageRecord
+from osmo_server.threads.storage import AgentRunRecord, MessageRecord, SQLiteStorage, UsageRecord
 from osmo_server.turn_events import activity_label
 from osmo_server.voice.bridge import REPLAY_MAX, REPLAY_WINDOW_S, recent_messages
 from osmo_server.voice.turns import announced

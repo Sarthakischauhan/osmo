@@ -8,7 +8,7 @@ from conftest import make_client
 from fastapi.testclient import TestClient
 
 from osmo_server.settings import Settings
-from osmo_server.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, SQLiteStorage
+from osmo_server.threads.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, SQLiteStorage
 
 
 def test_threads_messages_and_runs_survive_a_restart(tmp_path: Path) -> None:

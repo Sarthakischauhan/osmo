@@ -19,8 +19,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from osmo_server.music.library import SEARCH_LIMIT_MAX
 from osmo_server.protocol import Track
-from osmo_server.providers import CredentialStore, TokenResponse
-from osmo_server.storage import Storage
+from osmo_server.providers.credentials import CredentialStore, TokenResponse
+from osmo_server.threads.storage import Storage
 
 SPOTIFY_AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"

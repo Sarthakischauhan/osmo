@@ -36,7 +36,7 @@ from osmo_server.calendar.models import (
 )
 from osmo_server.calendar.store import CalendarStore
 from osmo_server.notes.index import Note, WriteMode
-from osmo_server.storage import AgentRunRecord, AgentRunStatus
+from osmo_server.threads.storage import AgentRunRecord, AgentRunStatus
 
 log = logging.getLogger("symphony.calendar")
 

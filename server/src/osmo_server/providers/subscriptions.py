@@ -33,7 +33,7 @@ from core_ai.oauth.store import refresh_stored_token
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from osmo_server.providers import CredentialStore, SubscriptionInfo
+from osmo_server.providers.credentials import CredentialStore, SubscriptionInfo
 
 log = logging.getLogger("symphony.subscriptions")
 

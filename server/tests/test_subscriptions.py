@@ -19,9 +19,9 @@ from core_ai.types import Message
 from pydantic import SecretStr
 
 from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
-from osmo_server.providers import CredentialStore, Disconnected, ModelAccess, subscription_provider
+from osmo_server.providers.credentials import CredentialStore, Disconnected, ModelAccess, subscription_provider
+from osmo_server.providers.subscriptions import SubscriptionRefresher, SubscriptionStore
 from osmo_server.settings import Settings
-from osmo_server.subscriptions import SubscriptionRefresher, SubscriptionStore
 
 SETUP_TOKEN = "sk-ant-oat01-" + "x" * 90
 
@@ -228,7 +228,7 @@ async def test_agent_automatically_selects_subscription_and_respects_override() 
 
     from osmo_server.agent.runs import AgentRuns
     from osmo_server.browser.sessions import BrowserSessions
-    from osmo_server.storage import SQLiteStorage
+    from osmo_server.threads.storage import SQLiteStorage
     from osmo_server.widgets import WidgetBoard
 
     credentials = CredentialStore(FileSecretStore(None))
@@ -320,7 +320,7 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
 
     from osmo_server.agent.runs import AgentRuns
     from osmo_server.browser.sessions import BrowserSessions
-    from osmo_server.storage import SQLiteStorage
+    from osmo_server.threads.storage import SQLiteStorage
     from osmo_server.widgets import WidgetBoard
 
     listed: list[dict[str, Any]] = []
@@ -355,8 +355,8 @@ async def test_a_key_out_of_credits_hands_agents_to_the_next_provider_until_it_c
 
     from osmo_server.agent.runs import AgentRuns
     from osmo_server.browser.sessions import BrowserSessions
-    from osmo_server.providers import billing_error
-    from osmo_server.storage import SQLiteStorage
+    from osmo_server.providers.credentials import billing_error
+    from osmo_server.threads.storage import SQLiteStorage
     from osmo_server.widgets import WidgetBoard
 
     assert billing_error("Your team abc has either used all available credits or reached its monthly spending limit.")

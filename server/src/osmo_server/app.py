@@ -27,7 +27,7 @@ from core_server import (
     create_router,
     install_middlewares,
 )
-from fastapi import FastAPI, Request, Response, WebSocket
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 import osmo_server.credentials.infisical as infisical_store
@@ -43,44 +43,40 @@ from osmo_server.browser.botauth import load_bot_auth
 from osmo_server.browser.chrome import reap_stale
 from osmo_server.browser.sessions import BrowserSessions
 from osmo_server.browser.tools import BROWSER_TOOL_NAMES, BrowserApprovalPolicy, browser_tools
-from osmo_server.calendar.api import CALENDAR_TOOL_NAMES, calendar_tools, create_calendar_router
+from osmo_server.calendar.router import CALENDAR_TOOL_NAMES, calendar_tools, create_calendar_router
 from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
 from osmo_server.credentials.keychain import Keychain, MemoryKeychain, machine_keychain, os_keychain
 from osmo_server.credentials.store import FileSecretStore, SecretStore
-from osmo_server.github import GITHUB_TOOL_NAMES, github_tools
-from osmo_server.local_access import SOCKET_PROTOCOL, LocalAccess, socket_protocols
-from osmo_server.logins.api import logins_router
+from osmo_server.integrations.github import GITHUB_TOOL_NAMES, github_tools
+from osmo_server.integrations.web_search import WebSearchTool
+from osmo_server.local_access import LocalAccess
+from osmo_server.logins.router import logins_router
 from osmo_server.logins.store import LoginStore
 from osmo_server.music.library import LocalLibrary
 from osmo_server.music.spotify import SpotifyAccount
 from osmo_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, create_music_router, music_tools
-from osmo_server.notes.api import VAULT_TOOL_NAMES, create_vault_router, vault_tools
 from osmo_server.notes.index import VaultIndex
+from osmo_server.notes.router import VAULT_TOOL_NAMES, create_vault_router, vault_tools
 from osmo_server.observability import create_usage_router
-from osmo_server.protocol import ModelsEvent
-from osmo_server.providers import CredentialStore, ModelAccess, TokenRefresher, create_provider_router
-from osmo_server.settings import TOOL_CATEGORIES, Settings
-from osmo_server.storage import SQLiteStorage, create_thread_router
-from osmo_server.subscriptions import (
+from osmo_server.providers.credentials import CredentialStore, ModelAccess, TokenRefresher, create_provider_router
+from osmo_server.providers.subscriptions import (
     SubscriptionLogins,
     SubscriptionRefresher,
     SubscriptionStore,
     create_subscription_router,
 )
-from osmo_server.voice.bridge import VoiceBridge
+from osmo_server.settings import TOOL_CATEGORIES, Settings
+from osmo_server.threads.storage import SQLiteStorage, create_thread_router
 from osmo_server.voice.catalog import (
     PREVIEW_CLIENTS_MAX,
     PREVIEW_RATE_LIMIT,
     PREVIEW_RATE_WINDOW_S,
-    PREVIEW_SAMPLE_RATE,
     KeyedRateLimiter,
     PreviewCache,
     SetVoiceTool,
-    default_selection,
-    preview_error,
 )
-from osmo_server.web_search import WebSearchTool
+from osmo_server.voice.router import create_voice_router
 from osmo_server.widgets import RenderWidgetTool, UpdateWidgetTool, WidgetBoard
 
 log = logging.getLogger("symphony")
@@ -386,44 +382,20 @@ def create_app(
     app.include_router(create_calendar_router(calendar, scheduler))
     app.include_router(create_music_router(library, spotify, settings.spotify_redirect_uri))
 
-    @app.get("/voice-models")
-    async def voice_models() -> ModelsEvent:
-        models = access.models()
-        return ModelsEvent(models=list(models), selection=default_selection(models, settings.voice))
-
-    @app.get("/voice-preview")
-    async def voice_preview(request: Request, model: str = "", voice: str = "") -> Response:
-        refused = preview_error(access.models(), model, voice)
-        if refused is not None:
-            return Response(refused, status_code=400, media_type="text/plain")
-        if not preview_limiter.allow(request.client.host if request.client else "unknown"):
-            return Response("too many previews; try again in a few seconds", status_code=429, media_type="text/plain")
-        try:
-            audio = await previews.get(model, voice)
-        except Exception as exc:
-            log.warning("voice preview %s/%s failed: %s", model, voice, exc)
-            return Response(f"preview failed: {exc}", status_code=502, media_type="text/plain")
-        return Response(audio, media_type=f"audio/L16;rate={PREVIEW_SAMPLE_RATE};channels=1")
-
-    @app.websocket("/ws")
-    async def osmo_socket(websocket: WebSocket) -> None:
-        offered = socket_protocols(websocket.headers)
-        await websocket.accept(subprotocol=SOCKET_PROTOCOL if SOCKET_PROTOCOL in offered else None)
-        bridge = VoiceBridge(
-            websocket,
-            instructions=settings.instructions,
-            tools=[tool for tool in tools if tool.name in VOICE_TOOLS],
+    app.include_router(
+        create_voice_router(
+            settings=settings,
+            access=access,
+            previews=previews,
+            preview_limiter=preview_limiter,
+            voice_tools=[tool for tool in tools if tool.name in VOICE_TOOLS],
             agents=agents,
             storage=storage,
-            access=access,
             board=board,
-            previews=previews,
-            default_voice=settings.voice,
             broker=broker,
-            approval_tools=frozenset(settings.approval_tools),
-            music=music_now,
+            music_now=music_now,
         )
-        await bridge.run()
+    )
 
     if settings.static_dir is not None and settings.static_dir.is_dir():
         app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="web")

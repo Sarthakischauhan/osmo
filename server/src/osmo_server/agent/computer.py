@@ -33,7 +33,7 @@ from osmo_server.agent.link import RUN_ID, RUN_MODEL, RUN_THREAD
 from osmo_server.computer_use import DriverContext, Goal, Limits, Pilot, ScreenStream, build_drivers
 from osmo_server.observability import CallUsage
 from osmo_server.protocol import DesktopFrame, DesktopRequest, DesktopResult
-from osmo_server.providers import TEXT_PROVIDERS, ModelAccess
+from osmo_server.providers.credentials import TEXT_PROVIDERS, ModelAccess
 from osmo_server.settings import Settings
 
 REQUEST_TIMEOUT_S = 25.0

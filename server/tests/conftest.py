@@ -28,7 +28,7 @@ import osmo_server.voice.catalog
 from osmo_server.app import create_app
 from osmo_server.credentials.keychain import Keychain
 from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore
-from osmo_server.providers import TEXT_PROVIDERS
+from osmo_server.providers.credentials import TEXT_PROVIDERS
 from osmo_server.settings import Settings
 
 XAI_TTS_VOICES = (VoiceInfo("eve", "Eve"), VoiceInfo("ara", "Ara"), VoiceInfo("sal", "Sal"), VoiceInfo("rex", "Rex"))

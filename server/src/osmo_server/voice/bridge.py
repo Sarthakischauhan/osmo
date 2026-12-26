@@ -74,8 +74,8 @@ from osmo_server.protocol import (
     WidgetAction,
     client_event_adapter,
 )
-from osmo_server.providers import PROVIDERS, ModelAccess
-from osmo_server.storage import DEFAULT_THREAD_TITLE, MessageRecord, Storage, ThreadRecord
+from osmo_server.providers.credentials import PROVIDERS, ModelAccess
+from osmo_server.threads.storage import DEFAULT_THREAD_TITLE, MessageRecord, Storage, ThreadRecord
 from osmo_server.turn_events import action_text
 from osmo_server.voice.catalog import (
     PREVIEW_RATE_LIMIT,

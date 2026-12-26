@@ -53,7 +53,7 @@ from osmo_server.voice.catalog import VoiceModel, voice_models
 from osmo_server.voice.compat import install_compat
 
 if TYPE_CHECKING:
-    from osmo_server.subscriptions import SubscriptionRefresher
+    from osmo_server.providers.subscriptions import SubscriptionRefresher
 
 log = logging.getLogger("symphony.providers")
 

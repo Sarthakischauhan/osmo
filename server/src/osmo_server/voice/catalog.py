@@ -22,7 +22,7 @@ from core_harness import EventSink, Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 if TYPE_CHECKING:
-    from osmo_server.providers import ModelAccess
+    from osmo_server.providers.credentials import ModelAccess
 
 log = logging.getLogger("symphony.voices")
 

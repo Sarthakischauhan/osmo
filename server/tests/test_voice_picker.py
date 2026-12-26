@@ -17,7 +17,7 @@ from starlette.testclient import WebSocketTestSession
 from test_session import heard, next_event, say, start
 
 import osmo_server.voice.bridge as voice_bridge
-from osmo_server.providers import CredentialStore, ModelAccess
+from osmo_server.providers.credentials import CredentialStore, ModelAccess
 from osmo_server.voice.bridge import VoiceBridge
 from osmo_server.voice.catalog import (
     PREVIEW_BYTES,

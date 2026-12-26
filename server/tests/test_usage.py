@@ -15,7 +15,7 @@ from test_session import next_event, say
 from osmo_server.observability import AgentUsagePayload, agent_usage, voice_usage
 from osmo_server.protocol import UsageEvent
 from osmo_server.settings import Settings
-from osmo_server.storage import SQLiteStorage, UsageRecord
+from osmo_server.threads.storage import SQLiteStorage, UsageRecord
 
 
 def row(thread: str, at: float, model: str = "grok:grok-4.7") -> UsageRecord:

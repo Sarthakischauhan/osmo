@@ -27,7 +27,7 @@ from osmo_server.music.library import LocalLibrary, MusicRoot, names_from_filena
 from osmo_server.music.spotify import SPOTIFY_TOKEN_URL, SpotifyAccount, SpotifyError
 from osmo_server.music.tools import OSMO_MUSIC, MusicNow, music_tools
 from osmo_server.protocol import MusicCommand, MusicState, Track
-from osmo_server.providers import CredentialStore
+from osmo_server.providers.credentials import CredentialStore
 from osmo_server.settings import Settings
 
 JPEG = b"\xff\xd8\xff\xe0fakejpeg"

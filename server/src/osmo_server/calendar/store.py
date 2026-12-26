@@ -26,7 +26,7 @@ from osmo_server.calendar.models import (
     next_run,
     zone,
 )
-from osmo_server.storage import DbClosed, SharedDb
+from osmo_server.threads.storage import DbClosed, SharedDb
 
 RUNS_KEPT = 500
 
