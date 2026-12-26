@@ -2,18 +2,30 @@
 
 Electron host for the Osmo workspace and floating orb, with an isolated preload bridge for opt-in primary-display computer support. Symphony owns the tool loop; the desktop app operates only the local **primary display**.
 
+## Feature map
+
+| Path | Responsibility |
+| --- | --- |
+| `src/main.js`, `src/app.js` | Electron lifecycle, single-instance lock, workspace & orb windows |
+| `src/server.js` | Spawns loopback Python `server/`, passes per-launch token via stdin |
+| `src/session-controller.js`, `src/session-contract.js` | Single voice WebSocket ownership and renderer IPC contract |
+| `src/audio-port.js`, `src/stream.js`, `src/overlay.js` | Audio bridge, screen streaming, and WebGL action-overlay window |
+| `src/desktop-worker.js`, `python/` | Consent-gated primary-display accessibility, screen capture, and input worker |
+| `src/policy.js`, `src/tray.js`, `src/window-mode.js`, `src/window-state.js` | Security policy, tray menu, and orb/workspace window geometry |
+| `scripts/` | Python bundling, macOS code signing, and packaged smoke tests |
+
 ## Run from source
 
 Prerequisites: Bun, uv, Python 3.12.
 
 ```sh
 make install
-cd apps/server && uv pip install -p .venv 'pyautogui>=0.9.54,<1' && cd ../..
+cd server && uv pip install -p .venv 'pyautogui>=0.9.54,<1' && cd ../..
 make build
 bun run desktop
 ```
 
-The app spawns a loopback Python server, serves `apps/web/dist`, and stops the server on quit. It generates a per-launch secret token passed to the server over stdin (never env/logs). Requests are authenticated via an `HttpOnly; SameSite=Strict` cookie (renderer windows), WebSocket subprotocol (main voice socket), or `X-Osmo-Desktop-Token` header (tray). Set `OSMO_DESKTOP_URL` + `OSMO_DESKTOP_TOKEN` to attach to an existing loopback server (remote origins are rejected).
+The app spawns a loopback Python server, serves `clients/web/dist`, and stops the server on quit. It generates a per-launch secret token passed to the server over stdin (never env/logs). Requests are authenticated via an `HttpOnly; SameSite=Strict` cookie (renderer windows), WebSocket subprotocol (main voice socket), or `X-Osmo-Desktop-Token` header (tray). Set `OSMO_DESKTOP_URL` + `OSMO_DESKTOP_TOKEN` to attach to an existing loopback server (remote origins are rejected).
 
 For hot reload against a separate server:
 
@@ -26,7 +38,7 @@ bun run dev:desktop
 
 - **Workspace & Orb (`/#orb`):** Only one is visible at a time (opens to the orb). Main owns the single voice WebSocket and audio bridge; both windows communicate over the typed IPC contract (`src/session-contract.js`, `src/preload.cjs`), so switching or reloading windows preserves the session. **Cmd/Ctrl+Shift+O** toggles between workspace and orb; closing the workspace hides to the orb and revokes computer support (**Quit** exits). Changing threads ends the voice session and revokes native control.
 - **Hidden audio renderer (`/#audio`):** Electron's main process has no Web Audio / `getUserMedia`, so a hidden window runs `MicCapture` and `PcmPlayer` over IPC (`AudioPort` in `src/audio-port.js`). Only this window is granted microphone permission (`allowMicrophone` in `src/policy.js`).
-- **Orb moods:** Driven by `apps/web/src/orb/orbMood.ts` and `packages/composer/src/orbVisual.ts` (screenshotted in CI by `apps/web/e2e/orb-moods-shots.ts`). Single-click waits 500 ms (`apps/web/src/lib/singleClick.ts`) so double-click expands without starting a call.
+- **Orb moods:** Driven by `clients/web/src/orb/orbMood.ts` and `packages/composer/src/orbVisual.ts` (screenshotted in CI by `clients/web/e2e/orb-moods-shots.ts`). Single-click waits 500 ms (`clients/web/src/lib/singleClick.ts`) so double-click expands without starting a call.
 
 ## Use
 
@@ -52,7 +64,7 @@ bun run dev:desktop
 ## Build installers & CI
 
 ```sh
-bun run dist:desktop                      # DMG / NSIS / AppImage under apps/desktop/release
+bun run dist:desktop                      # DMG / NSIS / AppImage under clients/desktop/release
 bun run --filter @osmo/desktop pack       # unpacked app for local testing
 ```
 

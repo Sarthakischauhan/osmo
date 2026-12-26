@@ -36,12 +36,12 @@ All coordinates are normalized `0..1`. Annotations draw on, hold for `holdMs` (d
 Untrusted model-written `svg` annotations are parsed and painted solely by `src/svg/` onto a 2D canvas texture — never via `innerHTML`, `DOMParser`, `<img>`, or URLs:
 
 - **Allowed elements:** `g`, `use`, `symbol`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`/`tspan`, `linearGradient`, `radialGradient`, `clipPath`, `filter` (`feGaussianBlur`, `feMerge`, `feDropShadow`), and animations (`animate`, `animateTransform`, `animateMotion`, `set`).
-- **Rejected:** `script`, `style`, `image`, `foreignObject`, `mask`, `pattern`, `marker`, event handlers, external links (also rejected server-side in `apps/server/src/osmo_server/agent/svg_code.py`).
+- **Rejected:** `script`, `style`, `image`, `foreignObject`, `mask`, `pattern`, `marker`, event handlers, external links (also rejected server-side in `server/src/osmo_server/agent/svg_code.py`).
 - **Limits (`SVG_LIMITS` in `src/svg/document.ts`):** 32,000 chars, 600 elements (counting `use`), depth 32, 60,000 outline points, 80 animations, 12 filtered elements.
 
 ## Lead-time contract
 
-`src/timeline.ts` defines the waits mirrored by `apps/desktop` (verified by desktop tests):
+`src/timeline.ts` defines the waits mirrored by `clients/desktop` (verified by desktop tests):
 
 - `CLICK_LEAD_MS = 420` — cursor travel capped at 380 ms so click ripple lands with real input.
 - `INPUT_LEAD_MS = 120` — typing, key, and scroll visuals appear before real input starts.
@@ -50,4 +50,13 @@ Untrusted model-written `svg` annotations are parsed and painted solely by `src/
 
 - **Pure logic (`src/*.ts`, `src/svg/`):** No three.js dependency; unit-tested in Node.
 - **Scene (`src/overlay.ts`, `src/scene/`):** WebGL renderer and per-effect scene modules.
-- **Demo:** `./node_modules/.bin/vite --config vite.demo.config.ts` (screenshotted in CI by `apps/web/e2e/action-overlay-shots.ts`).
+- **Demo:** `./node_modules/.bin/vite --config vite.demo.config.ts` (screenshotted in CI by `clients/web/e2e/action-overlay-shots.ts`).
+
+## Feature map
+
+| Path | Responsibility |
+| --- | --- |
+| `src/` | Public API (`createActionOverlay`, `fromDesktopAction`), pure geometry, and action `timeline.ts` |
+| `src/scene/` | three.js cursor, click, scroll, typing, and annotation scene objects |
+| `src/svg/` | Untrusted model SVG parser/sanitizer (never touches `innerHTML` or `DOMParser`) |
+| `demo/` | Standalone Vite demo screenshotted in CI by `clients/web/e2e/action-overlay-shots.ts` |

@@ -27,5 +27,5 @@ The Vite + React UI. `src/main.tsx` picks the window from the URL hash: the work
 - Every scrolling container carries `osmo-scroll`, and buttons use `--radius-button`: `test/previewBox.test.ts` and `test/radius.test.ts` read the sources and `styles.css` to hold this.
 
 <important if="you are changing the orb, its moods or the floating window">
-CI screenshots every mood (`e2e/orb-moods-shots.ts`); read `apps/desktop/README.md` for how the orb window is placed.
+CI screenshots every mood (`e2e/orb-moods-shots.ts`); read `clients/desktop/README.md` for how the orb window is placed.
 </important>

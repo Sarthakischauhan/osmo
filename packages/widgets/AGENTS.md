@@ -2,7 +2,7 @@
 
 ## What & why
 
-Widget schemas (`src/schema.ts`, zod) and their renderers for Chat SDK: agenda, chart, options, browser, html frame and the rest. The server validates the same shapes in `apps/server/src/osmo_server/widgets.py`.
+Widget schemas (`src/schema.ts`, zod) and their renderers for Chat SDK: agenda, chart, options, browser, html frame and the rest. The server validates the same shapes in `server/src/osmo_server/widgets.py`.
 
 ## How
 
