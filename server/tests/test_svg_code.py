@@ -89,7 +89,7 @@ def test_a_drawing_that_multiplies_itself_is_counted_not_expanded() -> None:
 
 
 def test_the_limits_are_the_overlays() -> None:
-    source = (Path(__file__).parents[3] / "packages/action-overlay/src/svg/document.ts").read_text()
+    source = (Path(__file__).parents[2] / "packages/action-overlay/src/svg/document.ts").read_text()
     block = source[source.index("SVG_LIMITS = {") : source.index("} as const")]
     limits = {name: int(value.replace("_", "")) for name, value in re.findall(r"(\w+): ([\d_]+)", block)}
     assert limits == {

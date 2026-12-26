@@ -26,7 +26,7 @@ import os
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Iterator, Protocol, runtime_checkable
 
 from core_ai.models.pricing import format_cost, model_price, turn_cost
 from core_ai.types import StreamEvent
@@ -186,8 +186,18 @@ def flush() -> None:
         _client.flush()
 
 
+@runtime_checkable
+class _ModelWithFullId(Protocol):
+    full_id: str | None
+
+
+@runtime_checkable
+class _ModelWithId(Protocol):
+    id: str
+
+
 def model_name(model: Any) -> str:
-    full = getattr(model, "full_id", None) or getattr(model, "id", "")
+    full = model.full_id if isinstance(model, _ModelWithFullId) and model.full_id else (model.id if isinstance(model, _ModelWithId) else "")
     return str(full).split(":", 1)[-1]
 
 

@@ -16,9 +16,9 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -83,6 +83,16 @@ OS_LABELS = {
 }
 
 
+@runtime_checkable
+class _ChainedKeyring(Protocol):
+    backends: Sequence[Any]
+
+
+@runtime_checkable
+class _PrioritizedBackend(Protocol):
+    priority: float
+
+
 def os_keychain(service: str = SERVICE) -> OSKeychain | None:
     try:
         import keyring
@@ -92,9 +102,9 @@ def os_keychain(service: str = SERVICE) -> OSKeychain | None:
         chosen = keyring.get_keyring()
     except Exception:
         return None
-    candidates = getattr(chosen, "backends", None) or [chosen]
+    candidates = chosen.backends if isinstance(chosen, _ChainedKeyring) and chosen.backends else [chosen]
     for backend in candidates:
-        if type(backend).__module__ in OS_LABELS and getattr(backend, "priority", 0) > 0:
+        if type(backend).__module__ in OS_LABELS and isinstance(backend, _PrioritizedBackend) and backend.priority > 0:
             return OSKeychain(backend, service)
     return None
 

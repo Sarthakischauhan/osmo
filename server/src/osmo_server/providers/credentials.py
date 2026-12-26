@@ -23,7 +23,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 import httpx
 from core_ai import (
@@ -236,6 +236,11 @@ class TokenRefresher:
         log.info("%s access token refreshed", provider_id)
 
 
+
+@runtime_checkable
+class _HasApiKey(Protocol):
+    api_key: Any
+
 def subscription_provider(
     provider: str, token: OAuthToken, refresher: SubscriptionRefresher, transport: httpx.AsyncBaseTransport | None = None
 ) -> BaseProvider:
@@ -247,7 +252,8 @@ def subscription_provider(
         return {"api_key": resolved.api_key, "base_url": resolved.base_url, "extra_headers": resolved.extra_headers}
 
     def refresh(current: Any) -> dict[str, Any] | None:
-        replacement = refresher.current(provider, rejected=str(getattr(current, "api_key", "")))
+        rejected = str(current.api_key) if isinstance(current, _HasApiKey) else ""
+        replacement = refresher.current(provider, rejected=rejected)
         return runtime(replacement) if replacement is not None else None
 
     config = runtime(token)

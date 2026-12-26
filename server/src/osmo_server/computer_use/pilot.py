@@ -23,7 +23,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from osmo_server.computer_use.actions import Decision, Goal, requests_for
 from osmo_server.computer_use.drivers.base import Driver, Unsure
@@ -139,7 +139,7 @@ class Pilot:
 
     @property
     def fast(self) -> bool:
-        return any(getattr(driver, "name", "") == "jev" for driver in self.drivers)
+        return any(driver.name == "jev" for driver in self.drivers)
 
     async def run_plan(self, desktop: Desktop, goals: Sequence[Goal], *, confirmed: bool = False) -> PlanOutcome:
         results: list[tuple[Goal, Outcome]] = []
@@ -323,8 +323,15 @@ def first_step(goal: Goal, screen: Observation) -> Decision | None:
     return None
 
 
+@runtime_checkable
+class _StreamDesktop(Protocol):
+    stream: ScreenStream | None
+
+
 def watching(desktop: Desktop) -> ScreenStream | None:
-    stream = getattr(desktop, "stream", None)
+    if not isinstance(desktop, _StreamDesktop):
+        return None
+    stream = desktop.stream
     return stream if isinstance(stream, ScreenStream) and stream.live else None
 
 
