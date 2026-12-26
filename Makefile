@@ -1,4 +1,4 @@
-.PHONY: install hooks dev dev-web dev-server build check architecture lint typecheck test server-test server-check start dev-desktop desktop dist-desktop
+.PHONY: install hooks dev dev-web dev-server build check architecture lint typecheck test server-test server-check instant-test start dev-desktop desktop dist-desktop
 
 install:
 	bun install
@@ -28,6 +28,7 @@ check:
 	@scripts/run-silent.sh "tests" $(MAKE) --no-print-directory test
 	@scripts/run-silent.sh "server lint and types (ruff, mypy)" $(MAKE) --no-print-directory server-check
 	@scripts/run-silent.sh "server tests" $(MAKE) --no-print-directory server-test
+	@scripts/run-silent.sh "instant E2E" $(MAKE) --no-print-directory instant-test
 
 architecture:
 	bun scripts/check-architecture.ts
@@ -46,6 +47,9 @@ server-test:
 
 server-check:
 	cd apps/server && .venv/bin/ruff check src tests && .venv/bin/mypy
+
+instant-test:
+	bun run test:instant
 
 dev-desktop:
 	bun run dev:desktop

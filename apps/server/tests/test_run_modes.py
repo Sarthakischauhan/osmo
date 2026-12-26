@@ -66,7 +66,7 @@ async def test_the_computer_tool_refuses_a_run_that_does_not_hold_the_screen() -
     desktop.configure(True)
     desktops.attach("t1", desktop)
     desktops.claim("run-a")
-    tool = ComputerTool(access=None, desktops=desktops)  # type: ignore[arg-type]
+    tool = ComputerTool(access=None, desktops=desktops, screen_wait=0)  # type: ignore[arg-type]
 
     async def as_run(run_id: str) -> dict[str, Any]:
         RUN_THREAD.set("t1")
@@ -76,6 +76,27 @@ async def test_the_computer_tool_refuses_a_run_that_does_not_hold_the_screen() -
     assert await asyncio.create_task(as_run("run-b")) == {"error": SCREEN_BUSY.format(holder="run-a")}
     assert await asyncio.create_task(as_run("run-a")) == {"done": "wait"}
     assert not sent
+
+async def test_acquire_wakes_immediately_on_release_and_respects_short_timeout() -> None:
+    desktops = Desktops()
+    assert desktops.claim("run-a") is None
+    loop = asyncio.get_running_loop()
+
+    t0 = loop.time()
+    assert await desktops.acquire("run-b", wait=0.04) == "run-a"
+    assert loop.time() - t0 < 0.2
+
+    async def release_soon() -> None:
+        await asyncio.sleep(0.02)
+        desktops.release("run-a")
+
+    t1 = loop.time()
+    releaser = asyncio.create_task(release_soon())
+    assert await desktops.acquire("run-b", wait=5.0) is None
+    assert desktops.holder == "run-b"
+    assert loop.time() - t1 < 0.2
+    await releaser
+
 
 
 # ------------------------------------------------------------------ through the app

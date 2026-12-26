@@ -120,6 +120,7 @@ class Desktops:
         self.by_thread: dict[str, list[DesktopSession]] = {}
         # The run that holds the screen (there is one screen: the user's), until it releases it.
         self.holder: str | None = None
+        self._waiters: set[asyncio.Event] = set()
 
     def attach(self, thread_id: str, desktop: DesktopSession) -> None:
         offered = self.by_thread.setdefault(thread_id, [])
@@ -149,15 +150,43 @@ class Desktops:
         """`run_id` is over: let go of the screen if it held it."""
         if self.holder == run_id:
             self.holder = None
+            for waiter in tuple(self._waiters):
+                waiter.set()
 
-    async def acquire(self, run_id: str, wait: float = SCREEN_WAIT_S, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> str | None:
+    async def acquire(
+        self,
+        run_id: str,
+        wait: float = SCREEN_WAIT_S,
+        sleep: Callable[[float], Awaitable[Any]] | None = None,
+    ) -> str | None:
         """Hold the screen for `run_id`, waiting up to `wait` seconds for the run that holds it to finish: runs take the
         screen in turn instead of failing at once. The run that still holds it when the wait runs out, else None."""
-        waited = 0.0
-        while (holder := self.claim(run_id)) is not None and waited < wait:
-            await sleep(SCREEN_WAIT_POLL_S)
-            waited += SCREEN_WAIT_POLL_S
-        return holder
+        if sleep is not None:
+            waited = 0.0
+            while (holder := self.claim(run_id)) is not None and waited < wait:
+                step = min(SCREEN_WAIT_POLL_S, wait - waited)
+                await sleep(step)
+                waited += step
+            return holder
+        if (holder := self.claim(run_id)) is None or wait <= 0:
+            return holder
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait
+        waiter = asyncio.Event()
+        self._waiters.add(waiter)
+        try:
+            while (holder := self.claim(run_id)) is not None:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    return holder
+                waiter.clear()
+                try:
+                    await asyncio.wait_for(waiter.wait(), timeout=remaining)
+                except TimeoutError:
+                    return self.claim(run_id)
+            return None
+        finally:
+            self._waiters.discard(waiter)
 
 
 class PlanStep(BaseModel):
