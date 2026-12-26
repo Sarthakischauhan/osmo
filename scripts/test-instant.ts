@@ -215,9 +215,16 @@ async function main(): Promise<void> {
       const log = new EventLog();
       const audioFrames: ArrayBuffer[] = [];
       let closed = false;
+      let noteAudio: (() => void) | undefined;
+      const audioReady = new Promise<void>((resolve) => {
+        noteAudio = resolve;
+      });
       const client = new OsmoClient(wsUrl, {
         onEvent: (event) => log.push(event),
-        onAudio: (frame) => audioFrames.push(frame),
+        onAudio: (frame) => {
+          audioFrames.push(frame);
+          noteAudio?.();
+        },
         onClose: () => {
           closed = true;
         },
@@ -266,7 +273,19 @@ async function main(): Promise<void> {
       );
       assert.equal(assistantFinal.type, "transcript.delta");
       assert.equal(assistantFinal.text, "Hi there!");
+      let audioTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          audioReady,
+          new Promise<never>((_, reject) => {
+            audioTimer = setTimeout(() => reject(new Error("assistant PCM16 audio never reached the client")), 5000);
+          }),
+        ]);
+      } finally {
+        if (audioTimer !== undefined) clearTimeout(audioTimer);
+      }
       assert.ok(audioFrames.length >= 1);
+      assert.equal(audioFrames[0]!.byteLength, 480);
 
       client.send({ type: "interrupt" });
       client.send({ type: "session.end" });
