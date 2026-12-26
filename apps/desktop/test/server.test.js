@@ -37,7 +37,7 @@ test('without a token main sends nothing extra; with one it adds the header and 
 });
 
 test("the app's server gets every one of the server's default tool categories, plus desktop and browser", () => {
-  const settings = readFileSync(new URL('../../server/src/osmo_server/settings.py', import.meta.url), 'utf8');
+  const settings = readFileSync(new URL('../../../server/src/osmo_server/settings.py', import.meta.url), 'utf8');
   const line = /^DEFAULT_TOOL_CATEGORIES[^=]*= \(([^)]*)\)/m.exec(settings)?.[1];
   assert.ok(line, 'DEFAULT_TOOL_CATEGORIES not found');
   const server = [...line.matchAll(/"([a-z]+)"/g)].map(match => match[1]);

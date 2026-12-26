@@ -9,7 +9,7 @@ function pythonRuntime(resourcesPath = process.resourcesPath) {
   const bundledRoot = resourcesPath ? path.join(resourcesPath, 'python') : '';
   const bundled = bundledRoot && path.join(bundledRoot, process.platform === 'win32' ? 'python.exe' : 'bin/python3.12');
   if (bundled && existsSync(bundled)) return { executable: bundled, home: bundledRoot };
-  const venv = path.join(root, 'apps/server/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const venv = path.join(root, 'server/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   if (existsSync(venv)) return { executable: venv, home: undefined };
   return { executable: process.platform === 'win32' ? 'python' : 'python3', home: undefined };
 }
@@ -64,7 +64,7 @@ export async function startServer({ packaged, resourcesPath, origin, token = pro
   if (!token) throw new Error('OSMO_DESKTOP_TOKEN is required before the desktop app can trust its server');
   if (await trustedServer(origin, token)) return { stop() {}, token };
   if (origin !== 'http://127.0.0.1:8787') throw new Error(`Start your Osmo server at ${origin}`);
-  const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'apps/server');
+  const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'server');
   const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'apps/web/dist');
   if (!existsSync(path.join(web, 'index.html'))) throw new Error('Build the web client with make build before starting the desktop app');
   const python = pythonRuntime(resourcesPath);

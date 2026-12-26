@@ -123,7 +123,7 @@ describe("withKit", () => {
   });
 
   it("defines every class the render_widget description tells the model about", () => {
-    const widgets = readFileSync(join(__dirname, "../../../apps/server/src/osmo_server/widgets.py"), "utf8");
+    const widgets = readFileSync(join(__dirname, "../../../server/src/osmo_server/widgets.py"), "utf8");
     const listed = /instead of inline CSS: "\s*"([^"]+)"\s*"([^"]+)"/.exec(widgets);
     expect(listed).not.toBeNull();
     const names = `${listed?.[1]} ${listed?.[2]}`.replace(/\([^)]*\)/g, "").split(/[,.\s]+/).filter(Boolean);

@@ -11,8 +11,8 @@ FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /repo
-COPY apps/server ./apps/server
-WORKDIR /repo/apps/server
+COPY server ./server
+WORKDIR /repo/server
 RUN uv venv /venv && uv pip install -p /venv -r requirements.txt
 COPY --from=web /repo/apps/web/dist /srv/web
 ENV OSMO_STATIC_DIR=/srv/web PORT=8080
