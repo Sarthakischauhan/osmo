@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-/** `POST /providers/{id}/subscription/login`: what to show while a subscription sign-in is pending (never a token). */
 export const loginStartedSchema = z.object({
   loginId: z.string(),
   kind: z.enum(["browser", "device", "paste"]),
@@ -22,7 +21,6 @@ const errorSchema = z.object({ detail: z.string() });
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** Thrown with the server's message when a sign-in request is refused. */
 export class SignInError extends Error {}
 
 async function call<S extends z.ZodTypeAny>(fetcher: Fetcher, url: string, init: RequestInit, schema: S): Promise<z.output<S>> {
@@ -36,7 +34,6 @@ async function call<S extends z.ZodTypeAny>(fetcher: Fetcher, url: string, init:
   return schema.parse(body);
 }
 
-/** The server's subscription sign-in endpoints for one provider. */
 export function subscriptionLogin(provider: string, fetcher: Fetcher = (input, init) => fetch(input, init)) {
   const base = `/providers/${encodeURIComponent(provider)}/subscription`;
   const login = (id: string) => `${base}/login/${encodeURIComponent(id)}`;

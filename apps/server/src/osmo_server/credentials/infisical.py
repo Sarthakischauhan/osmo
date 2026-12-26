@@ -92,7 +92,6 @@ class AuthApi(Protocol):
 
 
 class InfisicalClient(Protocol):
-    """The slice of `infisical_sdk.InfisicalSDKClient` Osmo uses."""
 
     @property
     def auth(self) -> AuthApi: ...
@@ -111,7 +110,6 @@ class InfisicalConfig:
     project_id: str
     environment: str
     site_url: str = DEFAULT_SITE_URL
-    # Seconds an owner's credentials are served from memory before Infisical is read again.
     cache_ttl_s: float = DEFAULT_CACHE_TTL_S
 
 
@@ -137,7 +135,6 @@ class InfisicalSession:
         log.info("Infisical: logged in as the machine identity; token valid for %ds", response.expiresIn)
 
     def call(self, request: Callable[[], T]) -> T:
-        """`request()` with a live token; on a 401, log in again and retry once."""
         if self.refresh_at is None or self.clock() >= self.refresh_at:
             self.login()
         try:
@@ -154,7 +151,6 @@ SECRET_NAME = "KEY"
 
 
 def connect(config: InfisicalConfig) -> InfisicalSecretStore:
-    """A store on the SDK client. SDK caching is off: the store caches. Login happens on first use."""
     log.info("Infisical store: project %s, environment %s", config.project_id, config.environment)
     return InfisicalSecretStore(InfisicalSDKClient(host=config.site_url, cache_ttl=None), config)
 

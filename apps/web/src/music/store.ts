@@ -1,31 +1,18 @@
 import type { MusicCommand, MusicState, Track } from "@osmo/composer";
 
-/**
- * The music player's state, outside React: the sidebar mini player reads it today, and a chat widget can attach to
- * the same `MusicPlayer` later. It plays a queue through one engine per source (engines.ts: an audio element for
- * local files, Spotify's Web Playback SDK for Spotify), takes the server's `music.command`s, and ducks while Osmo
- * speaks.
- */
-
-/** How loud the music stays while Osmo speaks (GUI's ducking mockup: 70% → 16%, about a quarter). */
 export const DUCK_GAIN = 0.25;
-/** Ramps: down fast so the first word is clear, back up slowly so it does not jump. */
 export const DUCK_DOWN_MS = 150;
 export const DUCK_UP_MS = 400;
 export const RAMP_STEP_MS = 16;
 const DEFAULT_VOLUME = 70;
 
-/** One way of playing a track: it plays what it loads, at `gain` (0..1, volume and ducking already applied). */
 export interface MusicEngine {
   load(track: Track, gain: number): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   setGain(gain: number): void;
-  /** Where playback is, ms. */
   position(): number;
-  /** Spotify Connect can set device volume without ducking via the renderer. */
   setVolume?(volume: number): void;
-  /** Set once by the player: the track ended (go on), or it could not play (say why). */
   listen(handlers: { ended: () => void; failed: (message: string) => void }): void;
 }
 
@@ -36,10 +23,8 @@ export interface MusicSnapshot {
   index: number;
   track: Track | undefined;
   playing: boolean;
-  /** 0..100, what the user (or Osmo) set. */
   volume: number;
   ducked: boolean;
-  /** What the engine plays at now, 0..1 (volume × ducking, mid-ramp while it moves). */
   gain: number;
   error: string | undefined;
   handoffQuery?: string;
@@ -71,7 +56,6 @@ export class MusicPlayer {
 
   readonly getSnapshot = (): MusicSnapshot => this.snapshot;
 
-  /** What to tell the server (`music.state`). */
   state(): MusicState {
     const { track, playing, volume, error } = this.snapshot;
     const engine = track ? this.engines.get(track.source) : undefined;
@@ -167,11 +151,9 @@ export class MusicPlayer {
     } else this.rampTo(this.target(), DUCK_UP_MS);
   }
 
-  /** Osmo started or stopped speaking: dip the music under its voice, then bring it back. */
   duck(on: boolean): void {
     if (on === this.snapshot.ducked) return;
     this.set({ ducked: on });
-    // No control over external Spotify audio gain: avoid rapid device-volume calls.
     if (this.snapshot.track?.source !== "spotify") this.rampTo(this.target(), on ? DUCK_DOWN_MS : DUCK_UP_MS);
   }
 
@@ -179,7 +161,6 @@ export class MusicPlayer {
     return (this.snapshot.volume / 100) * (this.snapshot.ducked ? DUCK_GAIN : 1);
   }
 
-  /** Move the gain to `to` in even steps over `ms`; a newer ramp replaces one still going. */
   private rampTo(to: number, ms: number): void {
     if (this.ramp !== undefined) this.timers.clearTimeout(this.ramp);
     const from = this.snapshot.gain;

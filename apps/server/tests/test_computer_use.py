@@ -59,7 +59,6 @@ class Clock:
 
 
 class FakeDesktop:
-    """The desktop app: answers observe with the current screen; actions are recorded and may change the screen."""
 
     def __init__(self, current: dict[str, Any], react: Callable[[dict[str, Any], FakeDesktop], None] | None = None) -> None:
         self.current = current
@@ -76,7 +75,6 @@ class FakeDesktop:
         expect = action.get("expect")
         if expect is not None and expect["pid"] != self.current["app"]["pid"]:
             raise RuntimeError(f"The screen changed: {self.current['app']['name']} is in front now. Look again before acting.")
-        # Only input that was carried out is recorded.
         self.sent.append(action)
         if self.react:
             self.react(action, self)
@@ -87,12 +85,10 @@ class FakeDesktop:
 
 
 class Scripted:
-    """A driver that returns its decisions in order (a decision may be an Unsure to raise)."""
 
     def __init__(self, name: str, decisions: list[Decision | Unsure], image: bool = False) -> None:
         self.name, self.decisions, self.image = name, decisions, image
         self.seen: list[tuple[Observation, list[str]]] = []
-        # Whether a screenshot was attached when each decision was asked for.
         self.images: list[bool] = []
 
     def wants_image(self, screen: Observation) -> bool:
@@ -130,9 +126,7 @@ async def test_a_goal_is_driven_from_the_controls_and_every_input_names_the_app_
         {"action": "click", "x": pytest.approx(0.15), "y": pytest.approx(0.125), "label": "the 'New Note' button", "expect": {"pid": NOTES_PID}},
         {"action": "type", "text": "Buy milk", "expect": {"pid": NOTES_PID}},
     ]
-    # Never a screenshot: the controls were enough.
     assert not any(action["action"] == "screenshot" for action in desktop.sent)
-    # Each decision saw the screen as it was after the last step, and what was done so far.
     assert driver.seen[1][0].focused() is not None and driver.seen[1][1] == ["clicked the 'New Note' button"]
     report = outcome.report()
     assert report["app_in_front"] == "Notes" and [step["did"] for step in report["steps"]] == ["clicked the 'New Note' button", "typed 8 characters", "checked the goal is done"]
@@ -146,7 +140,7 @@ async def test_when_the_user_switches_apps_nothing_lands_on_the_new_one_and_the_
         async def decide(self, goal: Goal, screen: Observation, history: Sequence[str]) -> Decision:
             seen.append(screen.app.name)
             if len(seen) == 1:
-                desktop.current = screen_safari  # the user brings Safari forward while the step is decided
+                desktop.current = screen_safari
                 return Decision(op="click", target="e1", driver=self.name)
             return Decision(op="blocked", note="Safari is in front", driver=self.name)
 
@@ -208,7 +202,6 @@ async def test_after_an_action_the_pilot_waits_only_until_the_screen_stops_chang
     run, clock = pilot(Scripted("fast", [Decision(op="click", target="e1"), Decision(op="done")]))
     desktop = Settling(NOTES)
     await run.run(desktop, GOAL)
-    # Two polls see it change, the third sees it steady: well under the 1.5 s cap.
     assert clock.now < 1.0
     unchanged, clock2 = pilot(Scripted("fast", [Decision(op="click", target="e1"), Decision(op="done")]))
     await unchanged.run(FakeDesktop(NOTES), GOAL)
@@ -246,9 +239,6 @@ def test_an_observation_the_desktop_app_could_not_have_sent_is_refused() -> None
         Observation.parse({"app": {"name": "x", "pid": 0}, "elements": []})
     with pytest.raises(RuntimeError, match="unreadable screen"):
         Observation.parse(screen(elements=[{"id": "e1", "role": "Button", "rect": [0, 0]}]))
-
-
-# Jev ---------------------------------------------------------------------------------------------------------------
 
 
 def jev(answers: dict[str, Any], status: int = 200, seen: list[httpx.Request] | None = None, key: str | None = "ts-key") -> JevDriver:
@@ -317,11 +307,7 @@ async def test_jev_is_unsure_below_its_thresholds_and_on_errors_and_unknown_is_c
         jev({}, key=None)
 
 
-# The model driver --------------------------------------------------------------------------------------------------
-
-
 class Deciding:
-    """A provider whose model answers each step with `reply` and records what it was shown."""
 
     def __init__(self, reply: str) -> None:
         self.reply = reply
@@ -372,9 +358,6 @@ async def test_the_model_driver_is_unsure_without_a_model_a_connection_or_a_read
         with pytest.raises(Unsure):
             await driver.decide(GOAL, notes, [])
     assert parse('{"op": "done", "note": "ok"}').note == "ok"
-
-
-# Wiring ------------------------------------------------------------------------------------------------------------
 
 
 def test_drivers_are_built_by_name_and_jev_is_off_without_a_key() -> None:

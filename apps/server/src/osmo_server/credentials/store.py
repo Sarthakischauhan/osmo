@@ -35,7 +35,6 @@ ROOT_FOLDER = "osmo"
 
 
 class ProviderAuth(BaseModel):
-    """One provider's credential. `secret` is a `SecretStr`, so it never shows in a repr or log."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -45,7 +44,7 @@ class ProviderAuth(BaseModel):
 
 
 class SecretStoreError(Exception):
-    """A store could not be read or written. The message never contains a secret."""
+    pass
 
 
 def owner_path(owner: str) -> str:
@@ -72,7 +71,6 @@ _stored_adapter: TypeAdapter[dict[str, dict[str, ProviderAuth]]] = TypeAdapter(d
 
 
 class FileSecretStore:
-    """Credentials by owner, encrypted at rest in `path` (memory only when `path` is None)."""
 
     def __init__(self, path: Path | None, key: str | None = None, keychain: Keychain | None = None) -> None:
         self.path, self.keychain = path, keychain

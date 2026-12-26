@@ -18,7 +18,6 @@ export function pcm16ToFloat(bytes: ArrayBuffer): Float32Array<ArrayBuffer> {
   return out;
 }
 
-/** Collects mic samples and yields fixed-size chunks (100 ms at 24 kHz by default). */
 export class SampleBatcher {
   private buffer: Float32Array;
   private filled = 0;

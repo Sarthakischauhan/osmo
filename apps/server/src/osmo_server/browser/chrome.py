@@ -36,15 +36,11 @@ from osmo_server.browser.cdp import BrowserError
 
 log = logging.getLogger("symphony.chrome")
 
-# What chrome prints on stderr once its DevTools server is up (with --remote-debugging-port=0 it picks the port).
 DEVTOOLS_LISTENING = re.compile(r"DevTools listening on (ws://\S+)")
 PROFILE_PREFIX = "osmo-browser-"
-# Inside a profile: "<server pid> <chrome process group>".
 OWNER_FILE = "osmo-owner"
 
 
-# Chromium browsers Osmo can drive over CDP, in the order it prefers them: installed app bundles on macOS,
-# then executables on PATH (Linux, and macOS with a Homebrew chromium).
 MAC_BROWSERS = (
     "Google Chrome.app/Contents/MacOS/Google Chrome",
     "Chromium.app/Contents/MacOS/Chromium",
@@ -59,7 +55,6 @@ class BrowserUnavailable(BrowserError):
 
 
 def browser_candidates(platform: str, home: Path) -> list[Path]:
-    """Where an installed Chromium browser's executable would be on `platform` (a `sys.platform`), before PATH."""
     if platform != "darwin":
         return []
     return [folder / bundle for folder in (Path("/Applications"), home / "Applications") for bundle in MAC_BROWSERS]
@@ -71,7 +66,6 @@ def find_chrome(
     which: Callable[[str], str | None] = shutil.which,
     names: Iterable[str] = PATH_BROWSERS,
 ) -> str | None:
-    """The first Chromium browser installed here (an executable file), or None."""
     for candidate in browser_candidates(platform, home or Path.home()):
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
@@ -79,10 +73,6 @@ def find_chrome(
 
 
 async def start_chrome(executable: str, profile: Path | None = None, visible: bool = False) -> tuple[asyncio.subprocess.Process, Path]:
-    """Chrome in its own process group on `profile` (a throwaway one when None), and the profile it uses.
-
-    Headless unless `visible`: then it opens a normal window on the user's screen as well as streaming to the widget.
-    """
     throwaway = profile is None
     profile = Path(tempfile.mkdtemp(prefix=PROFILE_PREFIX)) if profile is None else profile
     profile.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -107,13 +97,11 @@ async def start_chrome(executable: str, profile: Path | None = None, visible: bo
 
 
 def kill_group(process: asyncio.subprocess.Process) -> None:
-    """Kill chrome and everything it started; the group may be gone already (a crash on startup)."""
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
 
 
 async def listening_url(process: asyncio.subprocess.Process) -> str:
-    """The DevTools WebSocket url chrome prints on stderr once it is up."""
     assert process.stderr is not None
     seen: list[str] = []
     while line := (await process.stderr.readline()).decode(errors="replace"):
@@ -125,7 +113,6 @@ async def listening_url(process: asyncio.subprocess.Process) -> str:
 
 
 async def drain(process: asyncio.subprocess.Process) -> None:
-    """Keep reading chrome's stderr so it never blocks on a full pipe."""
     assert process.stderr is not None
     while await process.stderr.readline():
         pass
@@ -142,7 +129,6 @@ def alive(pid: int) -> bool:
 
 
 def command_line(pid: int) -> str | None:
-    """The command line of process `pid`; None when there is no such process."""
     if Path("/proc").is_dir():
         try:
             text = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
@@ -154,11 +140,6 @@ def command_line(pid: int) -> str | None:
 
 
 def reap_profile(profile: Path) -> bool:
-    """Kill the Chrome a server that no longer runs left on `profile`; whether it was a dead server's.
-
-    A profile whose server is still alive is left alone (two servers can share a machine), and so is a
-    group whose leader now runs something else (its pid was reused after the browser died).
-    """
     try:
         owner, group = (int(part) for part in (profile / OWNER_FILE).read_text().split())
     except (OSError, ValueError):
@@ -174,10 +155,6 @@ def reap_profile(profile: Path) -> bool:
 
 
 def reap_stale(persistent: Path | None = None) -> int:
-    """Kill the browsers servers that no longer run left behind and remove their throwaway profiles; how many were found.
-
-    The `persistent` profile (Osmo's own, when enabled) only loses its stale Chrome: its logins stay.
-    """
     reaped = 0
     for profile in Path(tempfile.gettempdir()).glob(f"{PROFILE_PREFIX}*"):
         if reap_profile(profile):
@@ -190,8 +167,6 @@ def reap_stale(persistent: Path | None = None) -> int:
     return reaped
 
 
-# Where each Chromium browser keeps its default profile, in the order Osmo looks for one to connect to. Chrome writes
-# DevToolsActivePort there while remote debugging is on (chrome://inspect/#remote-debugging, Chrome 144 and later).
 MAC_USER_DATA = (
     "Library/Application Support/Google/Chrome",
     "Library/Application Support/Google/Chrome Beta",
@@ -209,15 +184,11 @@ TURN_ON_DEBUGGING = (
 
 
 def user_data_dirs(platform: str, home: Path) -> list[Path]:
-    """Where a running Chromium browser's DevToolsActivePort would be on `platform` (a `sys.platform`)."""
     folders = MAC_USER_DATA if platform == "darwin" else LINUX_USER_DATA if platform.startswith("linux") else ()
     return [home / folder for folder in folders]
 
 
 def own_chrome_endpoint(platform: str = sys.platform, home: Path | None = None) -> str:
-    """The DevTools WebSocket of the user's own running Chrome, from the DevToolsActivePort it writes.
-
-    Only ever a loopback address: the file says which port, and the path that port's browser expects."""
     for folder in user_data_dirs(platform, home or Path.home()):
         try:
             port_line, path_line, *_ = (folder / ACTIVE_PORT).read_text().splitlines() + ["", ""]
@@ -229,9 +200,6 @@ def own_chrome_endpoint(platform: str = sys.platform, home: Path | None = None) 
 
 
 async def devtools_endpoint(connect: str, client: httpx.AsyncClient | None = None) -> str:
-    """The DevTools WebSocket to drive, from OSMO_BROWSER_CONNECT: `chrome` (the user's own Chrome), a ws(s):// address
-    (a browser's DevTools WebSocket, such as a cloud browser's connect URL) or an http(s):// DevTools server
-    (http://127.0.0.1:9222, whose /json/version names its WebSocket)."""
     if connect == "chrome":
         return own_chrome_endpoint()
     scheme = urlsplit(connect).scheme

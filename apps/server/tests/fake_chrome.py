@@ -26,12 +26,9 @@ from osmo_server.browser.tools import browser_tools
 from osmo_server.protocol import ServerEvent, WidgetUpdate
 from osmo_server.widgets import WidgetBoard
 
-# Chrome's screencast frames are JPEG by default; these are the start of a JPEG's base64 and nothing more.
 FRAMES = ["/9j/AAAA", "/9j/BBBB", "/9j/CCCC"]
-# What Chrome reports about every frame's page (the viewport in CSS pixels).
 VIEWPORT = {"deviceWidth": 800, "deviceHeight": 600}
 PAGE = "http://shop.test/"
-# What the fake resolver answers for a host by default: a public address (example.com's).
 PUBLIC_ADDRESS = "93.184.215.14"
 STUB = """#!/bin/sh
 echo $$ > "$FAKE_CHROME_PID"
@@ -84,7 +81,6 @@ AX_NODES = [
 
 
 def process_runs(pid: int) -> bool:
-    """The process exists and is not a zombie (a killed process nobody has waited for yet)."""
     state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout.strip()
     return bool(state) and not state.startswith("Z")
 
@@ -98,22 +94,16 @@ def until(condition: Callable[[], bool]) -> None:
 
 
 class FakeChrome:
-    """A DevTools endpoint plus a stub `chrome` executable that announces it, as a real Chrome does on stderr."""
 
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        # Methods the endpoint takes but never answers, to catch a run mid-call.
         self.stall: set[str] = set()
-        # Answers a test sets for some methods: a result, or a function of the params that makes one.
         self.answers: dict[str, dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]]] = {}
         self.connections: set[ServerConnection] = set()
-        # Navigations go through Fetch interception as in Chrome: every hop (the page, then each redirect in
-        # `redirects`) is paused until the browser session continues or fails it.
         self.redirects: dict[str, str] = {}
         self.verdicts: dict[str, asyncio.Future[str]] = {}
         self.request_ids = itertools.count(1)
         self.navigations: set[asyncio.Future[None]] = set()
-        # What the guard's resolver answers per host: a public address unless a test says otherwise.
         self.dns: dict[str, list[str]] = {}
 
         async def resolve(host: str) -> list[str]:
@@ -123,7 +113,6 @@ class FakeChrome:
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.thread.start()
-        # Profiles go under the test's directory, so stale-profile reaping never looks at the machine's.
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         monkeypatch.setenv("TMPDIR", str(tmp_path))
 
@@ -166,7 +155,6 @@ class FakeChrome:
         return process_runs(int(self.child_file.read_text()))
 
     def push_frame(self, data: str) -> None:
-        """Chrome shows another frame of its own accord (the page changed); it needs no ack."""
         body = {"method": "Page.screencastFrame", "params": {"data": data, "sessionId": 99, "metadata": VIEWPORT}, "sessionId": "S1"}
 
         async def send() -> None:
@@ -176,7 +164,6 @@ class FakeChrome:
         asyncio.run_coroutine_threadsafe(send(), self.loop).result(5)
 
     def push(self, method: str, params: dict[str, Any], session: str | None = "S1") -> None:
-        """Chrome sends an event of its own accord (a dialog, a tab opening), on a page's session or the browser's."""
         body: dict[str, Any] = {"method": method, "params": params, **({"sessionId": session} if session else {})}
 
         async def send() -> None:
@@ -191,7 +178,6 @@ class FakeChrome:
             async for raw in connection:
                 message = json.loads(raw)
                 method, params = message["method"], message["params"]
-                # A page's events come on the session (tab) the command was sent to.
                 session = message.get("sessionId") or "S1"
                 self.calls.append((method, params))
                 if method in self.stall:
@@ -201,7 +187,6 @@ class FakeChrome:
                     if verdict is not None:
                         verdict.set_result(method)
                 found = self.answers.get(method)
-                # Chrome holds requests only once Fetch interception is on.
                 intercepting = "Fetch.enable" in self.methods()
                 if found is None and intercepting and method == "Page.navigate" and urlsplit(params["url"]).scheme in ("http", "https"):
                     self.navigations.add(asyncio.ensure_future(self.navigate_through(connection, message["id"], params["url"], session)))
@@ -211,12 +196,11 @@ class FakeChrome:
                 for event in after:
                     await connection.send(json.dumps(event))
         except ConnectionClosed:
-            pass  # the browser's client hung up (the session closed) mid-send
+            pass
         finally:
             self.connections.discard(connection)
 
     def pause(self, url: str, resource_type: str) -> asyncio.Future[str]:
-        """Pause a request as Chrome's Fetch interception does; the future gets the method the session answered with."""
         request_id = f"R{next(self.request_ids)}"
         verdict: asyncio.Future[str] = self.loop.create_future()
         self.verdicts[request_id] = verdict
@@ -230,7 +214,6 @@ class FakeChrome:
         return verdict
 
     async def request(self, url: str, resource_type: str = "Image") -> str:
-        """A page's request of its own accord (a subresource, a worker's fetch): how the session answered it."""
 
         async def wait() -> str:
             if "Fetch.enable" not in self.methods():
@@ -241,7 +224,6 @@ class FakeChrome:
             return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(wait(), self.loop))
 
     async def navigate_through(self, connection: ServerConnection, message_id: int, url: str, session: str = "S1") -> None:
-        """Page.navigate with each hop paused first; a failed hop ends it with Chrome's ERR_BLOCKED_BY_CLIENT."""
         hop = url
         while True:
             async with asyncio.timeout(5):
@@ -301,7 +283,6 @@ class FakeChrome:
 
 
 class Shown:
-    """What the browser sessions show on their threads: events by thread id."""
 
     def __init__(self) -> None:
         self.events: list[tuple[str, ServerEvent]] = []
@@ -314,7 +295,6 @@ class Shown:
 
 
 class Clock:
-    """The time the idle check sees, moved by the test."""
 
     def __init__(self) -> None:
         self.now = 1000.0
@@ -337,7 +317,6 @@ async def use(sessions: BrowserSessions, name: str, **args: Any) -> dict[str, An
 
 
 async def settle(shown: Shown, patch_key: str, count: int) -> None:
-    """Wait until `count` updates carrying `patch_key` have been shown."""
     for _ in range(500):
         if sum(patch_key in patch for patch in shown.updates()) >= count:
             return

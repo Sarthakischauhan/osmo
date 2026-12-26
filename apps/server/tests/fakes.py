@@ -68,7 +68,6 @@ class FakeLogin:
 
 @dataclass
 class FakeInfisical:
-    """Folders and secrets of one project environment. Like Infisical, writing needs an existing folder."""
 
     project_id: str = "proj-1"
     environment: str = "prod"
@@ -76,7 +75,6 @@ class FakeInfisical:
     values: dict[tuple[str, str], FakeSecret] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     fail: bool = False
-    # Token lifetime handed out by login, logins made, and how many upcoming calls answer 401.
     expires_in: int = 3600
     logins: int = 0
     unauthorized: int = 0

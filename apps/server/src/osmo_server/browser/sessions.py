@@ -53,20 +53,11 @@ from osmo_server.widgets import BrowserProps, BrowserWidget, WidgetBoard, render
 
 log = logging.getLogger("symphony.browser")
 
-# A browser nobody has used (no tool call, no user input, no thread opened) for this long is closed.
 IDLE_CLOSE_SECONDS = 30 * 60
-# How often `watch_idle` looks for idle browsers.
 IDLE_CHECK_SECONDS = 60
 
 
 class BrowserSessions:
-    """The browser session of each thread, by thread id, and what to do with it.
-
-    `show` is wired by `AgentRuns` to the observer of the thread (a client watching it).
-    A session lives until `close` (the widget's close button), `end` (the end of the thread's voice session, once
-    its runs are done), `reap_idle` or `close_all` (server shutdown); the end of an agent run does not close it.
-    `clock` tells the time for the idle check (seconds, monotonic).
-    """
 
     def __init__(
         self,
@@ -85,18 +76,14 @@ class BrowserSessions:
         self.executable, self.board, self.clock, self.connect, self.signer = executable, board, clock, connect, signer
         self.logins = logins
         self.profile, self.visible, self.rules = profile, visible, rules
-        # One guard for every thread's browser, so its verdicts on hosts are shared.
         self.guard = guard if guard is not None else NetworkGuard()
         self.sessions: dict[str, BrowserSession] = {}
         self.locks: dict[str, asyncio.Lock] = {}
-        # The agent runs of each thread that are not over, which keep its browser open.
         self.holds: dict[str, int] = {}
-        # Threads whose voice session ended while a run held the browser: it closes with the last run.
         self.ending: set[str] = set()
         self.show: Show = discard
 
     async def open(self, thread_id: str) -> BrowserSession:
-        """The thread's browser: the one that is running, or a new one (its widget shown) on first use or after Chrome died."""
         if self.executable is None and self.connect is None:
             raise BrowserUnavailable("no Chrome or Chromium was found: install one, or set OSMO_BROWSER_PATH to its executable")
         async with self.locks.setdefault(thread_id, asyncio.Lock()):
@@ -111,19 +98,15 @@ class BrowserSessions:
             return session
 
     async def start(self, thread_id: str, executable: str | None) -> BrowserSession:
-        """Launch Chrome for `thread_id` (or open a window in the running browser `connect` names), show its widget and
-        start the screencast."""
         render = render_event(self.board, BrowserWidget(type="browser", props=BrowserProps(status="live")))
 
         async def show(event: ServerEvent) -> None:
-            """Send the session's events to whoever watches the thread now."""
             await self.show(thread_id, event)
 
         if self.connect is not None:
             session = await BrowserSession.connect(self.connect, render.widget.id, show, self.rules, self.guard)
         else:
             assert executable is not None
-            # Osmo's persistent profile serves one browser at a time (Chrome locks it); the others get a throwaway one.
             in_use = any(session.keep_profile for session in self.sessions.values())
             profile = self.profile if self.profile is not None and not in_use else None
             session = await BrowserSession.launch(executable, render.widget.id, show, profile, self.visible, self.rules, self.guard)
@@ -133,25 +116,21 @@ class BrowserSessions:
             await show(render)
             await session.start_screencast()
         except BaseException:
-            # Cancelled (or failed) after the widget was shown: close chrome and freeze the widget.
             await session.close()
             await show(WidgetUpdate(id=render.widget.id, patch={"status": "ended"}))
             raise
         return session
 
     def touch(self, thread_id: str) -> None:
-        """Note that someone used the thread's browser (if it has one) just now."""
         session = self.sessions.get(thread_id)
         if session is not None:
             session.last_used = self.clock()
 
     def widget_session(self, thread_id: str, widget_id: str) -> BrowserSession | None:
-        """The browser session of `thread_id`, when `widget_id` is its widget (a client can only drive its own thread's)."""
         session = self.sessions.get(thread_id)
         return session if session is not None and session.widget_id == widget_id else None
 
     async def drive(self, thread_id: str, event: BrowserClick | BrowserScroll | BrowserKey) -> None:
-        """Pass the user's click, scroll or key on the thread's browser widget to the page (no approval: it is the user's own)."""
         session = self.widget_session(thread_id, event.id)
         if session is None:
             return
@@ -162,11 +141,9 @@ class BrowserSessions:
             log.warning("browser input failed: %s", exc)
 
     def hold(self, thread_id: str) -> None:
-        """An agent run of the thread started: its browser stays open until the run is over."""
         self.holds[thread_id] = self.holds.get(thread_id, 0) + 1
 
     async def release(self, thread_id: str) -> None:
-        """An agent run of the thread is over. The last one closes a browser whose voice session has ended."""
         left = self.holds.get(thread_id, 0) - 1
         if left > 0:
             self.holds[thread_id] = left
@@ -179,19 +156,16 @@ class BrowserSessions:
             self.touch(thread_id)
 
     async def end(self, thread_id: str) -> None:
-        """The thread's voice session ended: close its browser, or leave that to the last run that holds it."""
         if self.holds.get(thread_id, 0) > 0:
             self.ending.add(thread_id)
         else:
             await self.close(thread_id)
 
     def resume(self, thread_id: str) -> None:
-        """A voice session began on the thread: its browser is not on its way out any more."""
         self.ending.discard(thread_id)
         self.touch(thread_id)
 
     async def take_over(self, thread_id: str, user: bool) -> None:
-        """The user takes the thread's browser over (`user`) or hands it back to the agent."""
         session = self.sessions.get(thread_id)
         if session is not None and session.usable:
             session.set_control(user)
@@ -202,22 +176,18 @@ class BrowserSessions:
             await session.patch({"control": "user" if user else "agent"})
 
     async def answer_offer(self, offer_id: str, save: bool) -> str:
-        """The user's answer on a browser widget to saving the login they just signed in with: "saved",
-        "dismissed" or "gone" (no such offer, or it expired)."""
         for session in tuple(self.sessions.values()):
             if session.offer is not None and session.offer.id == offer_id:
                 return await session.answer_offer(offer_id, save)
         return "gone"
 
     async def close(self, thread_id: str) -> None:
-        """End a thread's browser: kill it and freeze its widget on the last frame."""
         session = self.sessions.pop(thread_id, None)
         if session is not None:
             await session.close()
             await self.show(thread_id, WidgetUpdate(id=session.widget_id, patch={"status": "ended"}))
 
     async def reap_idle(self) -> None:
-        """Close the browsers that have been idle for `IDLE_CLOSE_SECONDS` and that no run holds."""
         for thread_id in tuple(self.sessions):
             async with self.locks.setdefault(thread_id, asyncio.Lock()):
                 session = self.sessions.get(thread_id)
@@ -225,21 +195,17 @@ class BrowserSessions:
                     await self.close(thread_id)
 
     async def watch_idle(self) -> None:
-        """Run `reap_idle` every `IDLE_CHECK_SECONDS` until cancelled."""
         while True:
             await asyncio.sleep(IDLE_CHECK_SECONDS)
             await self.reap_idle()
 
     async def close_all(self) -> None:
-        """Close every browser (the server is shutting down)."""
         for thread_id in tuple(self.sessions):
             await self.close(thread_id)
 
 
 async def discard(thread_id: str, event: ServerEvent) -> None:
-    """The default `show`: nobody is watching."""
     del thread_id, event
 
 
-# The thread whose agent run's tools are running (agent.link.RunLink sets it per run); the key of its browser.
 RUN_BROWSER = RUN_THREAD

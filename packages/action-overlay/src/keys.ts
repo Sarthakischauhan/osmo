@@ -2,9 +2,7 @@
 
 export interface KeyLegend {
   legend: string;
-  /** Cap width in units of a square key. */
   width: number;
-  /** A word ("esc", "space") rather than a symbol or letter: drawn smaller. */
   word: boolean;
 }
 
@@ -34,11 +32,9 @@ export function keyLegend(key: string): KeyLegend {
   const known = LEGENDS[name];
   if (known) return known;
   if (name.length === 1) return { legend: name.toUpperCase(), width: 1, word: false };
-  // Not a key the desktop app sends, but draw something sensible rather than nothing.
   return { legend: name.slice(0, 6), width: Math.max(1.1, Math.min(2.5, 0.35 + name.length * 0.22)), word: true };
 }
 
-/** The legends of a chord, at most `max` keys (the desktop app never sends more, but a cap keeps the row on screen). */
 export function keyRow(keys: readonly string[], max = 6): KeyLegend[] {
   return keys.slice(0, max).map(keyLegend);
 }

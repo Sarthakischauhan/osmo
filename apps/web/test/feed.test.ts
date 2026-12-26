@@ -104,7 +104,6 @@ describe("reduceFeed", () => {
     expect(turn?.role === "assistant" && turn.widgets).toEqual([
       { id: "w-br", type: "browser", props: { status: "live", url: "http://a.test/", frame: "data:image/jpeg;base64,BBBB" } },
     ]);
-    // A browser the feed has not seen is added, as any widget.
     feed = reduceFeed(feed, { type: "widget.render", widget: { id: "w-br2", type: "browser", props: { status: "live" } } });
     expect(feed.turns.flatMap((t) => (t.role === "assistant" ? t.widgets.map((w) => w.id) : []))).toEqual(["w-br", "w-br2"]);
   });

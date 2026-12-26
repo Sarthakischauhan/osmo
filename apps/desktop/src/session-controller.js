@@ -24,7 +24,6 @@ export function emptySnapshot() {
   return { connection: 'disconnected', state: 'idle', detail: undefined, error: undefined, startedAt: undefined, thread: undefined, selection: undefined, models: [] };
 }
 
-/** What the snapshot keeps of a server event: the session's state, thread, registry and confirmed pick. */
 export function reduceSnapshot(snapshot, event) {
   switch (event.type) {
     case 'state': return { ...snapshot, state: event.state, detail: event.detail === BARGE_IN ? undefined : event.detail };
@@ -55,7 +54,6 @@ export function createSessionController({ url, createSocket, audio, desktop, onE
   const set = next => { snapshot = next; onStatus(snapshot); };
   const sendJson = (target, event) => { if (target.readyState === OPEN) target.send(JSON.stringify(event)); };
 
-  /** Everything that ends a session, whoever ended it. */
   function teardown(target) {
     if (socket !== target) return false;
     socket = undefined;
@@ -106,8 +104,6 @@ export function createSessionController({ url, createSocket, audio, desktop, onE
   return {
     snapshot: () => snapshot,
 
-    /** Starts the one session, continuing the workspace's open thread unless `options` names one; while one is starting
-     * or live this changes nothing. Failures arrive as `error`. */
     async start(options) {
       if (socket) return snapshot;
       const target = createSocket(url);
@@ -150,29 +146,20 @@ export function createSessionController({ url, createSocket, audio, desktop, onE
       sendJson(socket, { type: 'interrupt' });
     },
 
-    /**
-     * The audio renderer's echo guard heard the user over Osmo and already cut playback: interrupt the answer, but
-     * do not flush, so the renderer keeps dropping that answer's audio until the server's barge-in flushes it.
-     */
     bargedIn() {
       if (!socket) return;
       sendJson(socket, { type: 'interrupt' });
     },
 
-    /** An already validated event from a renderer, passed on to Symphony. */
     send(event) {
-      // The music player's state reaches the echo guard with or without a call (the next call starts with it).
       if (event.type === 'music.state') audio.music(event.playing);
       if (!socket) return;
       if (event.type === 'widget.action') audio.flush();
       sendJson(socket, event);
     },
 
-    /** The thread the workspace has open, or undefined for a new chat. */
     setOpenThread(threadId) { openThread = threadId; },
 
-    /** The screen stream's own events (`desktop.frame`, `desktop.user`), already validated by main: sent only while
-     * computer support is on and the session is connected, and dropped otherwise (a frame is only worth it now). */
     desktopEvent(event) {
       if (!desktopEnabled || !socket || snapshot.connection !== 'connected') return false;
       if (event.type !== 'desktop.frame' && event.type !== 'desktop.user') return false;
@@ -180,7 +167,6 @@ export function createSessionController({ url, createSocket, audio, desktop, onE
       return true;
     },
 
-    /** Computer support was granted or revoked in main: Symphony is told, now and on the next session. */
     setDesktopEnabled(enabled) {
       desktopEnabled = enabled;
       if (socket && snapshot.connection === 'connected') sendJson(socket, { type: 'desktop.configure', enabled });

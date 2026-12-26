@@ -2,7 +2,6 @@
 
 import type { Point } from "./types";
 
-/** Scale from the 12x19 design grid to on-screen px: about 31 px tall, a little larger than a real pointer. */
 const CURSOR_SCALE = 1.62;
 
 const ARROW_GRID: readonly Point[] = [
@@ -51,11 +50,8 @@ export function polygonBounds(points: readonly Point[]): { minX: number; minY: n
   return { minX, minY, maxX, maxY };
 }
 
-/** Grows a simple polygon outward by `d` px with mitred corners (miters capped so sharp tips don't spike). Used for the
- * cursor's rim, which sits just behind the body. */
 export function offsetPolygon(points: readonly Point[], d: number, miterLimit = 2.5): Point[] {
   const n = points.length;
-  // Outward normal of edge a->b depends on the winding.
   const sign = polygonArea(points) > 0 ? 1 : -1;
   const normal = (a: Point, b: Point): Point => {
     const dx = b.x - a.x;
@@ -72,15 +68,12 @@ export function offsetPolygon(points: readonly Point[], d: number, miterLimit = 
     const my = n1.y + n2.y;
     const mlen = Math.hypot(mx, my);
     if (mlen < 1e-6) return { x: p.x + n1.x * d, y: p.y + n1.y * d };
-    // Length along the bisector that keeps both edges `d` away: d / cos(half angle).
     const cosHalf = mlen / 2;
     const k = Math.min(miterLimit, 1 / Math.max(cosHalf, 1e-3)) * d;
     return { x: p.x + (mx / mlen) * k, y: p.y + (my / mlen) * k };
   });
 }
 
-/** A polygon with its corners rounded to `radius` (one for all corners, or one per corner; each corner an arc of
- * `segments` + 1 points), clockwise or not. */
 export function roundedPolygon(points: readonly Point[], radius: number | readonly number[], segments = 6): Point[] {
   const n = points.length;
   const out: Point[] = [];
@@ -97,13 +90,11 @@ export function roundedPolygon(points: readonly Point[], radius: number | readon
     const ua = { x: ax / la, y: ay / la };
     const ub = { x: bx / lb, y: by / lb };
     const half = Math.acos(Math.max(-1, Math.min(1, ua.x * ub.x + ua.y * ub.y))) / 2;
-    // Distance along each edge where the arc meets it, kept within half of each edge.
     const rad = typeof radius === "number" ? radius : (radius[i] ?? 0);
     const t = Math.min(rad / Math.tan(half), la / 2, lb / 2);
     const r = t * Math.tan(half);
     const a = { x: p.x + ua.x * t, y: p.y + ua.y * t };
     const b = { x: p.x + ub.x * t, y: p.y + ub.y * t };
-    // The arc's center is along the bisector, r / sin(half) from the corner.
     const bis = { x: ua.x + ub.x, y: ua.y + ub.y };
     const bl = Math.hypot(bis.x, bis.y) || 1;
     const c = { x: p.x + (bis.x / bl) * (r / Math.sin(half)), y: p.y + (bis.y / bl) * (r / Math.sin(half)) };
@@ -119,7 +110,6 @@ export function roundedPolygon(points: readonly Point[], radius: number | readon
   return out;
 }
 
-/** The point of `points` furthest along the direction `heading` (radians, y down). */
 export function extremePoint(points: readonly Point[], heading: number): Point {
   const dx = Math.cos(heading);
   const dy = Math.sin(heading);
@@ -135,23 +125,16 @@ export function extremePoint(points: readonly Point[], heading: number): Point {
   return best;
 }
 
-/** The direction the resting arrow points, from the middle of its body to its tip, radians with y down. */
 export const ARROW_HEADING = Math.atan2(-polygonCentroid(ARROW).y, -polygonCentroid(ARROW).x);
 
-/**
- * The "buddy" cursor (Clicky-style): a rounded, slightly slim triangle about 30 px long, pointing the same way as the
- * arrow at rest. Built pointing straight up, turned to the arrow's heading, then moved so its rounded tip (its furthest
- * point that way) sits on (0, 0), the target pixel.
- */
 export const BUDDY: readonly Point[] = (() => {
   const up: Point[] = [
     { x: 0, y: 0 },
     { x: 11.5, y: 27 },
     { x: -11.5, y: 27 },
   ];
-  // A softly rounded tip that still reads as a point, and rounder back corners.
   const rounded = roundedPolygon(up, [2.6, 4.6, 4.6], 7);
-  const turn = ARROW_HEADING + Math.PI / 2; // up (-π/2) to the arrow's heading
+  const turn = ARROW_HEADING + Math.PI / 2;
   const cos = Math.cos(turn);
   const sin = Math.sin(turn);
   const turned = rounded.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));

@@ -14,7 +14,6 @@ from osmo_server.turn_events import activity_label
 
 
 class Gh:
-    """A stand-in gh: answers each path from `replies`, records every argv."""
 
     def __init__(self, replies: dict[str, Any], code: int = 0, err: str = "") -> None:
         self.replies, self.code, self.err = replies, code, err
@@ -42,7 +41,6 @@ async def test_opening_a_pull_request_from_a_pushed_branch() -> None:
     assert answer["created"] == "pull request" and answer["number"] == 43 and answer["url"].endswith("/pull/43")
     post = gh.calls[-1]
     assert post[:6] == ["api", "-X", "POST", "-H", "Accept: application/vnd.github+json", "repos/o/r/pulls"]
-    # Raw fields (-f): a body that starts with @ is text, not a file gh would read.
     assert ["-f", "body=@/etc/passwd"] == post[post.index("body=@/etc/passwd") - 1 : post.index("body=@/etc/passwd") + 1]
     assert ["-f", "base=main"] == post[post.index("base=main") - 1 : post.index("base=main") + 1]
     assert ["-F", "draft=false"] == post[-2:]

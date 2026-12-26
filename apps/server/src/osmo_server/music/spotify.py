@@ -25,21 +25,15 @@ from osmo_server.storage import Storage
 SPOTIFY_AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_API = "https://api.spotify.com/v1"
-# What the Web Playback SDK and playback control need, and nothing else.
 SPOTIFY_SCOPES = "user-read-playback-state user-modify-playback-state"
 SPOTIFY_CREDENTIAL = "spotify"
-# An access token this close to expiry is refreshed before it is handed out.
 TOKEN_MARGIN_S = 60.0
-# A sign-in that has not come back by then is forgotten.
 LOGIN_TTL_S = 600.0
-# Where a client id set from the app is kept (it is public: PKCE apps have no secret). OSMO_SPOTIFY_CLIENT_ID wins.
 CLIENT_ID_SETTING = "spotify_client_id"
-# Spotify client ids are 32 lowercase hex characters.
 CLIENT_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 
 
 class PendingLogin(BaseModel):
-    """A Spotify sign-in under way: its PKCE verifier, redirect URI and start time."""
 
     verifier: str
     redirect_uri: str
@@ -47,14 +41,12 @@ class PendingLogin(BaseModel):
 
 
 class SpotifyArtist(BaseModel):
-    """A track's artist."""
 
     model_config = ConfigDict(extra="ignore")
     name: str
 
 
 class SpotifyImage(BaseModel):
-    """An album cover in one size."""
 
     model_config = ConfigDict(extra="ignore")
     url: str
@@ -62,7 +54,6 @@ class SpotifyImage(BaseModel):
 
 
 class SpotifyAlbum(BaseModel):
-    """A track's album."""
 
     model_config = ConfigDict(extra="ignore")
     name: str
@@ -70,7 +61,6 @@ class SpotifyAlbum(BaseModel):
 
 
 class SpotifyTrack(BaseModel):
-    """A Spotify track as search returns it."""
 
     model_config = ConfigDict(extra="ignore")
     id: str
@@ -81,9 +71,7 @@ class SpotifyTrack(BaseModel):
     album: SpotifyAlbum | None = None
 
     def track(self) -> Track:
-        """The track as Osmo's player takes it."""
         images = sorted(self.album.images if self.album else [], key=lambda image: image.width or 0)
-        # The smallest cover that is still sharp at 64 px (the sidebar shows 32 px).
         art = next((image.url for image in images if (image.width or 0) >= 64), images[-1].url if images else None)
         return Track(
             id=f"spotify:{self.id}",
@@ -98,25 +86,22 @@ class SpotifyTrack(BaseModel):
 
 
 class SpotifyPage(BaseModel):
-    """A page of tracks."""
 
     model_config = ConfigDict(extra="ignore")
     items: list[SpotifyTrack] = []
 
 
 class SpotifySearch(BaseModel):
-    """Spotify's search reply."""
 
     model_config = ConfigDict(extra="ignore")
     tracks: SpotifyPage = SpotifyPage()
 
 
 class SpotifyError(Exception):
-    """Spotify said no (or could not be reached); the message is safe to show."""
+    pass
 
 
 class SpotifyAccount:
-    """The user's Spotify sign-in (authorization code with PKCE) and the Web API calls Osmo makes with it."""
 
     def __init__(
         self,
@@ -133,23 +118,19 @@ class SpotifyAccount:
 
     @property
     def client_id(self) -> str | None:
-        """The Spotify app's client id: OSMO_SPOTIFY_CLIENT_ID, else the one saved from the app."""
         if self.env_client_id:
             return self.env_client_id
         return self.storage.setting(CLIENT_ID_SETTING) if self.storage is not None else None
 
     @property
     def configured(self) -> bool:
-        """Whether a Spotify client id is set."""
         return bool(self.client_id)
 
     @property
     def client_id_editable(self) -> bool:
-        """Whether the app may set the client id (not when OSMO_SPOTIFY_CLIENT_ID fixes it)."""
         return self.storage is not None and not self.env_client_id
 
     def set_client_id(self, client_id: str | None) -> None:
-        """Save (or with None, clear) the client id from the app. A different app's tokens are forgotten."""
         if not self.client_id_editable or self.storage is None:
             raise SpotifyError("the Spotify client id is set by OSMO_SPOTIFY_CLIENT_ID")
         value = client_id.strip().lower() if client_id else None
@@ -161,16 +142,13 @@ class SpotifyAccount:
         self.storage.save_setting(CLIENT_ID_SETTING, value)
 
     def tokens(self) -> OAuthToken | None:
-        """The stored Spotify tokens, or None."""
         return self.credentials.token(SPOTIFY_CREDENTIAL)
 
     @property
     def connected(self) -> bool:
-        """Whether Spotify is set up and signed in."""
         return self.configured and self.tokens() is not None
 
     def login_url(self, redirect_uri: str) -> str:
-        """Start a sign-in: the authorization URL to open (PKCE, with a one-time state)."""
         if not self.client_id:
             raise SpotifyError("add your Spotify app's client id in Osmo (or set OSMO_SPOTIFY_CLIENT_ID) first")
         now = self.clock()
@@ -189,7 +167,6 @@ class SpotifyAccount:
         return f"{SPOTIFY_AUTHORIZE_URL}?{urlencode(query)}"
 
     async def finish(self, code: str, state: str) -> None:
-        """Finish a sign-in: trade the code for tokens and store them."""
         login = self.pending.pop(state, None)
         if login is None or not self.client_id or self.clock() - login.created >= LOGIN_TTL_S:
             raise SpotifyError("this Spotify sign-in is unknown or too old; start it again from Osmo")
@@ -203,7 +180,6 @@ class SpotifyAccount:
         self.save((await self.token_call(form)).token(issued_at=self.clock()))
 
     async def token_call(self, form: dict[str, str]) -> TokenResponse:
-        """POST to Spotify's token endpoint; SpotifyError for a failure."""
         try:
             response = await self.http.post(SPOTIFY_TOKEN_URL, data=form)
         except httpx.HTTPError as exc:
@@ -216,11 +192,9 @@ class SpotifyAccount:
             raise SpotifyError("Spotify sent an unexpected token response") from None
 
     def save(self, tokens: OAuthToken) -> None:
-        """Store tokens."""
         self.credentials.save_token(SPOTIFY_CREDENTIAL, tokens)
 
     async def access_token(self) -> tuple[str, float]:
-        """A current access token and when it expires, refreshed first when it is about to."""
         async with self.refreshing:
             tokens = self.tokens()
             if tokens is None or not self.client_id:
@@ -235,12 +209,10 @@ class SpotifyAccount:
             return fresh.access_token, fresh.expires_at
 
     def logout(self) -> None:
-        """Forget the stored tokens."""
         if self.credentials.stored(SPOTIFY_CREDENTIAL) is not None:
             self.credentials.remove(SPOTIFY_CREDENTIAL)
 
     async def search(self, query: str, limit: int = 10) -> list[Track]:
-        """Search Spotify's tracks."""
         token, _ = await self.access_token()
         try:
             response = await self.http.get(
@@ -255,12 +227,10 @@ class SpotifyAccount:
         return [item.track() for item in SpotifySearch.model_validate(response.json()).tracks.items]
 
     async def playback(self, action: str, *, uri: str | None = None, volume: int | None = None) -> None:
-        """Control the user's existing Spotify Connect device, never create an Osmo DRM player."""
         if action not in {"play", "pause", "resume", "next", "previous", "volume"}:
             raise SpotifyError("unknown Spotify playback action")
         token, _ = await self.access_token()
         headers = {"Authorization": f"Bearer {token}"}
-        # A Spotify client must already be open. A restricted or missing device cannot be controlled.
         try:
             devices_response = await self.http.get(f"{SPOTIFY_API}/me/player/devices", headers=headers)
         except httpx.HTTPError as exc:

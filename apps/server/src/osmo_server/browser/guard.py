@@ -46,12 +46,9 @@ from urllib.parse import urlsplit
 
 import idna
 
-# The schemes that reach the network; the rest (about:, data:, blob:, chrome-extension:) never leave Chrome.
 NETWORK_SCHEMES = frozenset({"http", "https", "ws", "wss"})
-# Names that are this machine or its link by definition, whatever DNS says.
 LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
 LOCAL_NAMES = frozenset({"localhost", "local", "internal", "home.arpa"})
-# How long a host's verdict is kept (a page loads dozens of resources from the same few hosts).
 VERDICT_TTL_S = 30.0
 
 IpAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -59,20 +56,17 @@ Resolve = Callable[[str], Awaitable[list[str]]]
 
 
 async def system_resolve(host: str) -> list[str]:
-    """The addresses `host` resolves to here (what Chrome will connect to); an OSError when it does not resolve."""
     infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     return [str(info[4][0]) for info in infos]
 
 
 def private_address(address: IpAddress) -> bool:
-    """Whether an address is anything but a public unicast one (an IPv4-mapped IPv6 address is judged as its IPv4)."""
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
     return not address.is_global or address.is_multicast
 
 
 def literal_address(host: str) -> IpAddress | None:
-    """`host` as an IP address, when it is one (IPv6 without its brackets, as urlsplit gives it)."""
     try:
         return ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError:
@@ -80,14 +74,12 @@ def literal_address(host: str) -> IpAddress | None:
 
 
 class NetworkGuard:
-    """Decides whether the browser may make a request; `resolve` defaults to this machine's resolver."""
 
     def __init__(self, resolve: Resolve | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         self.resolve, self.clock = resolve, clock
         self.verdicts: dict[str, tuple[float, str | None]] = {}
 
     async def refusal(self, url: str) -> str | None:
-        """Why the browser may not request `url`, or None when it may."""
         parts = urlsplit(url)
         if parts.scheme.lower() not in NETWORK_SCHEMES:
             return None
@@ -105,7 +97,6 @@ class NetworkGuard:
         return verdict
 
     async def judge(self, host: str) -> str | None:
-        """Why `host` (normalised) is off limits, or None for a public host."""
         if host in LOCAL_NAMES or host.endswith(LOCAL_SUFFIXES):
             return f"{host} is a local name: the browser only opens sites on the public internet"
         literal = literal_address(host)
@@ -130,13 +121,11 @@ PATTERN = re.compile(r"^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$")
 
 @dataclass(frozen=True)
 class DomainRules:
-    """The user's per-domain browser rules, by domain pattern (`example.com` or `*.example.com`)."""
 
     rules: dict[str, DomainRule] = field(default_factory=dict)
 
     @classmethod
     def parse(cls, value: str | None) -> DomainRules:
-        """`pattern=rule` pairs separated by commas; a malformed pair is an error, not something to guess at."""
         rules: dict[str, DomainRule] = {}
         for pair in (part.strip() for part in (value or "").split(",") if part.strip()):
             raw, sep, rule_name = (piece.strip().lower() for piece in pair.partition("="))
@@ -148,28 +137,23 @@ class DomainRules:
         return cls(rules)
 
     def match(self, url: str | None) -> DomainRule | None:
-        """The rule the user set for the site of `url`; None when none covers it (or it has no host, as about:blank)."""
         host = site_of(url)
         if host is None:
             return None
         matches = [(len(pattern), rule) for pattern, rule in self.rules.items() if covers(pattern, host)]
-        # Equally long patterns: the stricter rule wins ("deny" > "ask" > "allow" as strings, too).
         return max(matches)[1] if matches else None
 
     def decide(self, url: str | None) -> DomainRule:
-        """The rule for the site of `url`: the user's, or `ask`."""
         return self.match(url) or "ask"
 
 
 def covers(pattern: str, host: str) -> bool:
-    """Whether a domain pattern covers `host` (the domain itself or a subdomain; `*.` only subdomains)."""
     if pattern.startswith("*."):
         return host.endswith(pattern[1:])
     return host == pattern or host.endswith(f".{pattern}")
 
 
 def normalized_pattern(pattern: str) -> str | None:
-    """A rule's pattern in `normalize_host` form (keeping a leading `*.`); None when it is not a valid name."""
     wildcard = pattern.startswith("*.")
     try:
         name = normalize_host(pattern[2:] if wildcard else pattern)
@@ -182,13 +166,6 @@ MAX_LABEL = 63
 
 
 def normalize_host(host: str) -> str:
-    """A host name in the one form rules and checks compare: lower case, no trailing dots, and an internationalised
-    name as the punycode Chrome connects to (IDNA2008 with UTS #46 non-transitional mapping, so `faß.de` stays
-    `xn--fa-hia.de` instead of IDNA2003's `fass.de`).
-
-    An IP address stays as it is, and so does an ASCII name (Chrome takes `my_host` and other names IDNA2008 would
-    refuse as they are). ValueError for a name that cannot be encoded (an empty or over-long label, a disallowed
-    character in an internationalised name)."""
     name = host.strip().rstrip(".").lower()
     if not name or ":" in name or name.replace(".", "").isdigit():
         return name
@@ -203,7 +180,6 @@ def normalize_host(host: str) -> str:
 
 
 def site_of(url: str | None) -> str | None:
-    """The normalised host of `url`: None without one (about:blank, a data: URL) or when it is not a valid name."""
     if not url:
         return None
     try:

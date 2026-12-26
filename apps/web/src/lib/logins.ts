@@ -1,6 +1,5 @@
 import { toast } from "sonner";
 
-/** Answer the browser's offer to save the login the user just signed in with: the server keeps it in the OS keychain. */
 export async function answerLoginOffer(offerId: string, save: boolean, fetcher: typeof fetch = fetch): Promise<void> {
   try {
     const response = await fetcher(`/api/logins/offers/${encodeURIComponent(offerId)}`, {

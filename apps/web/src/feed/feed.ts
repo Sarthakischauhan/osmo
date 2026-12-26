@@ -1,7 +1,6 @@
 import { type AgentPlanStep, type AgentRunStatus, BARGE_IN, type ServerEvent } from "@osmo/composer";
 import { isActionableWidget } from "@osmo/widgets";
 
-/** The canvas feed: what the user said, and each assistant turn's line, tool activity and widgets. */
 export interface Activity {
   label: string;
   done: boolean;
@@ -13,19 +12,15 @@ export interface CanvasWidget {
   props: Record<string, unknown>;
 }
 
-/** A background agent run (`run_agent`), shown as a subagent card under the answer that started it. */
 export interface RunCard {
   runId: string;
   task: string;
   status: AgentRunStatus;
-  /** Each step it started, in order. */
   phases: string[];
-  /** Streamed reasoning/thinking tokens from the agent model. */
   reasoning?: string;
   result?: string;
 }
 
-/** A background agent's risky step waiting in the feed for Approve / Deny; `resolved` once answered. */
 export interface ApprovalTurn {
   role: "approval";
   key: string;
@@ -38,7 +33,6 @@ export interface ApprovalTurn {
   resolved?: { approved: boolean; at: number };
 }
 
-/** A background agent's question to the user (`ask_user`), answered here, by voice or on Tasks; `answer` once it is. */
 export interface QuestionTurn {
   role: "question";
   key: string;
@@ -46,12 +40,10 @@ export interface QuestionTurn {
   requestId: string;
   question: string;
   choices: string[];
-  /** "handoff" when the task waits for the user to do a step in the browser. */
   kind?: "question" | "handoff";
   answer?: string;
 }
 
-/** A background agent's plan (`update_plan`), kept up to date in place; `live` while its run can still take a note. */
 export interface PlanTurn {
   role: "plan";
   key: string;
@@ -79,7 +71,6 @@ export type Turn =
   | QuestionTurn
   | PlanTurn;
 
-/** `pending` while the utterance's transcript is still on its way. */
 export interface UserTurn {
   role: "user";
   key: string;
@@ -97,7 +88,6 @@ export interface Feed {
 
 export const emptyFeed: Feed = { turns: [], seq: 0 };
 
-/** The chat shell's title: the first thing said in this conversation, or undefined while it is still empty. */
 export function conversationTitle(turns: readonly Turn[]): string | undefined {
   const said = turns.find((turn): turn is UserTurn => turn.role === "user" && turn.text.trim().length > 0);
   if (said === undefined) return undefined;
@@ -128,10 +118,6 @@ function withRun(feed: Feed, at: number, run: RunCard): Feed {
   return { ...feed, turns: feed.turns.map((existing, i) => (i === at ? { ...turn, runs } : existing)) };
 }
 
-/**
- * A run's card stays under the answer that started it: the server reports a run as soon as
- * run_agent starts it, while that answer is still the latest; later updates find the card.
- */
 function trackRun(feed: Feed, event: Extract<ServerEvent, { type: "agent.update" }>): Feed {
   const at = feed.turns.findIndex((turn) => turn.role === "assistant" && turn.runs.some((run) => run.runId === event.runId));
   const turn = feed.turns[at];
@@ -151,7 +137,6 @@ function trackRun(feed: Feed, event: Extract<ServerEvent, { type: "agent.update"
   return last === -1 ? withAssistant(feed, (open) => ({ ...open, runs: [run] })) : withRun(feed, last, run);
 }
 
-/** The task of a run the feed shows a card for ("" when it has none). */
 function runTask(feed: Feed, runId: string): string {
   for (const turn of feed.turns) {
     if (turn.role !== "assistant") continue;
@@ -176,10 +161,6 @@ interface StoredRun {
   createdAt: number;
 }
 
-/**
- * A stored thread's conversation as feed turns (agent notices are the voice model's, not shown),
- * each run's card under the first answer to what the user said before it started.
- */
 export function feedFromMessages(
   messages: readonly { role: "user" | "assistant" | "agent"; text: string; createdAt?: number }[],
   runs: readonly StoredRun[] = [],
@@ -207,7 +188,6 @@ export function feedFromMessages(
     const card: RunCard = { runId: run.runId, task: run.task, status: run.status, phases: [], result: run.result ?? undefined };
     if (at !== -1) feed = withRun(feed, at, card);
     else {
-      // Tasks started from the workbench may not have voice messages to attach to.
       const assistant: AssistantTurn = { role: "assistant", key: `a${feed.seq}`, text: "", activities: [], widgets: [], runs: [card] };
       feed = { seq: feed.seq + 1, turns: [...feed.turns, assistant] };
     }
@@ -242,7 +222,6 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
     case "agent.update": {
       const tracked = trackRun(feed, event);
       if (event.status === "running" || event.status === "waiting_approval") return tracked;
-      // A finished run takes no more notes and asks nothing more.
       return {
         ...tracked,
         turns: tracked.turns.map((turn) =>
@@ -280,7 +259,6 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
         ),
       };
     case "thread":
-      // The sidebar shows these.
       return feed;
     case "transcript.delta":
       if (event.role === "user") {
@@ -295,8 +273,6 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
         ...(turn.thinking && event.text ? { thinking: false, thought: true } : {}),
       }));
     case "widget.render":
-      // A thread has one browser: a render of a browser the feed already shows is the server putting it back
-      // (this client connected again), so it updates that widget where it is instead of adding another.
       if (event.widget.type === "browser" && hasWidget(feed, event.widget.id)) return updateWidget(feed, event.widget.id, asRecord(event.widget.props));
       return withAssistant(feed, (turn) => ({
         ...finishActivities(turn),
@@ -308,9 +284,6 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
       if (event.state === "thinking") {
         return withAssistant(feed, (turn) => ({ ...turn, thinking: true }));
       }
-      // Thinking is a live session state, not a property of just the last message. Clear any
-      // stale marker across the feed on every transition out (including barge-in), while only
-      // finishing tool activity for ordinary turn-ending states.
       if (event.detail === BARGE_IN) {
         if (!feed.turns.some((turn) => turn.role === "assistant" && turn.thinking)) return feed;
         return { ...feed, turns: feed.turns.map((turn) => turn.role === "assistant" && turn.thinking ? { ...turn, thinking: false, thought: true } : turn) };
@@ -325,8 +298,6 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
       }
       {
         const cleared = feed.turns.map((turn) => turn.role === "assistant" && turn.thinking ? { ...turn, thinking: false, thought: true } : turn);
-        // Every non-thinking state ends the live assistant thinking indicator, even if the
-        // response has not produced text yet (for example, tool failure followed by listening).
         const last = cleared[cleared.length - 1];
         const updated = last?.role === "assistant" && last.activities.some((a) => !a.done) ? finishActivities(last) : last;
         if (cleared.every((turn, index) => turn === feed.turns[index]) && updated === last) return feed;
@@ -339,16 +310,10 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
     case "voice.preview":
     case "voice.error":
     case "usage":
-      // Voice picker and usage events; the feed has nothing to show for them.
       return feed;
   }
 }
 
-/**
- * An utterance's turn opens (empty, pending) as soon as speech stops, so it sits above the answer
- * even though its transcript usually lands after that answer has started. Deltas append; the
- * final one replaces with the whole transcript, and drops the turn if nothing was said.
- */
 function heard(feed: Feed, itemId: string, text: string, final: boolean): Feed {
   const at = feed.turns.findIndex((turn) => turn.role === "user" && turn.itemId === itemId);
   const turn = feed.turns[at];
@@ -362,10 +327,6 @@ function heard(feed: Feed, itemId: string, text: string, final: boolean): Feed {
   return { ...feed, turns: feed.turns.map((existing, i) => (i === at ? { ...turn, text: full, pending: !final } : existing)) };
 }
 
-/**
- * Each answer gets its own bubble, so "let me check" and the result it brings back are two
- * messages. A bubble opened by tool activity before any text is the answer's own.
- */
 function answered(feed: Feed, itemId: string, text: string, final: boolean, reasoning?: string): Feed {
   const at = feed.turns.findIndex((turn) => turn.role === "assistant" && turn.itemId === itemId);
   const turn = feed.turns[at];
@@ -415,11 +376,6 @@ function hasWidget(feed: Feed, id: string): boolean {
   return feed.turns.some((turn) => turn.role === "assistant" && turn.widgets.some((widget) => widget.id === id));
 }
 
-/**
- * Patch exactly one widget: the newest one carrying this id. Older widgets stay frozen even if an
- * id were ever reused (for example by a server session started after End), so an update can never
- * reach back and rewrite something already above the current message.
- */
 function updateWidget(feed: Feed, id: string, patch: Record<string, unknown>): Feed {
   for (let t = feed.turns.length - 1; t >= 0; t--) {
     const turn = feed.turns[t];
@@ -440,11 +396,6 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value } : {};
 }
 
-/**
- * The id of the widget the user still owes an answer to, if any: the newest actionable widget
- * (options, or a card with buttons) that was not tapped and has no spoken user turn after it.
- * Answering by voice counts, because the next user turn is that answer.
- */
 export function pendingChoice(feed: Feed, answered: ReadonlySet<string>): string | undefined {
   for (let t = feed.turns.length - 1; t >= 0; t--) {
     const turn = feed.turns[t];

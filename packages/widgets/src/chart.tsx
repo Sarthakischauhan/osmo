@@ -1,20 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useId, useMemo, useRef, useState } from "react";
 import type { ChartProps } from "./schema";
 
-/**
- * Line, area, bar and donut charts. chat-sdk has no chart widget, so this stays local to Osmo.
- *
- * The motion is SVG and CSS only (the `.osmo-chart*` rules in the web app's stylesheet), no animation loop: lines
- * draw on (`pathLength="1"` and a dash offset), areas rise in after them, bars grow from the zero line, donut
- * slices sweep round and the dots pop in. Each element's own style is its last frame and the keyframes only say
- * where it starts, so with reduced motion (no animation) the chart is simply there. New data mounts a new SVG
- * (keyed on a hash of the props), which plays it all again.
- *
- * The pointer or the arrow keys move a crosshair over the points (or the slices), and a tip reads out x and each
- * series' value. To assistive tech the chart is one image with a summary, and a hidden table holds the data.
- */
-
-/** Fallbacks for the `--osmo-chart-N` colours the stylesheet sets per theme. */
 const PALETTE = ["#a5b4fc", "#6ee7b7", "#fca5a5", "#fcd34d", "#c4b5fd", "#7dd3fc", "#f9a8d4", "#bef264"];
 const W = 480;
 const H = 200;
@@ -22,11 +8,8 @@ const PLOT = { left: 44, right: 12, top: 10, bottom: 24 };
 const PIE = 200;
 const RADIUS = 72;
 const RING = 26;
-/** The most x labels under the plot; the rest are thinned out. */
 const X_LABELS = 6;
-/** Past this many points only the last point of a series gets a dot. */
 const DOTS_MAX = 40;
-/** How long the bars and slices take, all told, to start one after another. */
 const STAGGER_MS = 480;
 
 type Kind = ChartProps["kind"];
@@ -34,11 +17,9 @@ type Series = ChartProps["series"][number];
 
 const colour = (i: number) => `var(--osmo-chart-${(i % PALETTE.length) + 1}, ${PALETTE[i % PALETTE.length]})`;
 
-/** The `--delay` of the `i`th of `n` staggered marks, after `start` ms. */
 const delay = (i: number, n: number, start = 0): CSSProperties =>
   ({ "--delay": `${Math.round(start + (n > 1 ? (i * STAGGER_MS) / (n - 1) : 0))}ms` }) as CSSProperties;
 
-/** Round ticks (steps of 1, 2 or 5 × 10^n) from at or below `min` to at or above `max`, about `count` steps. */
 export function niceTicks(min: number, max: number, count = 4): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
   if (min === max) {
@@ -52,14 +33,12 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
   const step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
   const low = Math.floor(min / step + 1e-9) * step;
   const high = Math.ceil(max / step - 1e-9) * step;
-  // Rounded to the step's own precision, so 0.1 + 0.2 reads 0.3.
   const digits = Math.max(0, -Math.floor(Math.log10(step)) + 1);
   const ticks: number[] = [];
   for (let tick = low; tick <= high + step / 2; tick += step) ticks.push(Number(tick.toFixed(digits)));
   return ticks;
 }
 
-/** A value with its unit: a currency sign goes before the number, % right after it, any other unit after a space. */
 export function formatValue(value: number, unit?: string, compact = true): string {
   const magnitude = Math.abs(value);
   const number =
@@ -73,19 +52,16 @@ export function formatValue(value: number, unit?: string, compact = true): strin
   return unit === "%" ? `${number}%` : `${number} ${unit}`;
 }
 
-/** The change from `first` to `last` in percent; undefined when it means nothing (from zero). */
 export function changeOf(first: number, last: number): number | undefined {
   if (first === 0 || !Number.isFinite(first) || !Number.isFinite(last)) return undefined;
   return ((last - first) / Math.abs(first)) * 100;
 }
 
-/** The indices of at most `most` of `n` x labels, spread evenly, the first and the last always among them. */
 export function thinLabels(n: number, most = X_LABELS): number[] {
   if (n <= most) return Array.from({ length: n }, (_, i) => i);
   return Array.from({ length: most }, (_, k) => Math.round((k * (n - 1)) / (most - 1)));
 }
 
-/** A short hash of the props: the key that mounts the drawing again (and so replays it) when the data changes. */
 function hashOf(value: unknown): string {
   const text = JSON.stringify(value);
   let hash = 5381;
@@ -96,15 +72,11 @@ function hashOf(value: unknown): string {
 interface Slice {
   label: string;
   value: number;
-  /** Its share of the whole, in percent. */
   share: number;
-  /** Where it starts round the ring, 0 to 100. */
   start: number;
-  /** Its point's index in the series. */
   index: number;
 }
 
-/** A donut's slices: the points of `series` above zero, in order. */
 function slicesOf(series: Series | undefined): Slice[] {
   const kept = (series?.points ?? []).map((p, index) => ({ label: p.x, value: p.y, index })).filter((p) => p.value > 0);
   const total = kept.reduce((sum, p) => sum + p.value, 0);
@@ -117,7 +89,6 @@ function slicesOf(series: Series | undefined): Slice[] {
   });
 }
 
-/** What the chart shows, in a sentence: the image's accessible name. */
 function summaryOf({ kind, title, unit, series }: ChartProps, slices: Slice[]): string {
   const named = `${kind[0]?.toUpperCase()}${kind.slice(1)} chart${title ? ` "${title}"` : ""}`;
   const value = (y: number) => formatValue(y, unit, false);
@@ -236,7 +207,6 @@ export function ChartWidget(props: ChartProps) {
   );
 }
 
-/** The x and each series' value at `index`, for the live readout of the crosshair. */
 function pointReadout(series: Series[], index: number, unit?: string): string {
   const at = series.find((s) => s.points[index])?.points[index]?.x ?? "";
   const values = series.flatMap((s) => {
@@ -246,7 +216,6 @@ function pointReadout(series: Series[], index: number, unit?: string): string {
   return `${at}: ${values.join(", ")}`;
 }
 
-/** The point (or bar) under `x` (in viewBox units) of a chart of `n` points. */
 function indexAt(kind: Kind, x: number, n: number): number | undefined {
   if (n === 0) return undefined;
   const at = (x - PLOT.left) / (W - PLOT.left - PLOT.right);
@@ -259,7 +228,6 @@ interface Scale {
   y: (v: number) => number;
   band: number;
   ticks: number[];
-  /** Where zero is (or the nearest edge of the plot to it). */
   zero: number;
 }
 
@@ -267,7 +235,6 @@ function scaleOf(kind: Kind, series: Series[], n: number): Scale {
   const values = series.flatMap((s) => s.points.map((p) => p.y));
   let min = Math.min(...values);
   let max = Math.max(...values);
-  // Bars and areas stand on zero; a line keeps to its data.
   if (kind !== "line") {
     min = Math.min(0, min);
     max = Math.max(0, max);
@@ -286,7 +253,6 @@ function scaleOf(kind: Kind, series: Series[], n: number): Scale {
 function Cartesian({ kind, unit, series, longest, active }: { kind: Kind; unit?: string; series: Series[]; longest?: Series; active?: number }) {
   const n = longest?.points.length ?? 0;
   const { x, y, band, ticks, zero } = scaleOf(kind, series, n);
-  // useId's colons do not belong in a url(#...) reference.
   const gradient = `osmo-chart-fill${useId().replace(/:/g, "")}`;
   const right = W - PLOT.right;
   const anchor = (i: number) => (kind === "bar" || n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle");
@@ -341,7 +307,6 @@ function Cartesian({ kind, unit, series, longest, active }: { kind: Kind; unit?:
                   x={PLOT.left + band * i + gap + si * width}
                   y={p.y < 0 ? zero : y(p.y)}
                   width={Math.max(1, width - 1)}
-                  // A zero is a line on the baseline, not nothing.
                   height={Math.max(1, Math.abs(y(p.y) - zero))}
                   rx={Math.min(2, width / 4)}
                   style={delay(i, s.points.length, si * 60)}
@@ -386,7 +351,6 @@ function Cartesian({ kind, unit, series, longest, active }: { kind: Kind; unit?:
   );
 }
 
-/** The crosshair's tip: the x label and each series' value there. It flips to the left past 60% across. */
 function Tip({ kind, unit, series, index, longest }: { kind: Kind; unit?: string; series: Series[]; index: number; longest: Series }) {
   const { x } = scaleOf(kind, series, longest.points.length);
   const at = (x(index) / W) * 100;
@@ -428,7 +392,6 @@ function Donut({
   drawKey: string;
 }) {
   const shown = active === undefined ? undefined : slices[active];
-  // A hairline between slices, unless one slice is the whole ring.
   const gap = slices.length > 1 ? 0.6 : 0;
   const centre = PIE / 2;
   return (
@@ -478,7 +441,6 @@ function Donut({
   );
 }
 
-/** The data as a table, for assistive tech (the drawing itself is hidden from it). */
 function DataTable({ kind, title, unit, series, longest, slices }: { kind: Kind; title?: string; unit?: string; series: Series[]; longest?: Series; slices: Slice[] }) {
   const value = (y: number) => formatValue(y, unit, false);
   return (

@@ -28,7 +28,6 @@ RunStatus = Literal["started", "ok", "error", "skipped"]
 
 
 def zone(name: str) -> ZoneInfo:
-    """The ZoneInfo of an IANA zone name; ValueError for a name the system does not know."""
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError) as exc:
@@ -36,7 +35,6 @@ def zone(name: str) -> ZoneInfo:
 
 
 def checked_rule(value: str | None) -> str | None:
-    """An RRULE body (`FREQ=WEEKLY;BYDAY=SA`), with or without an `RRULE:` prefix; ValueError when dateutil cannot read it."""
     if value is None or not value.strip():
         return None
     body = value.strip().removeprefix("RRULE:")
@@ -47,13 +45,11 @@ def checked_rule(value: str | None) -> str | None:
 
 
 class Strict(BaseModel):
-    """A request body that refuses fields it does not know."""
 
     model_config = ConfigDict(extra="forbid")
 
 
 class EventInput(Strict):
-    """An event as the user or a tool gives it: a title, an aware start and end in an IANA zone, an optional RRULE."""
 
     title: str = Field(min_length=1, max_length=200)
     start: AwareDatetime
@@ -82,14 +78,12 @@ class EventInput(Strict):
 
 
 class CalendarEvent(EventInput):
-    """A stored event: its id, and the iCalendar UID it imports and exports under."""
 
     id: str
     uid: str
 
 
 class Occurrence(BaseModel):
-    """One showing of an event in a range (a repeating event has many)."""
 
     eventId: str
     title: str
@@ -100,20 +94,16 @@ class Occurrence(BaseModel):
 
 
 class AutomationInput(Strict):
-    """An automation as given: when it fires (`trigger`, and `at`/`rrule` or an event and an offset) and what it does."""
 
     title: str = Field(min_length=1, max_length=120)
     trigger: Trigger
-    # `time`: the first (or only) moment; repeats by `rrule` in `timezone`.
     at: AwareDatetime | None = None
     rrule: str | None = Field(default=None, max_length=300)
     timezone: str = "UTC"
-    # `event_start` / `event_end`: the event, and minutes after (negative: before) that moment.
     eventId: str | None = None
     offsetMinutes: int = Field(default=0, ge=-7 * 24 * 60, le=7 * 24 * 60)
     action: Action
     prompt: str = Field(min_length=1, max_length=4000)
-    # `note_append`: the vault note to add to (vault_paths checks the path).
     notePath: str | None = Field(default=None, max_length=300)
     enabled: bool = True
 
@@ -140,19 +130,15 @@ class AutomationInput(Strict):
 
 
 class Automation(AutomationInput):
-    """A stored automation, with its next planned run and how its last run went."""
 
     id: str
     lastRunAt: datetime | None = None
     lastStatus: RunStatus | None = None
     nextRunAt: datetime | None = None
-    # Bumped on every write: the scheduler plans and claims a run only on the version it read (compare-and-set), so
-    # an edit or a delete made while a run was starting always wins.
     version: int = 0
 
 
 class AutomationRun(BaseModel):
-    """One firing of an automation: when, how it went, and the agent task it started, if any."""
 
     id: int
     automationId: str
@@ -168,12 +154,10 @@ Clock = Callable[[], datetime]
 
 
 def utc_now() -> datetime:
-    """The current moment, in UTC (the scheduler's default clock)."""
     return datetime.now(UTC)
 
 
 def local_zone_name() -> str:
-    """The machine's IANA zone (TZ, or the /etc/localtime link); UTC when neither names one."""
     named = os.environ.get("TZ", "").lstrip(":")
     if named:
         try:
@@ -189,12 +173,10 @@ def local_zone_name() -> str:
     return "UTC"
 
 
-# The most occurrences one listing expands (a minutely RRULE over a year would be ~500k).
 OCCURRENCES_MAX = 2000
 
 
 def expand(event: EventInput, window_start: datetime, window_end: datetime, limit: int = OCCURRENCES_MAX) -> list[tuple[datetime, datetime]]:
-    """The (start, end) of each showing of `event` that overlaps [window_start, window_end), in the event's zone."""
     tz = zone(event.timezone)
     start = event.start.astimezone(tz)
     length = event.end - event.start
@@ -211,7 +193,6 @@ def expand(event: EventInput, window_start: datetime, window_end: datetime, limi
 
 
 def first_after(event: EventInput, after: datetime, shift: timedelta) -> datetime | None:
-    """The first moment `showing start + shift` that is later than `after` (shift: duration and offset)."""
     tz = zone(event.timezone)
     start = event.start.astimezone(tz)
     if event.rrule is None:
@@ -224,7 +205,6 @@ def first_after(event: EventInput, after: datetime, shift: timedelta) -> datetim
 
 
 def next_run(automation: AutomationInput, after: datetime, event: EventInput | None) -> datetime | None:
-    """When `automation` fires next, strictly after `after`; None when it never will again."""
     if automation.trigger == "time":
         assert automation.at is not None
         tz = zone(automation.timezone)
@@ -242,7 +222,6 @@ def next_run(automation: AutomationInput, after: datetime, event: EventInput | N
 
 
 def ics_event(component: Any) -> tuple[EventInput, str] | None:
-    """An .ics VEVENT as an event and its UID; None for what Osmo cannot place (no start)."""
     if component.get("dtstart") is None:
         return None
     start = component.decoded("dtstart")

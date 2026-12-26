@@ -12,10 +12,10 @@ import { createSurface, type Surface } from "../textures";
 import { Effect } from "./effect";
 import { LAYER, setOpacity, toWorld, type Stage } from "./stage";
 
-const UNIT = 46; // px, a square key
+const UNIT = 46;
 const GAP = 8;
 const DEPTH = 18;
-const TRAVEL = 7; // how far a key goes down, px
+const TRAVEL = 7;
 
 interface Cap {
   group: THREE.Group;
@@ -80,7 +80,6 @@ export class KeycapsEffect extends Effect {
       return { group, legend };
     });
 
-    // Centered under the pointer, or above it when there is no room below.
     const place = placeBox(anchor, { width: rowWidth, height: UNIT }, stage, { centerX: true, offsetY: 46 });
     toWorld(stage, place.x + rowWidth / 2, place.y + UNIT / 2, 0, this.base);
   }
@@ -97,7 +96,6 @@ export class KeycapsEffect extends Effect {
     this.row.position.copy(this.base);
     this.row.position.y -= (1 - pop) * 10;
     this.row.scale.setScalar(0.9 + 0.1 * pop);
-    // Tipped back so the front faces show, settling flatter once in place.
     this.row.rotation.set(-0.62 + 0.12 * pop, 0, 0);
 
     this.caps.forEach((cap, i) => {

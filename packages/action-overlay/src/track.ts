@@ -25,21 +25,14 @@ export interface CursorFrame {
   x: number;
   y: number;
   alpha: number;
-  /** 0..1, how far the cursor is pressed into the screen. */
   press: number;
-  /** Lean into the direction of travel, radians (about the screen's x and y axes). */
   tiltX: number;
   tiltY: number;
-  /** Speed in px/ms, for the shadow and glow. */
   speed: number;
-  /** Turn from the resting angle about the tip, radians on the screen (clockwise positive): a point's flight faces
-   * where it goes. 0 at rest and for a click's travel. */
   spin: number;
-  /** Scale about the tip: above 1 mid-flight (the swoop). */
   scale: number;
 }
 
-/** The cursor's lean follows its velocity through a damped spring, so it tips into a move and wobbles to rest after. */
 interface Spring {
   time: number;
   x: number;
@@ -49,21 +42,18 @@ interface Spring {
 }
 
 const SPRING_STEP_MS = 4;
-const STIFFNESS = 0.0009; // per ms², about a 210 ms period
-const DAMPING = 0.026; // per ms, under-damped: one small wobble
-const LEAN_PER_SPEED = 0.16; // radians per px/ms
+const STIFFNESS = 0.0009;
+const DAMPING = 0.026;
+const LEAN_PER_SPEED = 0.16;
 const LEAN_MAX = 0.5;
 const SETTLED_AFTER_MS = 1400;
 
 export interface MoveOptions {
   reducedMotion?: boolean;
-  /** Where to start when the cursor is not on screen yet (the real pointer). */
   from?: Point;
   viewport?: { width: number; height: number };
 }
 
-/** Where the cursor first appears when nothing says where the real pointer is: a short way in from the edge of the
- * screen nearest the target, so it reads as coming in from that side without a long sweep. */
 export function entryPoint(target: Point, viewport: { width: number; height: number }, distance = 140): Point {
   const { width, height } = viewport;
   const edges = [
@@ -87,12 +77,10 @@ export class CursorTrack {
   private reduced = false;
   private spring: Spring = { time: 0, x: 0, y: 0, vx: 0, vy: 0 };
 
-  /** Whether the cursor has ever had a position. */
   get known(): boolean {
     return this.motion !== null;
   }
 
-  /** Where the cursor is heading (or resting). */
   get target(): Point | null {
     return this.motion ? { ...this.motion.to } : null;
   }
@@ -110,18 +98,14 @@ export class CursorTrack {
     return Math.min(fadeIn, out);
   }
 
-  /** Visible at all at `time`, or still fading. */
   visible(time: number): boolean {
     return this.alpha(time) > 0;
   }
 
-  /** Starts a move to `to` at `time`, from wherever the cursor is at that moment, and returns the arrival time. */
   moveTo(to: Point, time: number, opts: MoveOptions = {}): number {
     return this.go(to, time, opts, false);
   }
 
-  /** Starts a point's flight to `to` (a longer arc, turning to face where it goes, with a swoop) and returns the
-   * arrival time. No click waits on it, so it is not bound by the click lead. */
   flyTo(to: Point, time: number, opts: MoveOptions = {}): number {
     return this.go(to, time, opts, true);
   }
@@ -145,12 +129,10 @@ export class CursorTrack {
     return arrival;
   }
 
-  /** Shows the cursor where it is (fading in if it had gone) without moving it. */
   touch(time: number): void {
     if (!this.motion) return;
     const onScreen = this.visible(time);
     if (!onScreen) {
-      // Rest at the current point: a zero-length move that starts now.
       this.spring = this.springAt(time);
       const at = this.position(time)!;
       this.motion = planMotion(at, at, time);
@@ -159,7 +141,6 @@ export class CursorTrack {
     this.keepAlive(time);
   }
 
-  /** Keep the cursor on screen until at least `until` (plus the idle delay). */
   keepAlive(until: number): void {
     this.activeUntil = Math.max(this.activeUntil, until);
   }
@@ -174,11 +155,10 @@ export class CursorTrack {
     if (this.visible(time)) this.clearAt = time;
   }
 
-  /** Brings the cursor back if it is gone or fading out, continuing from its current opacity so nothing pops. */
   private wake(time: number, onScreen: boolean): void {
     const a = onScreen ? this.alpha(time) : 0;
     const fadeIn = clamp01((time - this.shownAt) / CURSOR_FADE_IN_MS);
-    if (onScreen && a >= fadeIn) return; // fully shown, or still fading in: nothing to undo
+    if (onScreen && a >= fadeIn) return;
     this.shownAt = time - a * CURSOR_FADE_IN_MS;
     this.clearAt = null;
     this.activeUntil = time;
@@ -202,13 +182,11 @@ export class CursorTrack {
     };
   }
 
-  /** The lean spring at `time`, integrated in fixed steps from the state saved when the current move began. */
   private springAt(time: number): Spring {
     const m = this.motion;
     const s = { ...this.spring };
     if (!m || time <= s.time) return { ...s, time: Math.max(time, s.time) };
     if (time > arrivalTime(m) + SETTLED_AFTER_MS) return { time, x: 0, y: 0, vx: 0, vy: 0 };
-    // Fixed steps from a fixed origin: the result depends only on `time`.
     const steps = Math.ceil((time - s.time) / SPRING_STEP_MS);
     const dt = (time - s.time) / steps;
     for (let i = 0; i < steps; i++) {

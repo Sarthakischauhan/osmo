@@ -9,11 +9,8 @@ import { ChartWidget } from "./chart";
 import { HtmlWidget } from "./html";
 import { type WidgetAction, agendaPropsSchema, browserPropsSchema, cardPropsSchema, chartPropsSchema, htmlPropsSchema, isActionableWidget, optionsPropsSchema, widgetSchema } from "./schema";
 
-/** Action ids reported back as `widget.action`. */
 export const CARD_PRESS = "press";
 export const OPTION_SELECT = "select";
-
-// chat-sdk hands every widget an untyped props bag; each renderer re-parses it with Osmo's schema.
 
 function CardBody({ widget, ...raw }: WidgetComponentProps) {
   const parsed = cardPropsSchema.safeParse(raw);
@@ -69,7 +66,6 @@ function Chart({ widget: _widget, ...raw }: WidgetComponentProps) {
 function Html({ widget, ...raw }: WidgetComponentProps) {
   const parsed = htmlPropsSchema.safeParse(raw);
   if (!parsed.success) return null;
-  // The declared action id is the `widget.action` action; the value is what the frame sent with it.
   const onAction = widget.disabled ? undefined : (action: WidgetAction, value: string | undefined) => void widget.respond(value ?? "", action.label, action.id);
   return <HtmlWidget {...parsed.data} onAction={onAction} />;
 }
@@ -88,11 +84,6 @@ function Agenda({ widget: _widget, ...raw }: WidgetComponentProps) {
   return parsed.success ? <AgendaWidget {...parsed.data} /> : null;
 }
 
-/**
- * Osmo's widget registry for chat-sdk's WidgetProvider. card and options are
- * chat-sdk components (BaseWidget, MessageContent, QuestionWidget); chart and
- * html are the Osmo-only pieces chat-sdk does not ship.
- */
 export const osmoWidgets = [
   defineWidget("card", CardBody, {
     label: "",
@@ -106,7 +97,6 @@ export const osmoWidgets = [
   defineWidget("agenda", Agenda, { shell: false }),
 ];
 
-/** Validates a `widget.render` payload and turns it into a chat-sdk widget part; invalid widgets are dropped. */
 export function toWidgetPart(id: string, type: string, props: unknown): AgentWidgetPart | null {
   const parsed = widgetSchema.safeParse({ type, props });
   if (!parsed.success) return null;

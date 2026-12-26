@@ -11,7 +11,6 @@ export interface OptionLabel {
   text: string;
   title: string;
   node: ReactNode;
-  /** Shown as a tooltip instead of the native title (the model's full id). */
   tip?: string;
 }
 
@@ -34,12 +33,10 @@ const EFFORT_LABEL: Record<Effort, string> = {
 };
 const EFFORT_BARS: Record<Effort, number> = { none: 0, minimal: 1, low: 1, medium: 2, high: 3, xhigh: 3 };
 
-/** The model ring's text: the registry's short label, else its label. */
 export function modelRingLabel(model: Pick<VoiceModel, "label" | "shortLabel">): string {
   return model.shortLabel ?? model.label;
 }
 
-/** A provider chip: its logo, and why it is locked when it is. Unknown providers use the server's label. */
 export function providerLabel(group: ProviderGroup | undefined, icons: Record<string, ProviderIcon>): OptionLabel {
   const entry = icons[group?.id ?? ""] ?? providerIcon(icons, group?.label ?? group?.id ?? "");
   const title = group?.reason ? `${entry.label} · ${group.reason}` : entry.label;
@@ -52,7 +49,6 @@ export function modelLabel(model: VoiceModel | undefined): OptionLabel {
   return { text, title: model?.id ?? "", node: text, tip };
 }
 
-/** Hover title: the label, plus its traits when the catalog publishes any. */
 function voiceTitle(voice: Voice | undefined): string {
   if (voice === undefined) return "";
   return voice.traits.length > 0 ? `${voice.label} · ${voice.traits.join(", ")}` : voice.label;

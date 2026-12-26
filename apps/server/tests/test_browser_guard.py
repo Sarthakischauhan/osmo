@@ -96,7 +96,7 @@ async def test_every_request_of_the_browser_is_screened(chrome: FakeChrome) -> N
     assert await chrome.request("http://192.168.1.1/admin", "XHR") == "Fetch.failRequest"
     assert await chrome.request("http://localhost:8787/api/music/spotify/token", "Image") == "Fetch.failRequest"
     assert await chrome.request("https://cdn.test/boots.png", "Image") == "Fetch.continueRequest"
-    assert session.refused is None  # subresources do not stand for the page
+    assert session.refused is None
     await sessions.close_all()
 
 
@@ -106,7 +106,6 @@ async def test_an_action_refuses_when_the_page_moved_after_its_approval(chrome: 
     session = await sessions.open("thread-moved")
     await session.patch({"url": PAGE})
     assert BrowserApprovalPolicy(sessions, "thread-moved").decide("browser_click", {}) == "allow"
-    # A meta refresh takes the page elsewhere before the click is dispatched.
     chrome.answers["Runtime.evaluate"] = {"result": {"value": {"url": "https://elsewhere.test/pay", "title": "", "text": ""}}}
     assert "moved to https://elsewhere.test/pay" in (await use(sessions, "browser_click", ref=3, target="Buy now"))["error"]
     assert chrome.params("Input.dispatchMouseEvent") == []
@@ -117,7 +116,6 @@ async def test_going_back_onto_a_denied_site_leaves_it(chrome: FakeChrome) -> No
     sessions = BrowserSessions(str(chrome.executable), WidgetBoard(), rules=DomainRules.parse("bank.test=deny"))
     RUN_BROWSER.set("thread-back")
     chrome.answers["Page.getNavigationHistory"] = {"currentIndex": 1, "entries": [{"id": 1, "url": "https://bank.test/"}, {"id": 2, "url": PAGE}]}
-    # The bank comes back from the back/forward cache: no request, so nothing for the interception to refuse.
     chrome.answers["Runtime.evaluate"] = lambda params: {
         "result": {"value": {"url": "https://bank.test/" if chrome.params("Page.navigateToHistoryEntry") else PAGE, "title": "", "text": ""}}
     }

@@ -12,9 +12,7 @@ export const fake = {
   notifications: [],
   loginItems: [],
   componentsReady: 0,
-  // Cookies set on the default session, each with how many windows existed when it was set.
   cookies: [],
-  // What the consent dialog answers (0: Cancel), what desktopCapturer finds, where the cursor is.
   dialogResponse: 0,
   sources: [],
   cursor: { x: 400, y: 225 },
@@ -122,5 +120,4 @@ export class Notification {
   constructor(options) { this.options = options; }
   show() { fake.notifications.push(this.options); }
 }
-// The microphone is already allowed, as macOS answers once the user has.
 export const systemPreferences = { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true, isTrustedAccessibilityClient: () => true };

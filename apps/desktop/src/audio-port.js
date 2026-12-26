@@ -44,7 +44,6 @@ export function createAudioPort(send) {
       flush: () => send(CHANNELS.audioFlush),
       music: playing => send(CHANNELS.audioMusic, playing),
     },
-    /** The audio renderer's page is up and listening. */
     ready() { ready = true; },
     /**
      * The audio renderer answered `audioStart`.
@@ -55,9 +54,7 @@ export function createAudioPort(send) {
       if (error !== undefined) onFrame = undefined;
       settle(error === undefined ? undefined : new Error(error));
     },
-    /** A microphone frame from the audio renderer; dropped unless a capture is wanted. */
     frame(pcm16) { onFrame?.(pcm16); },
-    /** The audio renderer went away: nothing is being captured, and a pending start fails. */
     lost() {
       ready = false;
       onFrame = undefined;

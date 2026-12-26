@@ -26,28 +26,17 @@ export function computeScrollMetrics(scrollTop: number, scrollHeight: number, cl
 export interface ScrollDirectionBarProps {
   target: RefObject<HTMLElement | null>;
   label?: string;
-  /**
-   * A selector for the elements inside `target` the bars stand for, one bar each (the conversation's questions). Without
-   * it the bars are evenly spaced scroll positions.
-   */
   marks?: string;
 }
 
-/** How many bars the indicator draws, top to bottom, when they are positions (no `marks`). */
 export const SCROLL_BARS = 9;
 
-/** The bar for scroll position `ratio` (0 top .. 1 bottom). */
 export function activeBar(ratio: number, bars: number = SCROLL_BARS): number {
   return Math.min(bars - 1, Math.max(0, Math.round(ratio * (bars - 1))));
 }
 
-/** How far down the view a mark must reach to be the one being read, as a fraction of the view's height. */
 const READING_LINE = 0.35;
 
-/**
- * The mark being read: the last one whose top is above the reading line, or the last of all once the view is at the
- * bottom (a short last answer never reaches the line). `tops` are the marks' offsets in the scrolled content, in order.
- */
 export function activeMark(tops: readonly number[], scrollTop: number, clientHeight: number, scrollHeight: number): number {
   if (tops.length === 0) return -1;
   if (scrollTop >= scrollHeight - clientHeight - EDGE_PX) return tops.length - 1;
@@ -60,25 +49,18 @@ export function activeMark(tops: readonly number[], scrollTop: number, clientHei
 }
 
 interface Bars {
-  /** One per bar: what it stands for (a question's text), when it stands for a mark. */
   labels: string[];
   active: number;
 }
 
 const NO_BARS: Bars = { labels: [], active: -1 };
 
-/** The marks under `el` (in order) and their tops in its scrolled content. */
 function marksOf(el: HTMLElement, selector: string): { nodes: HTMLElement[]; tops: number[] } {
   const nodes = [...el.querySelectorAll<HTMLElement>(selector)];
   const origin = el.getBoundingClientRect().top - el.scrollTop;
   return { nodes, tops: nodes.map((node) => node.getBoundingClientRect().top - origin) };
 }
 
-/**
- * The scroll position of an `.osmo-scroll` container (whose native bar is hidden) as a column of thin linear bars. With
- * `marks`, a bar is a mark (a question in the conversation): the one being read is bright and longest, hovering one
- * shows what it is, and clicking it scrolls there. Without, the bars are evenly spaced positions.
- */
 export function ScrollDirectionBar({ target, label = "Scroll position", marks }: ScrollDirectionBarProps) {
   const [bars, setBars] = useState<Bars>(NO_BARS);
 
@@ -95,7 +77,6 @@ export function ScrollDirectionBar({ target, label = "Scroll position", marks }:
       return;
     }
     const { nodes, tops } = marksOf(el, marks);
-    // One question is nothing to move between.
     if (nodes.length < 2) {
       setBars(NO_BARS);
       return;
@@ -130,7 +111,6 @@ export function ScrollDirectionBar({ target, label = "Scroll position", marks }:
     if (marks !== undefined) {
       const { tops } = marksOf(el, marks);
       const top = tops[bar];
-      // A little room above the question, so it does not sit on the view's edge.
       if (top !== undefined) el.scrollTo({ top: Math.max(0, Math.round(top - 16)), behavior: "smooth" });
       return;
     }

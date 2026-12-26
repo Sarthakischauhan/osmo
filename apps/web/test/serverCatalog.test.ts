@@ -24,7 +24,6 @@ const PROVIDERS = {
   ],
 };
 
-/** The server is down (the dev proxy answers 500) for the first `downFor` attempts, then serves the catalog. */
 function serverUpAfter(downFor: number): { fetcher: Fetcher; calls: string[] } {
   const calls: string[] = [];
   const fetcher: Fetcher = async (url) => {

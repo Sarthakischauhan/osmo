@@ -27,7 +27,6 @@ def stream_on(clock: Clock) -> ScreenStream:
 
 
 class StreamingDesktop(FakeDesktop):
-    """A desktop app that streams: each input it carries out shows on the screen as moving frames for `busy` seconds."""
 
     def __init__(self, current: dict[str, Any], clock: Clock, busy: float = 0.4, react: Any = None) -> None:
         super().__init__(current, react)
@@ -39,13 +38,11 @@ class StreamingDesktop(FakeDesktop):
     async def request(self, action: dict[str, Any]) -> dict[str, Any]:
         answer = await super().request(action)
         if action["action"] in ("click", "type", "key", "scroll", "open"):
-            # The screen moves while the app reacts: frames arrive in the following tenths of a second.
             self.moving_until = self.clock.now + self.busy
         return answer
 
 
 async def sleeping_stream(desktop: StreamingDesktop, clock: Clock, seconds: float) -> None:
-    """The fake clock's sleep, with the stream sending a frame every 0.05 s while the screen is moving."""
     end = clock.now + seconds
     while end - clock.now > 1e-9:
         step = min(0.05, end - clock.now)
@@ -74,9 +71,7 @@ def test_the_stream_keeps_a_few_seconds_and_knows_motion_and_the_user() -> None:
     assert not stream.moving()
     clock.now = 0.5 + FRESH_S + 0.1
     assert stream.now() is None and stream.live
-    # Unusable frames are not kept.
     assert stream.add("", 100, 50, 0.1) is None and stream.add("x", 0, 50, 0.1) is None
-    # Old frames go.
     clock.now = KEEP_S + 1
     stream.add("c", 100, 50, 0.0)
     assert [frame.image for frame in stream.frames] == ["c"]
@@ -104,11 +99,8 @@ async def test_with_a_stream_the_pilot_waits_for_the_pixels_to_go_still_and_read
     driver = Scripted("fast", [Decision(op="click", target="e1"), Decision(op="done")])
     outcome = await streaming_pilot(desktop, clock, driver).run(desktop, GOAL)
     assert outcome.status == "done" and outcome.streamed and outcome.report()["streamed"] is True
-    # One look to start, one after the step: no polling of the controls while the screen settled.
     assert [action["action"] for action in desktop.sent].count("observe") == 2
-    # It waited for the screen to stop moving (0.4 s) and then for it to stay still, not the 1.5 s cap.
     assert 0.4 + QUIET_S - 0.01 <= clock.now < 1.5
-    # The second decision knew the click changed the screen.
     second = driver.seen[1][0]
     assert second.step_changed is True and second.moving is False
 
@@ -144,7 +136,6 @@ async def test_a_vision_driver_gets_the_streamed_frame_and_a_clip_instead_of_a_s
     await streaming_pilot(desktop, clock, driver).run(desktop, GOAL)
     assert not any(action["action"] == "screenshot" for action in desktop.sent)
     assert seen[0].image == "still"
-    # After the click: the frame before it, frames of it moving, and the screen now.
     assert seen[1].clip[0] == "still" and "moving" in seen[1].clip and seen[1].clip[-1] == "still"
 
 
@@ -162,7 +153,6 @@ async def test_when_the_user_moves_the_pointer_the_pilot_stops_and_gives_the_scr
     clock.now = 1.0
     outcome = await streaming_pilot(desktop, clock, driver).run(desktop, GOAL)
     assert outcome.status == "paused_by_user"
-    # The first click went ahead; the one being decided when the user moved was dropped.
     assert len(desktop.acts()) == 1 and "this was not done: clicked the 'New Note' button" in outcome.summary
 
 
@@ -204,7 +194,6 @@ async def test_a_plan_runs_goal_after_goal_and_stops_at_the_first_not_done() -> 
     assert plan.status == "blocked"
     assert [goal["status"] for goal in report["goals"]] == ["done", "done", "blocked"]
     assert report["left"] == ["close it"] and report["summary"].startswith("2 of 4 goals done; stopped at goal 3")
-    # Each later goal's driver knew what the plan had already done.
     assert driver.seen[2][1][0] == "earlier goal done: new note"
 
 

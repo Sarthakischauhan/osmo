@@ -21,7 +21,6 @@ export class ArrowEffect extends TraceEffect {
 
     const [shaft] = traceSchedule([polylineLength(shape.shaft)], { pxPerMs: 1.9, minMs: 260, maxMs: 760, totalMs: 760 }, stage.reducedMotion);
     this.addStroke(shape.shaft, shaft!, { color: colors.stroke, width: 3.2 });
-    // The head: two quick strokes once the shaft arrives, the second a beat after the first.
     const headAt = shaft!.at + shaft!.ms;
     const headMs = stage.reducedMotion ? 0 : 120;
     this.addStroke(shape.heads[0], { at: headAt, ms: headMs }, { color: colors.stroke, width: 3.2 });

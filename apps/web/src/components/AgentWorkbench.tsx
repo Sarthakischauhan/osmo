@@ -10,7 +10,6 @@ const active = (run: AgentRun) => run.status === "running" || run.status === "wa
 type Question = RunList["questions"][number];
 const label = (status: AgentRun["status"]) => ({ running: "Working", waiting_approval: "Needs approval", completed: "Completed", failed: "Failed", cancelled: "Stopped" })[status] ?? status;
 
-/** A quiet task view backed by Osmo's existing Symphony run manager. */
 export function AgentWorkbench({ onOpenThread, onOpenSettings, onOpenAutomation }: { onOpenThread: (id: string) => void; onOpenSettings: () => void; onOpenAutomation?: (id: string) => void }) {
   const [model, setModel] = useState<AgentModelState>();
   const [task, setTask] = useState("");
@@ -19,7 +18,6 @@ export function AgentWorkbench({ onOpenThread, onOpenSettings, onOpenAutomation 
   const [phases, setPhases] = useState<Record<string, string>>({});
   const [questions, setQuestions] = useState<Question[]>([]);
   const [plans, setPlans] = useState<RunList["plans"]>({});
-  // Which tasks an automation started (and from which calendar event), by run id.
   const [origins, setOrigins] = useState<Record<string, TaskLink>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);

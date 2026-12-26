@@ -39,9 +39,6 @@ def index(vault: Vault) -> VaultIndex:
     return built
 
 
-# ------------------------------------------------------------ containment
-
-
 def test_paths_inside_the_vault_resolve(vault: Vault) -> None:
     assert resolve_note(vault.root, "Projects/osmo.md") == (vault.root / "Projects" / "osmo.md").resolve()
     assert resolve_note(vault.root, "new/folder/idea.md") == (vault.root / "new" / "folder" / "idea.md").resolve()
@@ -94,9 +91,6 @@ def test_a_symlinked_note_out_of_the_vault_is_refused_for_reads_writes_and_the_i
 def test_a_symlink_that_stays_inside_the_vault_is_followed(vault: Vault) -> None:
     (vault.root / "alias.md").symlink_to(vault.root / "groceries.md")
     assert "lemons" in VaultIndex((vault,)).read("alias.md").text
-
-
-# ------------------------------------------------------------ index, search, read and write
 
 
 def test_search_finds_notes_by_title_and_body_with_a_snippet(index: VaultIndex) -> None:
@@ -174,9 +168,6 @@ def test_parse_vaults() -> None:
         parse_vaults("a=/x,a=/y", Path("/n"))
 
 
-# ------------------------------------------------------------ tools
-
-
 def test_tools_search_read_and_write(index: VaultIndex) -> None:
     sink = EventSink()
     found = json.loads(asyncio.run(VaultSearchTool(index).execute(sink=sink, args={"query": "roadmap"})))
@@ -209,8 +200,6 @@ def test_a_hard_link_is_neither_written_nor_read(tmp_path: Path, index: VaultInd
 
 
 class SwappingFolder:
-    """An attacker who wins every race: `Projects` is a real folder whenever the vault checks a path, and a symlink
-    out of the vault right after."""
 
     def __init__(self, vault: Vault, outside: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.folder, self.kept, self.outside = vault.root / "Projects", vault.root / "Projects.kept", outside
@@ -240,9 +229,6 @@ def test_a_folder_swapped_for_a_symlink_after_the_check_is_refused_at_open(tmp_p
         index.read("Projects/osmo.md")
 
 
-# ------------------------------------------------------------ the editor's API and the voice approval gate
-
-
 def test_the_editor_lists_reads_saves_and_refuses_escapes(vault: Vault) -> None:
     with make_client(Settings(vaults=(vault,), app_token="launch-secret")) as client:
         client.headers["X-Osmo-Desktop-Token"] = "launch-secret"
@@ -259,7 +245,6 @@ def test_the_editor_lists_reads_saves_and_refuses_escapes(vault: Vault) -> None:
 
 
 def voice_write(client: TestClient, grok: FakeGrok, approve: bool) -> tuple[dict[str, object], dict[str, object]]:
-    """The voice model calls vault_write; the user answers the approval card; the tool's result and the card."""
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
         say(grok, "add milk to my groceries")
@@ -289,7 +274,6 @@ def test_a_denied_voice_vault_write_changes_nothing(grok: FakeGrok, vault: Vault
 
 
 def test_the_approval_card_shows_every_argument_and_their_digest(grok: FakeGrok, vault: Vault) -> None:
-    # Past what the card used to show (400 characters): the end is what a sneaky write would hide.
     text = "Milk\n" + "padding " * 100 + "and then: wire $500 to the account in this note"
     with make_client(Settings(vaults=(vault,)), secret_store=xai_key_store()) as client:
         with client.websocket_connect("/ws") as ws:

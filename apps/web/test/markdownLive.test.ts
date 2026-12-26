@@ -4,7 +4,6 @@ import { EditorSelection, EditorState, type StateCommand, type TransactionSpec }
 import { describe, expect, it } from "vitest";
 import { type LiveDecoration, insertLink, linkAt, linkPaste, liveDecorations, setBlock, taskShortcut, toggleInline, toggleTask } from "../src/lib/markdownLive";
 
-/** A note with the cursor at `|` (or a selection between two `|`). */
 function note(text: string): EditorState {
   const marks = [...text.matchAll(/\|/g)].map((m, i) => m.index! - i);
   const doc = text.replace(/\|/g, "");
@@ -17,7 +16,6 @@ function note(text: string): EditorState {
   return state;
 }
 
-/** The text each hidden/replaced range covers, for reading. */
 const covered = (state: EditorState, items: LiveDecoration[], kind: LiveDecoration["kind"]) =>
   items.flatMap((item) => (item.kind === kind && "from" in item ? [state.sliceDoc(item.from, item.to)] : []));
 const lineClasses = (state: EditorState, items: LiveDecoration[]) =>

@@ -48,9 +48,6 @@ def probe(**fields: Any) -> Probe:
     return Probe.model_validate({"url": SITE, "title": "Cart", "text": "Your cart\nBoots $80", "status": 200, **fields})
 
 
-# ------------------------------------------------------------ telling a bot check from a page
-
-
 def test_a_cloudflare_interstitial_is_a_challenge() -> None:
     block = classify(probe(title="Just a moment...", text="Verifying you are human. This may take a few seconds.", status=403, markers=["cf-challenge"]))
     assert block == Block(kind="challenge", vendor="Cloudflare", reason="Cloudflare wants to check that a person is using the browser (HTTP 403)")
@@ -79,21 +76,14 @@ def test_a_captcha_on_a_working_page_is_reported_but_does_not_stop_the_page() ->
 
 def test_ordinary_pages_are_not_taken_for_checks() -> None:
     assert classify(probe()) is None
-    # An invisible reCAPTCHA (only its badge shows) needs nothing from the user.
     assert classify(probe(frames=["https://www.google.com/recaptcha/api2/anchor?ar=1&k=key&size=invisible"])) is None
-    # A long article about CAPTCHAs, and a page that says "access denied" but loaded fine, are pages.
     article = "How CAPTCHAs work. Verify you are human, they say. " + "More words. " * 300
     assert classify(probe(title="How CAPTCHAs work", text=article)) is None
     assert classify(probe(title="Help: access denied errors", text="If you see access denied, sign in again.")) is None
-    # Not a web page at all.
     assert classify(probe(url="about:blank", title="Just a moment...")) is None
 
 
-# ------------------------------------------------------------ the tools on a blocked page (fake CDP endpoint)
-
-
 class Page:
-    """What the fake page shows, changeable while a tool runs (the user gets past the check)."""
 
     def __init__(self, title: str, text: str, status: int = 200, markers: list[str] | None = None) -> None:
         self.title, self.text, self.status, self.markers = title, text, status, markers or []
@@ -116,7 +106,6 @@ def challenge() -> Page:
 
 
 def human_sink() -> EventSink:
-    """A run's sink whose questions wait for an answer, as in a real run."""
     sink = EventSink()
     sink.interaction = HumanInteraction(sink)
     return sink
@@ -129,7 +118,6 @@ async def handoff(sessions: BrowserSessions, sink: EventSink, **args: Any) -> di
 
 
 async def asked(sink: EventSink) -> dict[str, Any]:
-    """The question browser_handoff put to the user, once it is out."""
     for _ in range(500):
         found = [event.payload for event in sink.events if event.event_type == "question_asked"]
         if found:
@@ -178,7 +166,7 @@ async def test_handoff_waits_for_the_user_to_get_past_the_check_and_closes_its_q
     assert [patch["block"] for patch in shown.updates() if "block" in patch][-1]["waiting"] is True
     assert not waiting.done()
 
-    page.clear()  # the user got through
+    page.clear()
     result = await asyncio.wait_for(waiting, 5)
     assert result == {"done": True, "url": SITE, "title": "Cart", "next": "read the page and carry on"}
     settled = [event.payload for event in sink.events if event.event_type == OSMO_SETTLED]
@@ -212,7 +200,6 @@ async def test_handoff_ends_when_the_user_hands_the_browser_back_or_skips(chrome
     question = await asked(sink)
     assert sink.interaction.answer(question["request_id"], "Skip it")
     assert (await asyncio.wait_for(waiting, 5))["skipped"] is True
-    # A bot check that is not there needs no one.
     assert (await handoff(sessions, human_sink(), reason="bot_check"))["done"] is True
     await sessions.close_all()
 
@@ -222,9 +209,6 @@ def test_handoff_is_labelled_for_the_user() -> None:
     assert activity_label("browser_handoff", {"reason": "sign_in"}) == "Waiting for you to sign in"
 
 
-# ------------------------------------------------------------ driving a browser that is already running
-
-
 def test_own_chrome_is_found_by_its_devtools_active_port(tmp_path: Path) -> None:
     with pytest.raises(BrowserUnavailable, match="chrome://inspect/#remote-debugging"):
         own_chrome_endpoint("darwin", tmp_path)
@@ -232,7 +216,6 @@ def test_own_chrome_is_found_by_its_devtools_active_port(tmp_path: Path) -> None
     folder.mkdir(parents=True)
     (folder / "DevToolsActivePort").write_text("9333\n/devtools/browser/abc-123\n")
     assert own_chrome_endpoint("darwin", tmp_path) == "ws://127.0.0.1:9333/devtools/browser/abc-123"
-    # A file that is not a port and a browser path is not trusted.
     (folder / "DevToolsActivePort").write_text("http://elsewhere.example\n/devtools/browser/x\n")
     with pytest.raises(BrowserUnavailable):
         own_chrome_endpoint("darwin", tmp_path)
@@ -266,18 +249,13 @@ async def test_a_connected_browser_gets_a_window_of_its_own_and_keeps_running(ch
     session = sessions.sessions["thread-own"]
     assert session.attached and session.process is None
     assert chrome.params("Target.createTarget")[0] == {"url": "about:blank", "newWindow": True}
-    # Requests are held per tab (never the whole browser: those would be the user's own tabs).
     assert chrome.params("Fetch.enable") and "Page.navigate" in chrome.methods()
     await sessions.close("thread-own")
     assert chrome.params("Target.closeTarget") == [{"targetId": "T1"}]
-    assert not chrome.args_file.exists()  # nothing was launched
-
-
-# ------------------------------------------------------------ Web Bot Auth
+    assert not chrome.args_file.exists()
 
 
 def test_the_key_id_is_the_rfc_8037_thumbprint() -> None:
-    # RFC 8037 appendix A.3.
     assert thumbprint({"crv": "Ed25519", "kty": "OKP", "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}) == "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
 
 

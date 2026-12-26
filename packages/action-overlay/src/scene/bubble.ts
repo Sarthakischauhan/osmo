@@ -28,7 +28,6 @@ export class BubbleEffect extends Effect {
   private readonly holdUntil: number;
   private readonly tiltSign: number;
 
-  /** Shows `text` beside the cursor resting at `tip` from `start` until `holdUntil`, then fades. */
   constructor(private readonly stage: Stage, text: string, tip: Point, start: number, holdUntil: number) {
     const lines = wrapText(text, MAX_WIDTH - PAD_X * 2, (s) => measureText(s, FONT), MAX_LINES);
     const textWidth = Math.ceil(Math.max(0, ...lines.map((l) => measureText(l, FONT))));
@@ -36,7 +35,6 @@ export class BubbleEffect extends Effect {
     const h = lines.length * LINE_H + PAD_Y * 2;
     const place = placeBubble(tip, { width: w, height: h }, stage);
 
-    // The texture holds the body, the tail on one side and room for the shadow all round.
     const left = SHADOW_PAD + (place.tailSide === "left" ? TAIL : 0);
     const surface = createSurface(w + TAIL + SHADOW_PAD * 2, h + SHADOW_PAD * 2, stage.dpr);
     const { ctx } = surface;
@@ -48,7 +46,6 @@ export class BubbleEffect extends Effect {
     surface.texture.needsUpdate = true;
 
     const mesh = texturedPlane(surface.texture, surface.width, surface.height, LAYER.bubble);
-    // The group sits at the tail's point, so the bubble grows out of it; the mesh is offset to put the body in place.
     const group = new THREE.Group();
     group.add(mesh);
     super(group, start);
@@ -61,7 +58,6 @@ export class BubbleEffect extends Effect {
     const tailX = place.tailSide === "left" ? place.x - TAIL : place.x + w + TAIL;
     const tailY = place.y + place.tailY;
     toWorld(stage, tailX, tailY, 5, this.base);
-    // Texture center relative to the tail point, in px (y down), then to world (y up).
     const texLeft = place.x - left;
     const texTop = place.y - SHADOW_PAD;
     mesh.position.set(texLeft + surface.width / 2 - tailX, -(texTop + surface.height / 2 - tailY), 0);
@@ -75,7 +71,6 @@ export class BubbleEffect extends Effect {
     const alpha = f.alpha * hold * this.cutAlpha(time);
     this.group.visible = alpha > 0.001;
     (this.mesh.material as THREE.MeshBasicMaterial).opacity = alpha;
-    // Pops out of the tail: from 70% to full size with a little overshoot.
     const k = reduced ? 1 : 0.7 + 0.3 * easeOutBack(Math.min(1, Math.max(0, elapsed / 300)), 1.6);
     this.group.scale.set(k, k, 1);
     this.group.position.set(this.base.x, this.base.y - f.lift * 0.5, this.base.z);

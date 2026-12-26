@@ -55,13 +55,11 @@ async def test_tools_drive_the_page_and_the_widget_streams_every_frame(chrome: F
         "text": "Boots\n$80",
         "elements": [{"ref": 2, "role": "textbox", "name": "Search products"}, {"ref": 3, "role": "button", "name": "Buy now"}],
     }
-    # An action reports the page it left (Chrome's own page here, which stays put).
     after = {"url": PAGE, "title": "Shop"}
     assert await use(sessions, "browser_type", ref=2, target="the search box", text="boots", submit=True) == {"typed_into": "the search box", **after}
     assert await use(sessions, "browser_click", ref=3, target="Buy now") == {"clicked": "Buy now", **after}
     assert await use(sessions, "browser_scroll", direction="down") == {"scrolled": "down"}
 
-    # The widget is rendered once, live and empty, then each frame and the page address update it.
     [(thread_id, render)] = [(s, e) for s, e in shown.events if isinstance(e, WidgetRender)]
     assert thread_id == "thread-1" and render.widget.type == "browser" and render.widget.props == {"status": "live"}
     await settle(shown, "frame", 3)
@@ -69,11 +67,9 @@ async def test_tools_drive_the_page_and_the_widget_streams_every_frame(chrome: F
     assert {widget_id for widget_id, _ in updates} == {render.widget.id}
     assert [patch["frame"] for _, patch in updates if "frame" in patch] == [f"data:image/jpeg;base64,{frame}" for frame in FRAMES]
     assert {"url": PAGE, "rule": "ask"} in [patch for _, patch in updates]
-    # Chrome sent frames at its own pace: the next one only after the previous was shown and acked.
     assert [params["sessionId"] for params in chrome.params("Page.screencastFrameAck")] == [1, 2, 3]
     assert chrome.params("Page.startScreencast") == [{}]
 
-    # Clicks land on the middle of the element's box; typing goes to the focused element, then Enter.
     assert chrome.params("DOM.scrollIntoViewIfNeeded") == [{"backendNodeId": 3}]
     clicks = [(p["type"], p["x"], p["y"]) for p in chrome.params("Input.dispatchMouseEvent")]
     assert clicks == [("mousePressed", 60, 40), ("mouseReleased", 60, 40)]
@@ -114,7 +110,6 @@ async def test_one_browser_per_thread_and_closing_it_ends_everything(chrome: Fak
     assert not chrome.running(), f"chrome {pid} still runs"
     assert not chrome.child_running(), "a process chrome started outlived it"
     assert not profile.exists()
-    # The widget is left on its last frame and marked ended, once; closing again changes nothing.
     assert shown.updates()[-1] == {"status": "ended"}
     ended = len(shown.events)
     await sessions.close("thread-4")
@@ -128,7 +123,6 @@ async def test_a_threads_browser_outlives_the_runs_that_use_it(chrome: FakeChrom
     first = sessions.sessions["thread-9"]
     await settle(shown, "frame", 3)
 
-    # Another run of the thread (the tools see only the thread) gets the same browser and its page, and no second widget.
     RUN_BROWSER.set(None)
     RUN_BROWSER.set("thread-9")
     assert (await use(sessions, "browser_read"))["url"] == PAGE
@@ -136,12 +130,10 @@ async def test_a_threads_browser_outlives_the_runs_that_use_it(chrome: FakeChrom
     assert chrome.methods().count("Target.createTarget") == 1
     assert [type(event) for _, event in shown.events].count(WidgetRender) == 1
 
-    # The widget keeps streaming while no run is using the browser.
     chrome.push_frame("/9j/DDDD")
     await settle(shown, "frame", 4)
     assert shown.updates()[-1] == {"frame": "data:image/jpeg;base64,/9j/DDDD"}
 
-    # Another thread has a browser of its own.
     RUN_BROWSER.set("thread-10")
     await use(sessions, "browser_read")
     assert sessions.sessions["thread-10"] is not first
@@ -166,11 +158,7 @@ async def test_a_browser_that_died_is_replaced_and_its_widget_ended(chrome: Fake
     await sessions.close_all()
 
 
-# ---------------------------------------------------------------- chrome the server could not close
-
-
 def dead_pid() -> int:
-    """The pid of a process that ran and has been waited for."""
     process = subprocess.Popen(["true"])
     process.wait()
     return process.pid
@@ -209,7 +197,6 @@ def test_a_killed_server_leaves_a_browser_that_the_next_server_reaps(chrome: Fak
     until(lambda: chrome.child_file.exists() and chrome.child_file.read_text().strip() != "")
     server.send_signal(signal.SIGKILL)
     server.wait()
-    # Chrome is in its own group, so it survived the server: this is the orphan.
     assert chrome.running() and chrome.child_running()
     [profile] = profiles(chrome)
 
@@ -265,7 +252,7 @@ async def test_a_browser_that_will_not_start_is_reported_and_leaves_nothing(chro
 
 
 async def test_cancelling_a_run_while_its_browser_starts_kills_chrome(chrome: FakeChrome, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FAKE_CHROME_MODE", "hang")  # chrome never says it is listening
+    monkeypatch.setenv("FAKE_CHROME_MODE", "hang")
     sessions, _ = sessions_for(chrome)
     RUN_BROWSER.set("thread-6")
     opening = asyncio.create_task(use(sessions, "browser_open", url=PAGE))
@@ -308,11 +295,7 @@ async def test_a_missing_executable_is_an_error_for_the_agent(tmp_path: Path) ->
         await sessions.open("thread-7")
 
 
-# ---------------------------------------------------------------- through a real agent run
-
-
 class HoldingAgent(ScriptedAgent):
-    """A scripted agent that waits at its second model call (after its first tool ran) until `release` is set."""
 
     def __init__(self, steps: list[Step]) -> None:
         super().__init__(steps)
@@ -359,7 +342,6 @@ def browser_client(
 
 
 def until_run(ws: WebSocketTestSession, status: str) -> list[dict[str, Any]]:
-    """Every event up to the point where an agent run reaches `status`."""
     seen: list[dict[str, Any]] = []
     while True:
         message = ws.receive()
@@ -372,7 +354,6 @@ def until_run(ws: WebSocketTestSession, status: str) -> list[dict[str, Any]]:
 
 
 def until_ended(ws: WebSocketTestSession, widget_id: str) -> list[dict[str, Any]]:
-    """Every event up to the point where the widget is marked ended."""
     seen: list[dict[str, Any]] = []
     while not (seen and seen[-1]["type"] == "widget.update" and seen[-1]["id"] == widget_id and seen[-1]["patch"] == {"status": "ended"}):
         message = ws.receive()
@@ -382,7 +363,6 @@ def until_ended(ws: WebSocketTestSession, widget_id: str) -> list[dict[str, Any]
 
 
 def widget_events(events: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The browser widget's render, and the patches shown for it after."""
     [render] = [e for e in events if e["type"] == "widget.render"]
     assert render["widget"]["type"] == "browser" and render["widget"]["props"] == {"status": "live"}
     return render["widget"], [e["patch"] for e in events if e["type"] == "widget.update" and e["id"] == render["widget"]["id"]]
@@ -415,14 +395,11 @@ def test_a_run_ending_leaves_its_browser_up_and_streaming_and_the_next_run_reuse
         assert {"status": "ended"} not in patches
         assert browser_up(chrome)
 
-        # Between runs the widget keeps streaming.
         chrome.push_frame("/9j/DDDD")
         while (patch := next_event(ws, "widget.update")["patch"]).get("frame") != "data:image/jpeg;base64,/9j/DDDD":
             assert patch != {"status": "ended"}
 
-        # Finish the voice acknowledgement before announcing completion.
         answer(grok, "Browsing.", "ack1")
-        # The next run of the thread gets the same browser: no new chrome, no second widget.
         told(grok, f"[agent {first_run}] done")
         say(grok, "Look at it again.")
         call(grok, "run_agent", {"task": "read the page"}, "a2", "r2")
@@ -433,7 +410,6 @@ def test_a_run_ending_leaves_its_browser_up_and_streaming_and_the_next_run_reuse
         assert chrome.methods().count("Target.createTarget") == 1 and "Accessibility.getFullAXTree" in chrome.methods()
         assert widget["id"]
         assert browser_up(chrome)
-    # The server shutting down ends it.
     assert_browser_gone(chrome)
 
 
@@ -449,12 +425,12 @@ def test_a_failed_or_cancelled_run_leaves_its_browser_up(grok: FakeGrok, chrome:
         events = until_run(ws, "cancelled")
         assert {"status": "ended"} not in [e.get("patch") for e in events]
         assert browser_up(chrome)
-        agent.release.set()  # let the abandoned model call return before the server shuts down
+        agent.release.set()
     assert_browser_gone(chrome)
 
 
 def test_a_failed_run_leaves_its_browser_up(grok: FakeGrok, chrome: FakeChrome) -> None:
-    agent = HoldingAgent([open_step()])  # no second step: the next model call raises
+    agent = HoldingAgent([open_step()])
     with browser_client(grok, agent, chrome) as client, client.websocket_connect("/ws") as ws:
         start_agent(ws, grok, "find boots")
         next_event(ws, "widget.render")
@@ -471,7 +447,6 @@ def test_a_server_shutdown_closes_the_browsers_of_running_runs(grok: FakeGrok, c
         start_agent(ws, grok, "find boots")
         next_event(ws, "widget.render")
         assert chrome.running()
-        # The run's model call is let go only after the server has started shutting down.
         threading.Timer(0.3, agent.release.set).start()
     assert_browser_gone(chrome)
 
@@ -497,18 +472,15 @@ def test_ending_the_session_mid_run_lets_the_run_finish_and_closes_the_browser_a
 
         user_sends(ws, type="session.end")
         until(lambda: next_event(ws, "state")["state"] == "idle")
-        # The run is not stopped and its browser stays up while it works.
         time.sleep(0.2)
         assert browser_up(chrome)
         assert [run["status"] for run in client.get("/api/runs").json()["runs"]] == ["running"]
 
         agent.release.set()
         events = until_ended(ws, widget["id"])
-        # The run finished first, and then the browser closed.
         assert [e["status"] for e in events if e["type"] == "agent.update"][-1] == "completed"
         assert_browser_gone(chrome)
 
-        # The result was stored with the thread, as every run's is, and is there for a client that connects again.
         for _ in range(2):
             detail = client.get(f"/api/threads/{thread_id}").json()
             assert [(run["runId"], run["status"], run["result"]) for run in detail["runs"]] == [(run_id, "completed", "The boots cost $80.")]
@@ -542,7 +514,6 @@ def test_the_user_can_close_the_browser_from_the_widget(grok: FakeGrok, chrome: 
     with browser_client(grok, agent, chrome) as client, client.websocket_connect("/ws") as ws:
         start_agent(ws, grok, "find boots")
         widget, _ = widget_events(until_run(ws, "completed"))
-        # Some other widget's id changes nothing.
         user_sends(ws, type="browser.close", id="w-other")
         time.sleep(0.2)
         assert browser_up(chrome)
@@ -558,7 +529,6 @@ def test_a_client_that_connects_again_gets_the_browser_widget_back_as_it_is(grok
             start_agent(first, grok, "find boots")
             widget, patches = widget_events(until_run(first, "completed"))
             thread_id = thread_of(client)
-        # The page went away (a reload, a lost connection): without session.end the browser stays.
         assert browser_up(chrome)
 
         with client.websocket_connect("/ws") as second:
@@ -568,7 +538,6 @@ def test_a_client_that_connects_again_gets_the_browser_widget_back_as_it_is(grok
             props = restored["widget"]["props"]
             assert props["status"] == "live" and props["url"] == PAGE
             assert props["frame"].startswith("data:image/jpeg;base64,/9j/")
-            # Another thread (a new one) is not shown this browser.
         with client.websocket_connect("/ws") as other:
             user_sends(other, type="session.start", voice="eve")
             assert next_event(other, "thread")["thread"]["id"] != thread_id
@@ -583,10 +552,9 @@ def test_the_user_clicks_scrolls_and_types_into_the_page_without_approval(grok: 
         start_agent(ws, grok, "find boots")
         render = next_event(ws, "widget.render")["widget"]
         widget_id = render["id"]
-        while "frame" not in next_event(ws, "widget.update")["patch"]:  # the user sees a page before they can touch it
+        while "frame" not in next_event(ws, "widget.update")["patch"]:
             pass
-        # The page the user sees is 800 x 600 CSS pixels (what chrome reported with the frames): fractions map onto it.
-        user_sends(ws, type="browser.click", id="w-other", x=0.1, y=0.1)  # not this thread's browser: ignored
+        user_sends(ws, type="browser.click", id="w-other", x=0.1, y=0.1)
         user_sends(ws, type="browser.click", id=widget_id, x=0.5, y=0.25)
         user_sends(ws, type="browser.scroll", id=widget_id, x=0.25, y=0.5, deltaX=0, deltaY=120)
         user_sends(ws, type="browser.key", id=widget_id, key="a", code="KeyA", keyCode=65)
@@ -606,7 +574,6 @@ def test_the_user_clicks_scrolls_and_types_into_the_page_without_approval(grok: 
             ("keyDown", "Enter", "\r", 13),
             ("keyUp", "Enter", None, 13),
         ]
-        # browser_click and browser_type are approval tools, yet nobody approved anything: the user's own input goes straight to the page.
         agent.release.set()
         assert {event["type"] for event in until_run(ws, "completed")} & {"approval.request"} == set()
 
@@ -616,7 +583,7 @@ def test_input_the_protocol_does_not_allow_never_reaches_the_page(grok: FakeGrok
     with browser_client(grok, agent, chrome) as client, client.websocket_connect("/ws") as ws:
         start_agent(ws, grok, "find boots")
         widget_id = next_event(ws, "widget.render")["widget"]["id"]
-        user_sends(ws, type="browser.click", id=widget_id, x=2, y=0.5)  # outside the displayed page
+        user_sends(ws, type="browser.click", id=widget_id, x=2, y=0.5)
         user_sends(ws, type="browser.key", id=widget_id, key="", code="", keyCode=0)
         user_sends(ws, type="browser.click", id=widget_id, x=0.5, y=0.5, extra=True)
         user_sends(ws, type="browser.close", id=widget_id, extra=True)
@@ -653,7 +620,6 @@ def test_clicking_and_typing_wait_for_approval_but_reading_does_not(grok: FakeGr
         asked = next_event(ws, "approval.request")
         assert asked["tool"] == "browser_click" and asked["summary"] == "Clicking · the Buy now button"
         assert json.loads(asked["arguments"]) == {"ref": 3, "target": "the Buy now button"}
-        # Opening and reading ran without asking; the click has not happened.
         assert {"Page.navigate", "Accessibility.getFullAXTree"} <= set(chrome.methods())
         assert chrome.params("Input.dispatchMouseEvent") == []
 
@@ -679,8 +645,6 @@ def test_without_a_browser_path_the_tools_say_so(grok: FakeGrok, chrome: FakeChr
             assert chrome.methods() == []
 
 
-# ------------------------------------------------------------ idle browsers
-
 MINUTE = 60.0
 THIRTY_MINUTES = 30 * MINUTE
 
@@ -696,7 +660,6 @@ async def test_an_abandoned_browser_is_closed_after_the_idle_time_and_a_used_one
     await sessions.reap_idle()
     assert browser_up(chrome)
 
-    # Any use starts the time again: a tool call, then the user's input or the thread being opened (`touch`).
     await use(sessions, "browser_read")
     clock.now += THIRTY_MINUTES - 1
     await sessions.reap_idle()
@@ -712,7 +675,6 @@ async def test_an_abandoned_browser_is_closed_after_the_idle_time_and_a_used_one
     assert sessions.sessions == {}
     assert shown.updates()[-1] == {"status": "ended"}
 
-    # The next use launches a new one.
     await use(sessions, "browser_open", url=PAGE)
     assert sessions.sessions["thread-idle"].usable
     await sessions.close_all()
@@ -794,7 +756,6 @@ async def test_ending_a_voice_session_closes_the_browser_at_once_when_no_run_hol
     assert_browser_gone(chrome)
     assert shown.updates()[-1] == {"status": "ended"}
 
-    # A new voice session on the thread before the run is over keeps the browser.
     await use(sessions, "browser_open", url=PAGE)
     sessions.hold("thread-end")
     await sessions.end("thread-end")

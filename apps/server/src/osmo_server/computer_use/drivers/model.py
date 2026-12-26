@@ -23,10 +23,8 @@ from osmo_server.observability import CallUsage
 
 TIMEOUT_S = 30.0
 MAX_OUTPUT_TOKENS = 500
-# Fewer controls than this, and the driver also looks at a screenshot.
 FEW_CONTROLS = 8
 HISTORY_MAX = 10
-# In a "type" step, the model writes this instead of repeating the agent's text.
 TEXT_PLACEHOLDER = "$TEXT"
 
 SYSTEM = f"""You operate the user's Mac one step at a time toward a goal. You see the app in front, its controls (each with an id) and what was done so far; sometimes a screenshot too.
@@ -64,7 +62,6 @@ class ModelDriver:
         self.context = context
 
     def wants_image(self, screen: Observation) -> bool:
-        # Few controls to go on, or the stream saw the last step change pixels that no control shows (a canvas).
         return len(screen.elements) < FEW_CONTROLS or screen.pixels_only
 
     async def decide(self, goal: Goal, screen: Observation, history: Sequence[str]) -> Decision:
@@ -115,7 +112,6 @@ class ModelDriver:
     async def ask(self, model: str, prompt: str, image: str | None, clip: Sequence[str] = ()) -> str:
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
         if len(clip) > 1:
-            # The stream's frames of the last step, oldest first: the model sees it happen, not only the result.
             content.append({"type": "text", "text": f"The screen as video: {len(clip)} frames, oldest first; the last is now."})
             content.extend({"type": "image", "media_type": "image/jpeg", "data": frame} for frame in clip)
         elif image:
@@ -134,7 +130,7 @@ class ModelDriver:
                         reply = ""
         except TimeoutError:
             raise Unsure(f"{model} took too long to decide") from None
-        except Exception as exc:  # a provider error makes this step unsure, not the run a crash
+        except Exception as exc:
             raise Unsure(f"{model} could not decide: {type(exc).__name__}") from exc
         finally:
             usage.finish()
@@ -142,7 +138,6 @@ class ModelDriver:
 
 
 def parse(reply: str) -> Step:
-    """The JSON object in a model's reply (it may wrap it in prose or a code fence)."""
     match = re.search(r"\{.*\}", reply, re.DOTALL)
     if match is None:
         raise Unsure("the model did not answer with a step")

@@ -7,14 +7,11 @@ import type { Turn } from "./feed";
 
 export interface FeedTurnProps {
   turn: Turn;
-  /** The step count of the run an approval belongs to. */
   step: number | undefined;
   onDecide: DecideApproval;
-  /** The orb's preview: the spoken line only; widgets belong to the workspace. */
   compact?: boolean;
 }
 
-/** One turn of the conversation as chat SDK messages: the single place a feed is rendered, for the workspace and the orb's preview. */
 export function FeedTurn({ turn, step, onDecide, compact = false }: FeedTurnProps) {
   switch (turn.role) {
     case "user":
@@ -48,14 +45,12 @@ export function FeedTurn({ turn, step, onDecide, compact = false }: FeedTurnProp
         </div>
       );
     case "assistant":
-      // One bubble: what the assistant says. Its reasoning, tool rows and the agent's run transcript are not shown.
       if (!turn.text && (compact || turn.widgets.length === 0)) return null;
       return (
         <div className="turn assistant">
           <span className="avatar" aria-hidden />
           <div className="assistant-body">
             {turn.text && <MessageContent parts={[{ type: "text", text: turn.text }]} />}
-            {/* One element per widget keyed by its server id, so React state follows the widget itself. */}
             {!compact &&
               turn.widgets.map((widget) => {
                 const part = toWidgetPart(widget.id, widget.type, widget.props);

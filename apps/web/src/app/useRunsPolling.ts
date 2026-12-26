@@ -3,7 +3,6 @@ import { type ApprovalRequest, COMPLETED_LINGER_MS, type Runs, fetchRuns, mergeL
 
 const POLL_MS = 3000;
 
-/** Every thread's runs (the socket only reports the open thread's), polled for the Running list; the approvals they wait for land in `approvals`. */
 export function useRunsPolling(setRuns: Dispatch<SetStateAction<Runs>>, approvals: MutableRefObject<ApprovalRequest[]>): void {
   useEffect(() => {
     const poll = () =>

@@ -94,10 +94,8 @@ def test_a_scan_reads_tags_and_keeps_to_real_audio_files_inside_the_folders(musi
     angels = tracks[0]
     assert angels.durationMs == 1250 and angels.source == "local"
     assert angels.url == f"/api/music/local/{angels.id}" and angels.art == f"/api/music/local/{angels.id}/art"
-    # Hidden files and folders, symlinks (to a file or a folder outside) and non-audio files are not in the library.
     paths = {entry.path.name for entry in library.files.values()}
     assert paths == {"01 Angels.wav", "Crystalised.wav", "Bonobo - Kerala.wav"}
-    # Ids are opaque and stable across scans.
     again = scanned(music_dir)
     assert set(again.files) == set(library.files)
 
@@ -111,7 +109,6 @@ def test_search_needs_every_word_and_ranks_title_hits_first(music_dir: Path) -> 
     assert len(library.search("", limit=2)) == 2
 
 
-# The desktop app's token: the Spotify token route refuses anything without it.
 APP_TOKEN = "launch-secret"
 FROM_THE_APP = {"x-osmo-desktop-token": APP_TOKEN}
 
@@ -125,7 +122,7 @@ def music_client(music_dir: Path, handler: Any = None, client_id: str | None = N
 
 def test_the_api_streams_a_scanned_track_with_ranges_and_its_cover_and_nothing_else(music_dir: Path) -> None:
     with music_client(music_dir) as client:
-        found = client.get("/api/music/library", params={"q": "angels"}).json()["tracks"]  # waits for the scan
+        found = client.get("/api/music/library", params={"q": "angels"}).json()["tracks"]
         status = client.get("/api/music/status").json()
         assert status["localTracks"] == 3 and status["spotifyConfigured"] is False
         [angels] = found
@@ -136,12 +133,10 @@ def test_the_api_streams_a_scanned_track_with_ranges_and_its_cover_and_nothing_e
         cover = client.get(angels["art"])
         assert cover.status_code == 200 and cover.content == JPEG and cover.headers["content-type"] == "image/jpeg"
         kerala = client.get("/api/music/library", params={"q": "kerala"}).json()["tracks"][0]
-        assert client.get(kerala["art"]).status_code == 404  # no embedded cover
-        # Only ids from the scan: no paths, no traversal.
+        assert client.get(kerala["art"]).status_code == 404
         for route in ("/api/music/local/nope", "/api/music/local/..%2F..%2Fetc%2Fpasswd", "/api/music/local/nope/art"):
             assert client.get(route).status_code == 404
 
-        # A file swapped for a symlink to somewhere else after the scan is refused.
         target = next(p for p in music_dir.rglob("Crystalised.wav"))
         crystalised = client.get("/api/music/library", params={"q": "crystalised"}).json()["tracks"][0]
         target.unlink()
@@ -150,7 +145,6 @@ def test_the_api_streams_a_scanned_track_with_ranges_and_its_cover_and_nothing_e
 
 
 class FakeSpotify:
-    """Spotify's token endpoint and search, as a MockTransport handler."""
 
     def __init__(self) -> None:
         self.token_forms: list[dict[str, list[str]]] = []
@@ -247,17 +241,15 @@ async def test_spotify_sign_in_uses_pkce_keeps_tokens_in_the_store_and_refreshes
     assert form["code_verifier"] == [verifier] and form["code"] == ["the-code"] and "client_secret" not in form
     assert account.connected
     stored = store.get(DEFAULT_OWNER, "spotify")
-    assert stored is not None and "access-1" not in repr(stored)  # a SecretStr: never in a repr or log
-    # The state is single use.
+    assert stored is not None and "access-1" not in repr(stored)
     with pytest.raises(SpotifyError):
         await account.finish("the-code", query["state"])
 
     assert await account.access_token() == ("access-1", clock.now + 3600)
-    clock.now += 3600 - 30  # inside the refresh margin
+    clock.now += 3600 - 30
     token, _ = await account.access_token()
     assert token == "access-2" and spotify_api.token_forms[-1]["grant_type"] == ["refresh_token"]
     assert spotify_api.token_forms[-1]["refresh_token"] == ["refresh-1"]
-    # The refresh token is kept when Spotify does not send a new one.
     clock.now += 3600
     assert (await account.access_token())[0] == "access-3"
 
@@ -302,7 +294,6 @@ def test_the_spotify_routes_sign_in_and_hand_the_app_a_token(music_dir: Path) ->
         assert client.get("/api/music/status").json()["spotifyConnected"] is False
 
 
-
 def test_the_app_sets_the_spotify_client_id_when_the_environment_does_not(music_dir: Path) -> None:
     spotify_api = FakeSpotify()
     client_id = "0123456789abcdef0123456789abcdef"
@@ -319,12 +310,10 @@ def test_the_app_sets_the_spotify_client_id_when_the_environment_does_not(music_
         assert query["client_id"] == [client_id]
         assert client.get("/api/music/spotify/callback", params={"code": "c", "state": query["state"][0]}).status_code == 200
         assert client.get("/api/music/status").json()["spotifyConnected"] is True
-        # Another Spotify app: the old app's sign-in is forgotten.
         client.put("/api/music/spotify/client", json={"clientId": "f" * 32})
         assert client.get("/api/music/status").json()["spotifyConnected"] is False
         cleared = client.delete("/api/music/spotify/client").json()
         assert cleared["spotifyConfigured"] is False
-        # Without the app's token (the agent's sandbox), it cannot be changed.
         client.headers.pop("x-osmo-desktop-token")
         assert client.put("/api/music/spotify/client", json={"clientId": client_id}).status_code in (401, 403)
 
@@ -400,7 +389,6 @@ def test_the_voice_model_plays_music_in_the_app_and_hears_what_it_plays(grok: Fa
         assert command["action"] == "play" and command["tracks"][0]["title"] == "Kerala"
         assert tool_output(grok)["requested"] == "Kerala by Bonobo"
 
-        # The app reports its player; the next status reads it.
         ws.send_text(json.dumps({"type": "music.state", "playing": True, "track": command["tracks"][0], "positionMs": 5000, "volume": 70}))
         say(grok, "What's playing?")
         call(grok, "music_status", {}, "m2", "r2")

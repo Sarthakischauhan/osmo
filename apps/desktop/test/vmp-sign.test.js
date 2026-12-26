@@ -10,7 +10,6 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 test('the app is packaged on castLabs ECS with Widevine, and afterPack VMP-signs it before code signing', () => {
   assert.equal(pkg.devDependencies.electron, 'github:castlabs/electron-releases#v45.2.1+wvcus');
   assert.equal(pkg.build.electronVersion, '45.2.1+wvcus');
-  // electron-builder 26 appends the release tag (v45.2.1+wvcus) itself: a mirror ending in /v asked for vv45.2.1+wvcus.
   assert.equal(pkg.build.electronDownload.mirror, 'https://github.com/castlabs/electron-releases/releases/download/');
   assert.equal(pkg.build.afterPack, 'scripts/vmp-sign.cjs');
 });

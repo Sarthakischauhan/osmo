@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { Fetcher } from "./usage";
 
-/** The editor's side of `/api/vault` (osmo_server/notes/api.py): the user's own reads and saves. */
 export const vaultListSchema = z.object({ vaults: z.array(z.object({ name: z.string(), root: z.string() })) });
 export const noteEntrySchema = z.object({ vault: z.string(), path: z.string(), title: z.string(), modified: z.number(), size: z.number(), tags: z.array(z.string()).default([]) });
 export const noteHitSchema = z.object({ vault: z.string(), path: z.string(), title: z.string(), snippet: z.string(), tags: z.array(z.string()).default([]) });
@@ -20,7 +19,6 @@ export type NoteEntry = z.infer<typeof noteEntrySchema>;
 export type NoteHit = z.infer<typeof noteHitSchema>;
 export type Note = z.infer<typeof noteSchema>;
 
-/** Parse just frontmatter tags; supports YAML inline and dash-list forms. */
 export function frontmatterTags(markdown: string): string[] {
   const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
   if (!match) return [];
@@ -31,7 +29,6 @@ export function frontmatterTags(markdown: string): string[] {
   const values = raw.startsWith("[") && raw.endsWith("]")
     ? raw.slice(1, -1).split(",")
     : raw ? [raw] : [];
-  // Consume dash-list items until the first non-list line.
   const items = raw === "" ? [] as string[] : values;
   if (raw === "") for (const line of lines.slice(index + 1)) {
     const item = /^[ \t]*-[ \t]+(.+?)[ \t]*$/.exec(line);
@@ -42,7 +39,6 @@ export function frontmatterTags(markdown: string): string[] {
     .filter((tag) => tag.length > 0 && tag.length <= 64))].slice(0, 32);
 }
 
-/** Update only the tags frontmatter field, preserving all other metadata and body. */
 export function withFrontmatterTags(markdown: string, tags: string[]): string {
   const clean = [...new Set(tags.map((tag) => tag.trim().replace(/^#/, ""))
     .filter((tag) => /^[\p{L}\p{N}_/-]{1,64}$/u.test(tag)))].slice(0, 32);
@@ -64,7 +60,6 @@ export function withFrontmatterTags(markdown: string, tags: string[]): string {
 }
 
 export type NoteReference = { kind: "chat" | "automation" | "event"; id: string };
-/** Stable IDs written as wiki-links in note text, e.g. [[chat:abc123]]. */
 export function noteReferences(text: string): NoteReference[] {
   const matches = text.matchAll(/\[\[(chat|automation|event):([a-zA-Z0-9_-]{1,128})\]\]/g);
   const seen = new Set<string>();
@@ -116,7 +111,6 @@ export function vaultApi(fetcher: Fetcher = browserFetch) {
 
 export type VaultApi = ReturnType<typeof vaultApi>;
 
-/** A note path for a title the user typed: kept inside the vault (no leading slash, no `..`) and ending in .md. */
 export function notePath(input: string): string | undefined {
   const parts = input
     .trim()
@@ -129,7 +123,6 @@ export function notePath(input: string): string | undefined {
   return [...parts, last.toLowerCase().endsWith(".md") ? last : `${last}.md`].join("/");
 }
 
-/** A snippet's `[match]` marks as text runs, so the list can bold them without HTML. */
 export function snippetRuns(snippet: string): { text: string; hit: boolean }[] {
   return snippet
     .split(/(\[[^\]]*\])/)

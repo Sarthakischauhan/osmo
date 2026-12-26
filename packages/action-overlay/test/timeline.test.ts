@@ -42,7 +42,7 @@ describe("travel", () => {
   it("takes longer for longer moves, and no time for none", () => {
     expect(travelDuration(0)).toBe(0);
     expect(travelDuration(400)).toBeGreaterThan(travelDuration(50));
-    expect(travelDuration(5000)).toBe(travelDuration(9000)); // capped
+    expect(travelDuration(5000)).toBe(travelDuration(9000));
   });
 
   it("starts and ends exactly on its endpoints", () => {

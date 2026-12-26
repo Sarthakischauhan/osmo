@@ -26,11 +26,8 @@ import {
 
 export interface CalendarViewProps {
   api?: CalendarApi;
-  /** "Now" for the grid (screenshots and tests); the clock otherwise. */
   now?: Date;
-  /** An automation to show first (Tasks opens the calendar on the automation that started a task). */
   focus?: string;
-  /** Open the conversation of a task an automation started. */
   onOpenTask?: (threadId: string) => void;
 }
 
@@ -40,12 +37,10 @@ type Selection =
   | { kind: "new-event"; at: Date; end?: Date }
   | { kind: "new-automation"; at: Date; end?: Date; eventId?: string };
 
-/** A drag down a day column: where it started and where the pointer is, in minutes past the grid's first hour. */
 type Drag = { day: number; anchor: number; current: number };
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const GRID_HOURS = GRID_LAST_HOUR - GRID_FIRST_HOUR;
-/** Clicks on the grid snap to half hours. */
 const SLOT_MINUTES = 30;
 const zoneName = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const when = (iso: string | null | undefined) =>
@@ -59,10 +54,8 @@ function hourLabel(hour: number): string {
 
 const clock = (date: Date) => date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-/** The start of the next whole hour, for the toolbar's New buttons. */
 const nextHour = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours() + 1);
 
-/** The week grid from GUI's calendar-week mockup, with the selected event's or automation's detail on the right. */
 export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: CalendarViewProps) {
   const api = useMemo(() => given ?? calendarApi(), [given]);
   const [now, setNow] = useState(() => fixedNow ?? new Date());
@@ -85,13 +78,11 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
     if (occurrence) setSelected({ kind: "event", occurrence });
   }, [focus, occurrences]);
   const [error, setError] = useState<string>();
-  // The grid stretches to the window; hours are at least HOUR_PX tall and grow with the space.
   const bodyRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const [hourPx, setHourPx] = useState(HOUR_PX);
   const [hover, setHover] = useState<{ day: number; at: Date }>();
   const [drag, setDrag] = useState<Drag>();
-  // A drag that covered more than one slot already made the event; the click that ends it must not move it.
   const dragged = useRef(false);
 
   useEffect(() => {
@@ -102,7 +93,6 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
     return () => observer.disconnect();
   }, []);
 
-  // Stacked under the grid on narrow windows, the card may be off screen when a slot is picked.
   useEffect(() => {
     if (selected) detailRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [selected]);
@@ -138,7 +128,6 @@ export function CalendarView({ api: given, now: fixedNow, focus, onOpenTask }: C
   };
   const hourLabels = Array.from({ length: GRID_HOURS + 1 }, (_, i) => GRID_FIRST_HOUR + i).filter((hour) => hourPx >= 44 || hour % 2 === 0);
 
-  /** The half-hour slot under the pointer in a day column. */
   const slotAt = (event: MouseEvent<HTMLElement>, day: Date): Date => {
     const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
     const minutes = Math.floor((y / hourPx) * (60 / SLOT_MINUTES)) * SLOT_MINUTES;

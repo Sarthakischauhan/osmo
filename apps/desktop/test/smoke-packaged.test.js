@@ -30,7 +30,6 @@ test('every window has a readiness check, and each needs its preload bridge', ()
   assert.deepEqual(Object.keys(READY), Object.keys(WINDOWS));
   assert.match(READY.workspace, /window\.osmoDesktop !== undefined/);
   assert.match(READY.orb, /osmo-orb-window/);
-  // The audio window renders nothing into #root: it only runs the microphone and speakers over window.osmoAudio.
   assert.match(READY.audio, /window\.osmoAudio !== undefined/);
   assert.doesNotMatch(READY.audio, /childElementCount/);
 });
@@ -40,7 +39,6 @@ test('the overlay window is up once its renderer booted, with or without WebGL, 
   assert.match(READY.overlay, /osmo-overlay-window/);
   assert.match(READY.overlay, /\['webgl', 'unsupported'\]\.includes\(document\.documentElement\.dataset\.overlay\)/);
   assert.equal(REPORT.overlay, 'document.documentElement.dataset.overlay');
-  // The readiness checks are plain page expressions: they hold on a page that booted either way, and not before.
   const check = (dataset, win = { osmoOverlay: {} }) => new Function('document', 'window', `return ${READY.overlay}`)(
     { readyState: 'complete', documentElement: { classList: { contains: name => name === 'osmo-overlay-window' }, dataset } }, win);
   assert.equal(check({ overlay: 'webgl' }), true);

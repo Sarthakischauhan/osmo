@@ -2,7 +2,6 @@ import type { CSSProperties } from "react";
 import { type CaptionStepStatus, type LiveCaption, PHASE_LABEL, captionPhase, captionWords } from "./captionModel";
 import type { OrbMode } from "./orbVisual";
 
-/** Words after this many appear together, so a long question never takes seconds to read in. */
 const STAGGERED_WORDS = 28;
 
 function StepMark({ status }: { status: CaptionStepStatus }) {
@@ -40,15 +39,9 @@ const STATUS_TEXT: Record<CaptionStepStatus, string> = { active: "in progress", 
 
 export interface LiveCaptionProps {
   caption: LiveCaption;
-  /** The orb's mode, for the headline. */
   mode: OrbMode;
 }
 
-/**
- * The caption beside the floating orb: a headline for where the turn is, the user's question read in word by word as
- * its transcript lands, the steps Osmo takes as they start and finish, and the tail of what it is saying. It draws
- * only what it is given.
- */
 export function LiveCaptionView({ caption, mode }: LiveCaptionProps) {
   const phase = captionPhase(caption, mode);
   const words = captionWords(caption.question);
@@ -67,7 +60,6 @@ export function LiveCaptionView({ caption, mode }: LiveCaptionProps) {
           </span>
         </p>
       ) : (
-        // Keyed by the utterance and its text: the final transcript replaces any partial one and reads in afresh.
         <p key={`${caption.key}:${caption.question}`} className="orb-live-question" data-pending={caption.pending || undefined}>
           {words.map((word, i) => (
             <span key={i} className="orb-live-word" style={{ "--i": Math.min(i, STAGGERED_WORDS) } as CSSProperties}>

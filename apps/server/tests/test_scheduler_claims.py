@@ -20,7 +20,6 @@ NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 
 
 class GatedAgent(FakeAgent):
-    """Starts a task only when the test opens the gate, so the test can act while a run is starting."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -32,7 +31,6 @@ class GatedAgent(FakeAgent):
 
 
 class DyingAgent(FakeAgent):
-    """Starts the task, then the server is killed before the scheduler hears back."""
 
     async def start_task(self, title: str, task: str) -> AgentRunRecord | str:
         await super().start_task(title, task)
@@ -64,7 +62,7 @@ def test_a_deleted_automation_is_not_brought_back_by_the_run_that_was_starting()
 
     back, runs = asyncio.run(scenario())
     assert back is None
-    assert runs == ["started"]  # the task that had already been asked for is still on record
+    assert runs == ["started"]
 
 
 def test_an_edit_made_while_a_run_starts_is_kept() -> None:
@@ -115,7 +113,6 @@ def test_a_due_time_is_claimed_once() -> None:
     due = automation.nextRunAt
     assert due is not None
     assert store.claim(automation, due, NOW + timedelta(days=1), clock.now, "started", "starting") is not None
-    # The same pass's stale copy, or another server on the same file: the claim is gone either way.
     assert store.claim(automation, due, NOW + timedelta(days=1), clock.now, "started", "starting") is None
     fresh = store.automation(automation.id)
     assert fresh is not None
@@ -127,8 +124,8 @@ def test_replanning_keeps_a_run_that_is_due_and_has_not_fired() -> None:
     agent = FakeAgent()
     scheduler = scheduler_for(store, clock, agent)
     automation = due_automation(store)
-    clock.now = NOW + timedelta(seconds=30)  # due, well inside MISSED_GRACE; the scheduler has not looked yet
-    scheduler.replan()  # an event was added, or automations resumed
+    clock.now = NOW + timedelta(seconds=30)
+    scheduler.replan()
     kept = store.automation(automation.id)
     assert kept is not None and kept.nextRunAt == automation.nextRunAt
     asyncio.run(scheduler.tick())

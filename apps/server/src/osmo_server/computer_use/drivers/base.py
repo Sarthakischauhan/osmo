@@ -14,25 +14,21 @@ from osmo_server.computer_use.screen import Observation
 
 
 class Unsure(RuntimeError):
-    """The driver cannot decide this step with confidence: the pilot asks the next driver."""
+    pass
 
 
 class Driver(Protocol):
     name: str
 
     def wants_image(self, screen: Observation) -> bool:
-        """Whether this step needs a screenshot (the pilot takes one and sets `screen.image`)."""
         ...
 
     async def decide(self, goal: Goal, screen: Observation, history: Sequence[str]) -> Decision:
-        """The next step toward `goal` on `screen`; `history` is what was done so far, in words. Raises `Unsure`."""
         ...
 
 
 @dataclass
 class DriverContext:
-    """What drivers may use. `model` names the model the `model` driver asks (provider:model), resolved per run;
-    `prepare` connects a provider before a call (ModelAccess.prepare)."""
 
     http: httpx.AsyncClient
     registry: ModelRegistry

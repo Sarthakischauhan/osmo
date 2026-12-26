@@ -6,34 +6,26 @@
 //   ?theme=dark|light   ?reduced=1   ?cursor=arrow|buddy
 import { CLICK_LEAD_MS, INPUT_LEAD_MS, createActionOverlay, type OverlayAction, type Point, type Rect } from "../src/index";
 import { CAT, CELEBRATION, MAGNIFIER, OCTOPUS, PAPER_PLANE, RAMEN, ROCKET, WEATHER, WIFI_HOUSE } from "./drawings";
-// Only to pick frames worth a screenshot and keep the fake desktop in step with the overlay.
 import { FLIGHT_MAX_MS, LOOK_MS, TRAVEL_MAX_MS, keyTiming, scrollDuration, typingTiming } from "../src/timeline";
 
 const MESSAGE = "Book a table for two at 7pm";
 const TYPING = typingTiming(Array.from(MESSAGE).length);
-/** Typed text is fully showing this long after the type action plays. */
 const TYPED_MS = INPUT_LEAD_MS + TYPING.revealMs;
-/** A click's press has always landed by then (travel is capped), so the ripple is up. */
 const PRESSED_MS = TRAVEL_MAX_MS + 70;
 const KEYS = ["command", "enter"];
 const KEY_TIMING = keyTiming(KEYS.length);
-const SCROLL_AMOUNT = -5; // negative scrolls down, as the desktop app sends it
+const SCROLL_AMOUNT = -5;
 
 interface Step {
-  /** When the action plays, ms from the start of the scene. */
   at: number;
-  /** Built when it plays, so coordinates come from where the controls are on screen right then. */
   action: () => OverlayAction;
 }
 
 interface Scene {
   duration: number;
   steps: Step[];
-  /** Named moments worth a screenshot, ms from the start of the scene. */
   frames: Record<string, number>;
-  /** Puts the fake desktop in its state at time t (field text, focus, scroll), so it agrees with the overlay. */
   apply?: (t: number) => void;
-  /** The cursor this scene shows (?cursor= overrides it). */
   cursor?: "arrow" | "buddy";
 }
 
@@ -56,28 +48,23 @@ const dinnerChat = $("chat-dinner");
 const notesList = $("notes-list");
 const bubbles = $("bubbles");
 
-/** The center of an element as a point on the full-window overlay. */
 function centerOf(element: HTMLElement): Point {
   const rect = element.getBoundingClientRect();
   return { x: (rect.left + rect.width / 2) / window.innerWidth, y: (rect.top + rect.height / 2) / window.innerHeight };
 }
-/** A point near the left of the field, where the caret would be. */
 function caretOf(element: HTMLElement): Point {
   const rect = element.getBoundingClientRect();
   return { x: (rect.left + 40) / window.innerWidth, y: (rect.top + rect.height / 2) / window.innerHeight };
 }
 
-/** An element's box as a rect on the full-window overlay. */
 function rectOf(element: HTMLElement): Rect {
   const r = element.getBoundingClientRect();
   return { x: r.left / window.innerWidth, y: r.top / window.innerHeight, w: r.width / window.innerWidth, h: r.height / window.innerHeight };
 }
-/** A point at fractions (fx, fy) across an element's box. */
 function pointIn(element: HTMLElement, fx: number, fy: number): Point {
   const r = element.getBoundingClientRect();
   return { x: (r.left + r.width * fx) / window.innerWidth, y: (r.top + r.height * fy) / window.innerHeight };
 }
-/** Screen px to an overlay point. */
 const at = (x: number, y: number): Point => ({ x: x / window.innerWidth, y: y / window.innerHeight });
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -112,7 +99,6 @@ function resetDesktop() {
 
 const clickFrames = { travel: 120, press: PRESSED_MS, label: TRAVEL_MAX_MS + 650 };
 
-// The sequence: click the field, type the message, click Send.
 const SEQ_TYPE_AT = CLICK_LEAD_MS + 700;
 const SEQ_SEND_AT = SEQ_TYPE_AT + TYPED_MS + 500;
 
@@ -180,12 +166,7 @@ const scenes: Record<string, Scene> = {
   },
 };
 
-// ---------------------------------------------------------------------------------------------- annotations
-// Clicky-style teaching: the agent points, rings, draws and lays diagrams and charts over the page without touching it.
-
-/** A point's flight is over by FLIGHT_MAX_MS; its bubble is fully in ~350 ms after that. */
 const POINTED_MS = FLIGHT_MAX_MS + 450;
-/** Mid-flight of a point (every flight takes at least 450 ms). */
 const MID_FLIGHT_MS = 260;
 
 const pointScene = (cursor?: "buddy"): Scene => ({
@@ -198,7 +179,6 @@ const pointScene = (cursor?: "buddy"): Scene => ({
   frames: { flight: 1800 + MID_FLIGHT_MS, bubble: 1800 + POINTED_MS },
 });
 
-/** A check mark beside a point and a loose loop round it, as freehand strokes in screen px. */
 function sketchStrokes(): Point[][] {
   const r = patioBubble.getBoundingClientRect();
   const x = r.right + 26;
@@ -211,7 +191,6 @@ function sketchStrokes(): Point[][] {
     [x + 30, y - 10],
     [x + 38, y - 20],
   ].map(([px, py]) => at(px!, py!));
-  // A wavy underline under the bubble, like a pen scribbling emphasis.
   const wave = Array.from({ length: 25 }, (_, i) => at(r.left + (r.width * i) / 24, r.bottom + 9 + Math.sin(i * 0.9) * 3.5));
   return [wave, check];
 }
@@ -277,7 +256,6 @@ const chartScene = (chart: "bar" | "line" | "pie"): Scene => ({
   frames: { building: 600, drawn: 2600 },
 });
 
-// The teaching sequence: point at the chat, ring what was asked, arrow it to the reply field, then explain the flow.
 const TEACH_RING_AT = 1700;
 const TEACH_ARROW_AT = 2900;
 const TEACH_DIAGRAM_AT = 4200;
@@ -398,7 +376,6 @@ function start() {
     clock = frozenAt;
     scene.apply?.(frozenAt);
     overlay.renderAt(frozenAt);
-    // Two frames later the drawn frame is on screen.
     void nextFrame()
       .then(nextFrame)
       .then(() => {
@@ -428,6 +405,5 @@ function start() {
   }
 }
 
-// Controls are measured when actions play, so wait for the stylesheet and layout.
 if (document.readyState === "complete") start();
 else window.addEventListener("load", start, { once: true });

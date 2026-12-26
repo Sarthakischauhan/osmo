@@ -43,7 +43,6 @@ class WidgetButton(_Strict):
     label: str = Field(min_length=1, max_length=80)
 
 
-# A card image may travel inline as base64 (a data: URL); any other image must be a web URL.
 DataImageUrl = Annotated[str, StringConstraints(pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$")]
 
 
@@ -84,8 +83,6 @@ class Series(_Strict):
 
 
 class ChartProps(_Strict):
-    """line, bar and area draw every series against the x labels of the longest one; pie is a donut with one slice
-    per point of the first series (zero and below are left out). `unit` goes with every value ("$" before it)."""
 
     kind: Literal["line", "bar", "area", "pie"]
     title: str | None = Field(default=None, min_length=1, max_length=80)
@@ -96,16 +93,13 @@ class ChartProps(_Strict):
 class HtmlProps(_Strict):
     html: str = Field(min_length=1, max_length=100_000)
     title: str | None = Field(default=None, min_length=1, max_length=80)
-    # The ids the frame may send back (osmo.action / data-osmo-action); a tap on any other id is dropped.
     actions: list[WidgetButton] | None = Field(default=None, max_length=8)
 
 
-# A share of the page's viewport, across or down (0 to 1).
 Fraction = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 class PageBox(_Strict):
-    """An element's box on the page, as fractions of the viewport."""
 
     x: Fraction
     y: Fraction
@@ -114,9 +108,6 @@ class PageBox(_Strict):
 
 
 class BrowserAgent(_Strict):
-    """What the agent just did in its browser, for the widget to draw over the page: where (`x`, `y`, or the `box`
-    of the element typed into), what (`label`) and what was typed (`text`; never a secret, which the agent cannot
-    type). `seq` counts the browser's actions, so a new one replays its click ripple."""
 
     kind: Literal["click", "type", "scroll", "key", "open", "hover"]
     seq: int = Field(ge=0)
@@ -128,7 +119,6 @@ class BrowserAgent(_Strict):
 
 
 class BrowserTab(_Strict):
-    """One of the agent browser's tabs, for the widget's tab strip (`active`: the one it shows)."""
 
     id: int = Field(ge=1)
     title: str = Field(max_length=80)
@@ -137,15 +127,12 @@ class BrowserTab(_Strict):
 
 
 class BrowserDialog(_Strict):
-    """A confirm or prompt the page opened that waits for the agent (or the user)."""
 
     kind: Literal["confirm", "prompt"]
     message: str = Field(max_length=300)
 
 
 class BrowserBlock(_Strict):
-    """A bot check or block the site put in the agent's way: what it is (`kind`), whose it is (`by`), a plain `reason`,
-    and whether the agent is waiting for the user to get past it (`waiting`, after browser_handoff)."""
 
     kind: Literal["challenge", "captcha", "blocked"]
     by: str = Field(min_length=1, max_length=60)
@@ -154,7 +141,6 @@ class BrowserBlock(_Strict):
 
 
 class BrowserSaveLogin(_Strict):
-    """An offer to save the login the user just signed in with (`id` answers it): the site and user name only."""
 
     id: str = Field(min_length=1, max_length=40)
     host: str = Field(min_length=1, max_length=253)
@@ -163,10 +149,6 @@ class BrowserSaveLogin(_Strict):
 
 
 class BrowserProps(_Strict):
-    """The agent browser: `frame` is the latest screencast frame, `url` the page it shows, `rule` the user's
-    site rule for that page (allow, ask or deny), `control` who drives it (the user after Take over), `agent`
-    the agent's last action on the page, `tabs` its tabs when it has more than one, and `dialog` a confirm or
-    prompt the page is waiting on, `block` a bot check or block page in the agent's way."""
 
     status: Literal["live", "ended"]
     url: str | None = None
@@ -184,7 +166,6 @@ class AgendaItem(_Strict):
     time: str = Field(min_length=1, max_length=20)
     title: str = Field(min_length=1, max_length=200)
     state: Literal["past", "now", "upcoming"] = "upcoming"
-    # A short tag on the right (e.g. "done", "now", "automation").
     tag: str | None = Field(default=None, max_length=24)
 
 
@@ -195,7 +176,6 @@ class AgendaFooter(_Strict):
 
 
 class AgendaProps(_Strict):
-    """A day (or a few) of the local calendar, drawn by calendar_events with show=true (calendar.py)."""
 
     title: str = Field(min_length=1, max_length=80)
     subtitle: str | None = Field(default=None, max_length=80)
@@ -245,7 +225,6 @@ def widget_props(widget: Widget) -> dict[str, Any]:
 
 
 def describe_widget(widget: Widget) -> str:
-    """One line telling the model what is now on screen (the `shown` result)."""
     if isinstance(widget, CardWidget):
         buttons = widget.props.actions
         return f'card "{widget.props.title}"' + (f" with {len(buttons)} buttons" if buttons else "")
@@ -307,43 +286,32 @@ UPDATE_WIDGET_PARAMETERS: dict[str, Any] = {
 }
 
 
-# Sink event carrying a `widget.render` or `widget.update` wire event.
 OSMO_WIDGET = "osmo.widget"
-# Sink event carrying a fenced markdown code block to append to the assistant message.
-# Widgets remembered for taps and updates (LRU across all sessions).
 WIDGETS_MAX = 512
 
 
 class WidgetBoard:
-    """Every widget shown recently, by id. Ids are unique across sessions: the browser keeps
-    earlier widgets on screen when a new session starts."""
 
     def __init__(self, max_widgets: int = WIDGETS_MAX) -> None:
         self.max_widgets = max_widgets
         self.widgets: OrderedDict[str, Widget] = OrderedDict()
-        # Widgets the user already answered: a widget takes one answer, so a replayed or forged tap is dropped.
         self.answered: set[str] = set()
 
     def get(self, widget_id: str) -> Widget | None:
-        """The widget shown as `widget_id`, if it is still remembered."""
         return self.widgets.get(widget_id)
 
     def answer(self, widget_id: str) -> bool:
-        """Record the user's answer to `widget_id`; False when it was already answered (or is unknown)."""
         if widget_id not in self.widgets or widget_id in self.answered:
             return False
         self.answered.add(widget_id)
         return True
 
     def add(self, widget: Widget) -> str:
-        # A fresh uuid per render: unique within and across sessions, so an update can only
-        # reach its own widget.
         widget_id = f"w-{uuid.uuid4().hex}"
         self.put(widget_id, widget)
         return widget_id
 
     def put(self, widget_id: str, widget: Widget) -> None:
-        """Remember `widget` as `widget_id`, forgetting the oldest past `max_widgets`."""
         self.widgets[widget_id] = widget
         self.widgets.move_to_end(widget_id)
         while len(self.widgets) > self.max_widgets:
@@ -352,13 +320,11 @@ class WidgetBoard:
 
 
 def render_event(board: WidgetBoard, widget: Widget) -> WidgetRender:
-    """Put `widget` on the board; the event that shows it on the canvas."""
     widget_id = board.add(widget)
     return WidgetRender(widget=RenderedWidget(id=widget_id, type=widget.type, props=widget_props(widget)))
 
 
 async def show(board: WidgetBoard, sink: EventSink, widget: Widget) -> str:
-    """Put `widget` on the board and the canvas; returns the tool result for the model."""
     event = render_event(board, widget)
     await sink.emit(OSMO_WIDGET, event.model_dump(mode="json"))
     return json.dumps({"shown": describe_widget(widget), "id": event.widget.id})

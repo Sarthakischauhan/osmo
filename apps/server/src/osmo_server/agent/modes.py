@@ -38,13 +38,11 @@ RUN_MODES: tuple[RunMode, ...] = get_args(RunMode)
 
 
 def run_mode(metadata: Mapping[str, object]) -> RunMode:
-    """The mode a run's metadata names; `default` when it names none (or one this server does not know)."""
     mode = metadata.get(MODE)
     return mode if mode in RUN_MODES else "default"
 
 
 class ModeExecutor(RunExecutor):
-    """Builds each run's harness with its mode's config (agent/modes.py)."""
 
     def __init__(self, configs: Mapping[RunMode, ServerConfig]) -> None:
         super().__init__(configs["default"])
@@ -55,14 +53,11 @@ class ModeExecutor(RunExecutor):
         return self.executors.get(mode, self.executors["default"]).build(run_id, submission, sink)
 
     async def run(self, harness: CoreHarness, run_id: str, submission: RunSubmission) -> None:
-        # Set before the harness starts, so every tool call of the run (tasks copy the context) sees it.
         RUN_ID.set(run_id)
         await super().run(harness, run_id, submission)
 
 
 class ToolAddon(Addon):
-    """Gives a harness tools its parent does not have (a child's tools are otherwise picked from the parent's). One
-    add-on for all of them: a harness takes each add-on name once."""
 
     name = "osmo_tool"
 
@@ -75,11 +70,8 @@ class ToolAddon(Addon):
 
 
 def computer_subagent(tools: Sequence[Tool], system_prompt: str, addons: Callable[[], Sequence[Addon]]) -> SubagentAddon:
-    """A default run's `spawn_agent`: every child is the computer preset (its prompt and its tools alone: the computer
-    tool and screen_draw), with `addons()` (the parent run's approvals and run link)."""
 
     def configure(**_: Any) -> ChildConfig:
-        # No parent tools (tool_names is empty): the preset's tools come by add-on, so the parent need not have them.
         return ChildConfig(system_prompt=system_prompt, tool_names=(), addons=[ToolAddon(*tools), *addons()])
 
     return SubagentAddon(configure=configure)

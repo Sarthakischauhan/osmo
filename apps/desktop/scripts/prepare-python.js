@@ -8,8 +8,6 @@ import { fileURLToPath } from 'node:url';
 const desktop = fileURLToPath(new URL('../', import.meta.url));
 const server = path.resolve(desktop, '../server');
 const runtime = path.join(desktop, 'build/python');
-// The runtime is rebuilt only when what it installs changes (core_server is a PyPI dependency, so it is part of it). The
-// server sources ship separately and come first on PYTHONPATH, so their code changes need no rebuild. sign-python.js keeps its own stamp in the runtime.
 const stamp = path.join(runtime, '.osmo-inputs');
 const inputs = [path.join(server, 'requirements.txt'), path.join(server, 'pyproject.toml'), fileURLToPath(import.meta.url)];
 const key = `${process.platform}-${process.arch}-${inputs.reduce((hash, file) => hash.update(readFileSync(file)), createHash('sha256')).digest('hex')}`;
@@ -18,7 +16,6 @@ if (existsSync(stamp) && readFileSync(stamp, 'utf8') === key) {
   process.exit(0);
 }
 const run = (args) => execFileSync('uv', args, { cwd: server, stdio: 'inherit' });
-// Copy a standalone distribution, not a venv with links to the build machine's Python.
 run(['python', 'install', '3.12']);
 const sourcePython = execFileSync('uv', ['python', 'find', '--managed-python', '3.12'], { encoding: 'utf8' }).trim();
 const source = process.platform === 'win32' ? path.dirname(sourcePython) : path.dirname(path.dirname(sourcePython));
@@ -30,10 +27,8 @@ const site = path.join(runtime, process.platform === 'win32' ? 'Lib/site-package
 const temp = mkdtempSync(path.join(tmpdir(), 'osmo-requirements-'));
 try {
   const requirements = path.join(temp, 'requirements.txt');
-  // Install runtime dependencies without an editable path into the source checkout or dev tools.
   writeFileSync(requirements, readFileSync(path.join(server, 'requirements.txt'), 'utf8').replace(/^-e .*$/m, ''));
   run(['pip', 'install', '--python', python, '--target', site, '-r', requirements, '.[desktop]']);
-  // pip copies the whole package directory, a developer's .env with its API keys included: none may ship.
   for (const file of globSync('**/.env*', { cwd: site })) rmSync(path.join(site, file));
   execFileSync(python, ['-c', 'import ssl, certifi, dotenv, osmo_server, core_ai.voice; print("Bundled Python imports OK")'], { stdio: 'inherit', env: { ...process.env, PYTHONHOME: runtime } });
   writeFileSync(stamp, key);

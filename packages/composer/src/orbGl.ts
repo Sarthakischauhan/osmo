@@ -85,11 +85,9 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
 export interface OrbGl {
   draw(size: number, frame: OrbFrameState, mode: OrbMood): void;
   lost: () => boolean;
-  /** Drop GL objects and release the context; safe to call more than once. */
   dispose: () => void;
 }
 
-/** A WebGL context drawing the voice orb, or null when the canvas cannot do WebGL. */
 export function createOrbGl(canvas: HTMLCanvasElement): OrbGl | null {
   const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false, antialias: true });
   if (!gl) return null;
@@ -121,12 +119,10 @@ export function createOrbGl(canvas: HTMLCanvasElement): OrbGl | null {
     if (fs) gl.deleteShader(fs);
     return null;
   }
-  // Shaders are no longer needed once the program has linked.
   gl.deleteShader(vs);
   gl.deleteShader(fs);
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  // One triangle covering the clip square.
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);

@@ -52,13 +52,10 @@ def test_osmo_tools_follows_the_enabled_categories() -> None:
     assert tool_names("search, osmo") == {"web_search"} | osmo
 
 
-
 def test_the_voice_model_does_quick_things_and_the_agent_long_ones() -> None:
     from osmo_server.app import AGENT_TOOLS, VOICE_TOOLS
 
     shared = {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"}
-    # Search, notes and the calendar are on both sides; music and the voice are the voice model's;
-    # widgets, the browser and GitHub are the agent's; the computer is its computer subagent's (agent/modes.py).
     assert VOICE_TOOLS & AGENT_TOOLS == shared
     assert AGENT_TOOLS == {"render_widget", "update_widget", "screen_draw", "ask_user", "update_plan"} | BROWSER_TOOL_NAMES | GITHUB_TOOL_NAMES | shared
     assert {"set_voice"} | MUSIC_TOOL_NAMES | shared <= VOICE_TOOLS
@@ -70,7 +67,6 @@ def test_the_agent_asks_before_writing_notes_or_scheduling() -> None:
     from osmo_server.settings import DEFAULT_APPROVAL_TOOLS
     from osmo_server.turn_events import activity_label
 
-    # A run's ApprovalAddon holds the same tools a voice turn does, so the agent's writes still wait for the user.
     assert {"vault_write", "automation_create"} <= set(DEFAULT_APPROVAL_TOOLS)
     assert "web_search for facts" in AGENT_INSTRUCTIONS and "cannot use web search" not in AGENT_INSTRUCTIONS
     assert "vault_write" in AGENT_INSTRUCTIONS and "calendar_add_event" in AGENT_INSTRUCTIONS

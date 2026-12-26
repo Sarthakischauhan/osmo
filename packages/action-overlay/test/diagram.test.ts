@@ -19,8 +19,6 @@ import { ANNOTATION_FADE_MS, ANNOTATION_HOLD_MS } from "../src/timeline";
 import type { Annotation, DiagramEdge, DiagramNode, Point } from "../src/types";
 import { polylineLength } from "../src/vector";
 
-// There is no browser here: a 2D canvas that draws nothing and measures 6.5 px a character is enough to build the
-// scene, and three's geometry, lines and math all run in node.
 function stubContext(): unknown {
   return new Proxy({} as Record<string | symbol, unknown>, {
     get(t, p) {
@@ -48,7 +46,6 @@ vi.stubGlobal(
   },
 );
 
-// A stand-in for canvas text measurement: proportional to length and size.
 const measure = (text: string, size: number): number => text.length * size * 0.55;
 const target: Box = { x: 100, y: 80, w: 900, h: 520 };
 
@@ -64,7 +61,6 @@ function inside(p: Point, n: LaidNode, shrink: number): boolean {
   return p.x > n.x + shrink && p.x < n.x + n.w - shrink && p.y > n.y + shrink && p.y < n.y + n.h - shrink;
 }
 
-/** A small seeded PRNG so the random graphs are the same every run. */
 function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -92,7 +88,6 @@ function randomGraph(seed: number, n: number, m: number, acyclic: boolean): { no
   return { nodes, edges };
 }
 
-// The checks collect problems and assert once: thousands of separate expects are slow.
 function expectNoOverlaps(l: DiagramLayout): void {
   const bad: string[] = [];
   for (let i = 0; i < l.nodes.length; i++)
@@ -109,7 +104,6 @@ function expectFits(l: DiagramLayout, box: Box): void {
   expect(bad).toEqual([]);
 }
 
-/** No edge runs through a node other than at its own two ends. */
 function expectEdgesClearNodes(l: DiagramLayout): void {
   const bad: string[] = [];
   for (const e of l.edges) {
@@ -172,7 +166,6 @@ describe("node shapes", () => {
     expect(circle.w).toBe(circle.h);
     expect(circle.w).toBeGreaterThan(80);
     const diamond = nodeSize("diamond", [80, 60]);
-    // The label's rectangle (80 x 34) fits inside the rhombus: w0/W + h0/H <= 1.
     expect(80 / diamond.w + 34 / diamond.h).toBeLessThanOrEqual(1);
     const pill = nodeSize("pill", [80]);
     expect(pill.w).toBeGreaterThan(box.w);
@@ -200,7 +193,6 @@ describe("curve helpers", () => {
     );
     expect(pts[0]).toEqual({ x: 0, y: 0 });
     expect(pts[pts.length - 1]).toEqual({ x: 100, y: 100 });
-    // The corner itself is cut.
     expect(pts.some((p) => p.x === 100 && p.y === 0)).toBe(false);
   });
 
@@ -231,7 +223,6 @@ describe("layoutDiagram: layers", () => {
     expect([byId(l, "a").layer, byId(l, "b").layer, byId(l, "c").layer]).toEqual([0, 1, 2]);
     expect(byId(l, "a").cx).toBeLessThan(byId(l, "b").cx);
     expect(byId(l, "b").cx).toBeLessThan(byId(l, "c").cx);
-    // A plain chain runs straight.
     expect(byId(l, "a").cy).toBeCloseTo(byId(l, "c").cy, 3);
   });
 
@@ -247,7 +238,6 @@ describe("layoutDiagram: layers", () => {
     expect(byId(l, "c").layer).toBe(1);
     expect(byId(l, "b").cx).toBeCloseTo(byId(l, "c").cx);
     expect(Math.abs(byId(l, "b").cy - byId(l, "c").cy)).toBeGreaterThan(30);
-    // The merge sits level between the branches.
     expect(byId(l, "d").cy).toBeCloseTo((byId(l, "b").cy + byId(l, "c").cy) / 2, 3);
   });
 
@@ -270,7 +260,6 @@ describe("layoutDiagram: layers", () => {
     expect(byId(l, "b").cy).toBeCloseTo(byId(l, "c").cy);
     expect(byId(l, "c").cy).toBeLessThan(byId(l, "d").cy);
     expect(byId(l, "b").cx).not.toBeCloseTo(byId(l, "c").cx);
-    // Every node of a layer is below every node of the layer before it.
     for (const a of l.nodes) for (const b of l.nodes) if (b.layer === a.layer + 1) expect(b.y).toBeGreaterThan(a.y + a.h);
     expectEdgesClearNodes(l);
   });
@@ -279,7 +268,6 @@ describe("layoutDiagram: layers", () => {
     const nodes = nodesOf("r", "a", "b", "a1", "a2", "b1", "b2");
     const edges = [edge("r", "a"), edge("r", "b"), edge("b", "b1"), edge("a", "a1"), edge("b", "b2"), edge("a", "a2")];
     const l = layoutDiagram(nodes, edges, target, { measure });
-    // Children stay grouped under their own parent.
     const ys = (ids: string[]): number[] => ids.map((id) => byId(l, id).cy);
     const [a1, a2] = ys(["a1", "a2"]);
     const [b1, b2] = ys(["b1", "b2"]);
@@ -297,10 +285,8 @@ describe("layoutDiagram: cycles", () => {
     expect(backs).toHaveLength(1);
     const b = backs[0]!;
     expect(b.from).toBe("c");
-    // It leaves c going forward and comes back into a from behind, as every edge does.
     expect(b.points[0]!.x).toBeGreaterThanOrEqual(byId(l, "c").x + byId(l, "c").w - 0.5);
     expect(b.points[b.points.length - 1]!.x).toBeLessThanOrEqual(byId(l, "a").x + 0.5);
-    // Its lane is clear of every node.
     const top = Math.min(...l.nodes.map((n) => n.y));
     const bottom = Math.max(...l.nodes.map((n) => n.y + n.h));
     const lanePts = b.points.filter((p) => p.y < top - 1 || p.y > bottom + 1);
@@ -462,15 +448,12 @@ describe("layoutDiagram: timing", () => {
   });
 });
 
-// ------------------------------------------------------------------------------------------------- the scene
-
 const W = 1440;
 const H = 900;
 function testStage(reducedMotion = false, theme: "dark" | "light" = "dark"): Stage {
   return { width: W, height: H, dpr: 2, distance: cameraDistance(H), theme: THEMES[theme], reducedMotion, softDot: new THREE.Texture() };
 }
 
-/** Screen px of a world point, through the overlay's camera. */
 function project(stage: Stage, v: THREE.Vector3): Point {
   const cam = new THREE.PerspectiveCamera(FOV_DEGREES, W / H, 1, stage.distance * 4);
   cam.position.set(0, 0, stage.distance);
@@ -566,7 +549,7 @@ describe("DiagramEffect", () => {
     const pose = (e: DiagramEffect): number[] => internals(e).nodeParts.flatMap((p) => [...p.group.position.toArray(), ...p.group.scale.toArray()]);
     for (const t of [10, 250, 431, 777, 1200, 2500]) {
       a.update(t);
-      b.update(9999); // b has been drawn at another time first
+      b.update(9999);
       b.update(t);
       expect(pose(b)).toEqual(pose(a));
     }

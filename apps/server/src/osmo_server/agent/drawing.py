@@ -43,7 +43,6 @@ from osmo_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops
 from osmo_server.agent.link import RUN_ID, RUN_THREAD
 from osmo_server.agent.svg_code import CHARS_MAX, check_svg
 
-# The overlay's limits (ANNOTATION_LIMITS in packages/action-overlay/src/desktop.ts).
 LABEL_MAX = 120
 NODE_LABEL_MAX = 48
 STROKES_MAX = 24
@@ -56,15 +55,12 @@ SERIES_MAX = 5
 CHART_POINTS = 48
 HOLD_MIN_MS = 1000
 HOLD_MAX_MS = 30_000
-# What the desktop app takes of one annotation, as JSON (ANNOTATION_MAX_BYTES in apps/desktop/src/policy.js).
 ANNOTATION_MAX_BYTES = 64 * 1024
-# Coordinates go to the desktop app to this many decimals: a tenth of a pixel on a 5K screen, and a sketch stays small.
 PRECISION = 4
 MIN_SIZE = 0.002
 MIN_ARROW = 0.005
 CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
-# Why the desktop app did not show a drawing (overlay.annotate in apps/desktop/src/overlay.js), for the agent.
 NOT_SHOWN = {
     "overlay_off": "the user switched off agent drawings on screen (Osmo menu, Show agent actions on screen); explain in words",
     "computer_support_off": NOT_ENABLED,
@@ -77,7 +73,6 @@ def _unit(value: float) -> float:
 
 
 def _clean(value: str, limit: int) -> str:
-    """As the overlay draws it: control characters as spaces, trimmed, at most `limit` characters."""
     return CONTROL.sub(" ", value).strip()[:limit]
 
 
@@ -118,7 +113,6 @@ class Point(_Strict):
 
 
 class Rect(_Strict):
-    """A region, 0..1 of the screen from its top left; held to the screen, and refused when nothing of it is left."""
 
     x: Unit
     y: Unit
@@ -237,7 +231,6 @@ class DiagramAnnotation(_Strict):
 
 
 def _category(value: Any) -> Any:
-    """A chart's x as text: a year or a count given as a number reads the same."""
     if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
         return str(int(value)) if float(value).is_integer() else str(value)
     return value
@@ -254,7 +247,6 @@ class ChartSeries(_Strict):
 
 
 def thin(points: list[ChartPoint], limit: int = CHART_POINTS) -> list[ChartPoint]:
-    """At most `limit` evenly spaced points, the first and last kept (the overlay's own `thin`)."""
     if len(points) <= limit:
         return points
     return [points[round(i * (len(points) - 1) / (limit - 1))] for i in range(limit)]
@@ -283,7 +275,6 @@ annotation_adapter: TypeAdapter[Annotation] = TypeAdapter(Annotation)
 
 
 def annotation_payload(annotation: Annotation) -> dict[str, Any]:
-    """The annotation as the desktop app takes it (`{action: "annotate", annotation}`): the contract's field names."""
     payload: dict[str, Any] = annotation.model_dump(mode="json", by_alias=True, exclude_none=True)
     return payload
 
@@ -293,7 +284,6 @@ def _count(n: int, noun: str) -> str:
 
 
 def describe(annotation: Annotation) -> str:
-    """What was drawn, in a few words, for the agent."""
     if isinstance(annotation, PointAnnotation):
         return f"pointed at {annotation.label}" if annotation.label else f"pointed at ({annotation.x}, {annotation.y})"
     if isinstance(annotation, HighlightAnnotation):
@@ -404,7 +394,6 @@ When no other kind shows it, or a real picture would explain or delight more, wr
 
 
 class ScreenDrawTool(Tool):
-    """The agent's pen on the user's screen (see the module docstring)."""
 
     def __init__(self, desktops: Desktops) -> None:
         super().__init__(name="screen_draw", description=DESCRIPTION, parameters=PARAMETERS)
@@ -422,7 +411,6 @@ class ScreenDrawTool(Tool):
         desktop = self.desktops.get(RUN_THREAD.get())
         if desktop is None:
             return json.dumps({"error": NOT_ENABLED})
-        # Another run working on the screen keeps it: no drawing over its steps. A drawing does not take the screen.
         if (holder := self.desktops.holder) is not None and holder != RUN_ID.get():
             return json.dumps({"error": SCREEN_BUSY.format(holder=holder)})
         try:

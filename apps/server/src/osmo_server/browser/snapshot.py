@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-# Input `autocomplete` tokens of secrets (besides type=password), and what the agent is told they are.
 SENSITIVE_AUTOCOMPLETE = {
     "current-password": "password",
     "new-password": "password",
@@ -27,8 +26,6 @@ SENSITIVE_AUTOCOMPLETE = {
 
 @dataclass
 class NodeFacts:
-    """What the DOM snapshot knows of one node: its tag, its attributes, whether it holds typed text, and its box in
-    CSS pixels relative to the viewport (left, top, width, height), None when it is not laid out."""
 
     tag: str
     attributes: dict[str, str] = field(default_factory=dict)
@@ -36,7 +33,6 @@ class NodeFacts:
     box: tuple[float, float, float, float] | None = None
 
     def sensitive(self) -> str | None:
-        """What secret the node holds ("password", "one-time code", "card"), or None."""
         if self.tag == "INPUT" and self.attributes.get("type", "").lower() == "password":
             return "password"
         tokens = self.attributes.get("autocomplete", "").lower().split()
@@ -45,7 +41,6 @@ class NodeFacts:
 
 @dataclass
 class DomFacts:
-    """The main document's nodes by backend node id, and its viewport in CSS pixels (None when unknown)."""
 
     nodes: dict[int, NodeFacts]
     viewport: tuple[float, float] | None = None
@@ -55,10 +50,6 @@ class DomFacts:
 
 
 def parse_snapshot(snapshot: dict[str, Any], metrics: dict[str, Any] | None = None) -> DomFacts:
-    """The facts of the main document's nodes from a `DOMSnapshot.captureSnapshot` reply. `metrics` (Page.getLayoutMetrics)
-    turns layout boxes, which the snapshot gives in document coordinates and device pixels, into the viewport's CSS
-    pixels; without it boxes are left out. Frames other than the main document are skipped: their boxes are in their
-    own coordinates, and the accessibility tree read with them is the main frame's."""
     strings: list[str] = snapshot.get("strings") or []
     documents = snapshot.get("documents") or []
     if not documents:
@@ -96,7 +87,6 @@ def parse_snapshot(snapshot: dict[str, Any], metrics: dict[str, Any] | None = No
 
 
 def rare_strings(data: Any, strings: list[str]) -> dict[int, str]:
-    """A snapshot's RareStringData ({index: [...], value: [...]}) as {node index: string}."""
     if not isinstance(data, dict):
         return {}
     out: dict[int, str] = {}
@@ -107,7 +97,6 @@ def rare_strings(data: Any, strings: list[str]) -> dict[int, str]:
 
 
 def css_viewport(metrics: dict[str, Any] | None) -> tuple[float, float] | None:
-    """The layout viewport in CSS pixels, from Page.getLayoutMetrics."""
     viewport = (metrics or {}).get("cssLayoutViewport") or {}
     width, height = viewport.get("clientWidth"), viewport.get("clientHeight")
     if isinstance(width, (int, float)) and isinstance(height, (int, float)) and width > 0 and height > 0:
@@ -116,8 +105,6 @@ def css_viewport(metrics: dict[str, Any] | None) -> tuple[float, float] | None:
 
 
 def layout_scale(document: dict[str, Any], metrics: dict[str, Any] | None) -> tuple[float | None, tuple[float, float]]:
-    """How many snapshot units make one CSS pixel (the device pixel ratio, read off the two content widths), and the
-    page's scroll position in CSS pixels. (None, ...) when the metrics do not say."""
     if not metrics:
         return None, (0.0, 0.0)
     content = metrics.get("cssContentSize") or {}
@@ -126,7 +113,6 @@ def layout_scale(document: dict[str, Any], metrics: dict[str, Any] | None) -> tu
     scale = 1.0
     if isinstance(css_width, (int, float)) and css_width > 0 and isinstance(snapshot_width, (int, float)) and snapshot_width > 0:
         scale = float(snapshot_width) / float(css_width)
-    # Round to the ratios screens have (1, 1.25, 1.5, 2, 3): the two widths are rounded differently.
     scale = max(0.25, round(scale * 4) / 4)
     visual = metrics.get("cssVisualViewport") or {}
     layout = metrics.get("cssLayoutViewport") or {}

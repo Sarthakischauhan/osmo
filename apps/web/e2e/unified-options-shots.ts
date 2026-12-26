@@ -63,7 +63,6 @@ async function main() {
 
   const measured: Record<string, Metrics[]> = {};
   for (const ring of RINGS) {
-    // A plain string, so the bundler adds no helpers to code that runs in the page.
     measured[ring] = await page.evaluate<Metrics[]>(`[...document.querySelectorAll(${JSON.stringify(options(ring))})]
       .filter((el) => Number(getComputedStyle(el).opacity) > 0.05)
       .map((el) => {

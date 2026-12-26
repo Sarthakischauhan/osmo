@@ -25,18 +25,14 @@ from osmo_server.computer_use.screen import Observation
 log = logging.getLogger("symphony.computer_use.jev")
 
 TIMEOUT_S = 10.0
-# The choice question takes at most 255 options; one is "none".
 TARGETS_MAX = 254
 HISTORY_MAX = 8
-# How much of a web page's text Jev's state carries.
 PAGE_TEXT_MAX = 1500
-# How sure an answer must be to act on it (the probability of the chosen option, and the answer's confidence).
 ACT_PROBABILITY, ACT_CONFIDENCE = 0.55, 0.35
 DONE_PROBABILITY = 0.9
 TARGET_PROBABILITY = 0.5
 CONSEQUENTIAL = 0.5
 
-# The operations Jev chooses among, and what each does on the desktop.
 OPERATIONS: dict[str, str] = {
     "click": "Click the control chosen in `target`.",
     "type_text": "Type `text_to_type` into a text field: the one chosen in `target`, or the focused one. Only when text_to_type is given and that text is not in the field yet.",
@@ -53,7 +49,6 @@ OPERATIONS: dict[str, str] = {
     "done": "The goal is fully achieved on the screen right now.",
     "blocked": "The goal cannot be reached from here (the needed control is missing, an error shows, or the user must act).",
 }
-# Roles of the fields typing can go into: the desktop app's (macOS Accessibility) and a web page's (ARIA).
 TEXT_ROLES = frozenset({"textfield", "textarea", "searchfield", "combobox", "textbox", "searchbox", "spinbutton"})
 KEY_OPERATIONS: dict[str, list[str]] = {
     "press_enter": ["enter"],
@@ -96,7 +91,6 @@ class JevDriver:
             if not goal.text:
                 raise Unsure("there is no text to type, and Jev does not write")
             decision.op, decision.text = "type", goal.text
-            # Into the field Jev names, in one step (no click first), when it is sure which; else the focused one.
             decision.target = text_target(answers, screen)
         elif operation in KEY_OPERATIONS:
             decision.op, decision.keys = "key", KEY_OPERATIONS[operation]
@@ -122,7 +116,6 @@ class JevDriver:
         focused = screen.focused()
         return {
             "goal": goal.goal,
-            # Jev only needs to know there is text and what it starts with; it never sees all of it.
             "text_to_type": (goal.text[:200] + ("…" if len(goal.text) > 200 else "")) if goal.text else None,
             "app_to_open": goal.app or None,
             "url_to_open": goal.url or None,
@@ -171,9 +164,6 @@ class JevDriver:
 
 
 def operations(goal: Goal, screen: Observation) -> dict[str, str]:
-    """The operations that can be done for this goal on this screen: no typing without text to type, no opening an app
-    or a page that was not named, and no new-item shortcut on a web page. Fewer options, fewer dead ends: an operation
-    Jev picks that cannot be done would end the run."""
     left_out: set[str] = set()
     if not goal.text:
         left_out.add("type_text")
@@ -187,7 +177,6 @@ def operations(goal: Goal, screen: Observation) -> dict[str, str]:
 
 
 def text_target(answers: dict[str, Any], screen: Observation) -> str | None:
-    """The text field Jev chose to type into, when it is sure and the control is one; None means the focused field."""
     try:
         target, probability, _ = choice(answers, "target")
     except Unsure:
@@ -199,15 +188,12 @@ def text_target(answers: dict[str, Any], screen: Observation) -> str | None:
 
 
 def page(screen: Observation) -> dict[str, Any]:
-    """For a web page: that it is one, and its visible text (what the controls do not say: a result, an error)."""
     if screen.kind != "page":
         return {}
     return {"on_web_page": True, "page_text": screen.page[:PAGE_TEXT_MAX]}
 
 
 def video(screen: Observation) -> dict[str, Any]:
-    """What the screen stream saw, for Jev's state, when there is a stream: the screen is still moving (wait), the
-    last step changed nothing (try something else), or it changed only pixels no control shows (a canvas)."""
     facts: dict[str, Any] = {}
     if screen.moving is not None:
         facts["screen_still_changing"] = screen.moving
@@ -219,7 +205,6 @@ def video(screen: Observation) -> dict[str, Any]:
 
 
 def choice(answers: dict[str, Any], name: str) -> tuple[str, float, float]:
-    """A choice answer: the chosen option, its probability and the answer's confidence."""
     answer = answers.get(name)
     if not isinstance(answer, dict) or not isinstance(answer.get("choice"), str):
         raise Unsure(f"Jev did not answer {name}")
@@ -235,5 +220,4 @@ def choice(answers: dict[str, Any], name: str) -> tuple[str, float, float]:
 def noul(answers: dict[str, Any], name: str) -> float:
     answer = answers.get(name)
     value = answer.get("noul") if isinstance(answer, dict) else None
-    # Unknown counts as consequential: asking the user once too often is the safe side.
     return float(value) if isinstance(value, (int, float)) else 1.0

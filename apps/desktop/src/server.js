@@ -32,13 +32,11 @@ export async function trustedServer(origin, token) {
   } catch { return false; }
 }
 
-// The header, cookie and WebSocket subprotocol the server's LocalAccess accepts the token in (local_access.py).
 const TOKEN_HEADER = 'X-Osmo-Desktop-Token';
 const TOKEN_COOKIE = 'osmo_token';
 const SOCKET_PROTOCOL = 'osmo';
 const TOKEN_PROTOCOL_PREFIX = 'osmo-token.';
 
-/** The subprotocols main's voice socket offers: `osmo`, which the server picks, and the one carrying the token. */
 export function socketProtocols(token) {
   return token ? [SOCKET_PROTOCOL, `${TOKEN_PROTOCOL_PREFIX}${token}`] : [];
 }
@@ -51,25 +49,17 @@ export function tokenCookie(origin, token) {
   return { url: origin, name: TOKEN_COOKIE, value: token, httpOnly: true, sameSite: 'strict' };
 }
 
-/** `init` for a request from main, with the token when there is one. */
 export function withToken(init, token) {
   return token ? { ...init, headers: { ...init?.headers, [TOKEN_HEADER]: token } } : init;
 }
 
-/** The server's own default categories (notes, calendar, music and GitHub among them) plus Osmo's own browser and
- * control of this computer: without `browser` the agent had no way onto a web page but the user's screen.
- * Keep in step with DEFAULT_TOOL_CATEGORIES in osmo_server/settings.py: a category missing here is a tool the
- * desktop app's voice model and agent silently lack. */
 export const DEFAULT_TOOLS = 'search,osmo,vault,calendar,music,github,browser,desktop';
 
-/** The server's environment: the token is not in it (it goes on stdin, where other processes cannot read it), and the
- * server is told to read it from there. */
 export function serverEnvironment(base, extra) {
   const { OSMO_DESKTOP_TOKEN: _token, ...rest } = base;
   return { ...rest, ...extra, OSMO_DESKTOP_TOKEN_STDIN: '1' };
 }
 
-/** Start a server this app owns. A server already on the port is trusted only when it proves this app's token. */
 export async function startServer({ packaged, resourcesPath, origin, token = process.env.OSMO_DESKTOP_TOKEN }) {
   if (!token) throw new Error('OSMO_DESKTOP_TOKEN is required before the desktop app can trust its server');
   if (await trustedServer(origin, token)) return { stop() {}, token };
@@ -78,7 +68,6 @@ export async function startServer({ packaged, resourcesPath, origin, token = pro
   const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'apps/web/dist');
   if (!existsSync(path.join(web, 'index.html'))) throw new Error('Build the web client with make build before starting the desktop app');
   const python = pythonRuntime(resourcesPath);
-  // Native input subprocesses use the same runtime as the server.
   if (python.home) process.env.PYTHONHOME = python.home;
   const child = spawn(python.executable, ['-m', 'osmo_server', '--host', '127.0.0.1', '--port', '8787'], {
     cwd: server,

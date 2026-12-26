@@ -5,10 +5,8 @@ import { desktopCapturer, fake } from './support/electron-stub.js';
 import { CHANNELS } from '../src/session-contract.js';
 import { SWITCH_ACCELERATOR } from '../src/window-mode.js';
 
-// src/app.js against a stand-in for Electron: the windows, the session in main, and what each window may ask of it.
 const ORIGIN = 'http://127.0.0.1:18787';
 process.env.OSMO_DESKTOP_URL = ORIGIN;
-// A server the user runs with this token, as `OSMO_DESKTOP_TOKEN=... make server` would.
 const TOKEN = 'launch-secret';
 process.env.OSMO_DESKTOP_TOKEN = TOKEN;
 const requests = [];
@@ -35,7 +33,6 @@ const orb = () => fake.windows.find(win => win.url === `${ORIGIN}/#orb`);
 const overlayWindow = () => fake.windows.find(win => win.url === `${ORIGIN}/#overlay`);
 const asked = (win, channel) => win.webContents.sent.filter(([name]) => name === channel).map(([, payload]) => payload);
 
-/** What Electron hands a handler: the window's contents and its main frame. */
 const from = win => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
 const call = (win, channel, ...args) => fake.handlers.get(channel)(from(win), ...args);
 
@@ -127,37 +124,30 @@ test('a call from the orb continues the workspace\'s open thread, with the mic a
   const socket = FakeSocket.all.at(-1);
   socket.open();
   await settle();
-  // The socket is in main, the session asked to continue the open thread, and the microphone was asked for.
   assert.deepEqual(socket.json(), [{ type: 'session.start', voice: 'eve', threadId: 'open-thread' }]);
   assert.equal(asked(audioWindow(), CHANNELS.audioStart).length, earlier.starts + 1);
   await call(audioWindow(), CHANNELS.audioStarted, {});
   assert.equal((await started).connection, 'connected');
 
-  // Microphone frames go from the audio renderer, through main, out the socket.
   const frame = new Uint8Array(4800);
   await call(audioWindow(), CHANNELS.audioFrame, frame);
   assert.deepEqual(socket.sent.slice(-1), [frame]);
   await assert.rejects(async () => call(audioWindow(), CHANNELS.audioFrame, new ArrayBuffer(3)), /Invalid audio frame/);
 
-  // Speech comes back the other way, and a barge-in flushes it.
   const speech = new ArrayBuffer(960);
   socket.message(speech);
   assert.deepEqual(asked(audioWindow(), CHANNELS.audioPlay), [speech]);
   socket.message(JSON.stringify({ type: 'state', state: 'listening', detail: 'barge-in' }));
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, earlier.flushes + 1);
-  // The audio renderer's echo guard heard the user over Osmo: main interrupts the answer at once, and does not flush,
-  // so the renderer keeps dropping that answer's late audio until the server's barge-in flushes it.
   await call(audioWindow(), CHANNELS.audioBargeIn);
   assert.deepEqual(socket.json().at(-1), { type: 'interrupt' });
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, earlier.flushes + 1);
   socket.message(JSON.stringify({ type: 'state', state: 'listening', detail: 'barge-in' }));
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, earlier.flushes + 2);
-  // The workspace's music player: its state reaches the audio renderer's echo guard as well as the server.
   await call(workspace(), CHANNELS.send, { type: 'music.state', playing: true, track: null, positionMs: 0, volume: 50, error: null });
   assert.deepEqual(asked(audioWindow(), CHANNELS.audioMusic).at(-1), true);
   assert.equal(socket.json().at(-1).type, 'music.state');
 
-  // Switching windows changes who is showing, not the call.
   const flushes = asked(audioWindow(), CHANNELS.audioFlush).length;
   await call(orb(), CHANNELS.showFull);
   fake.shortcuts.get(SWITCH_ACCELERATOR)();
@@ -170,7 +160,6 @@ test('a call from the orb continues the workspace\'s open thread, with the mic a
   assert.deepEqual(socket.sent.slice(-1), [next]);
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, flushes);
 
-  // Both windows are told what the session says.
   socket.message(JSON.stringify({ type: 'state', state: 'speaking' }));
   assert.equal(asked(workspace(), CHANNELS.event).at(-1).state, 'speaking');
   assert.equal(asked(orb(), CHANNELS.event).at(-1).state, 'speaking');
@@ -215,7 +204,6 @@ test('dragging the orb moves its window, keeps it on screen, and the hover box o
   const area = { x: 0, y: 0, width: 1600, height: 900 };
   assert.equal(orb().bounds.x + orb().bounds.width, area.x + area.width);
   assert.equal(orb().bounds.y + orb().bounds.height, area.y + area.height);
-  // The box is open while it moves: the window keeps its room, flipped above at the bottom of the screen.
   assert.equal((await call(orb(), CHANNELS.box, 200)).side, 'above');
   await call(orb(), CHANNELS.move, { dx: -9000, dy: -9000 });
   assert.deepEqual(orb().bounds, { x: area.x, y: area.y, width: 360, height: 112 + 200 });
@@ -259,7 +247,6 @@ test('the overlay covers the primary display, click-through, unfocusable and abo
   assert.equal(win.ignoresMouse, true);
   assert.deepEqual(win.alwaysOnTop, { flag: true, level: 'screen-saver' });
   assert.equal(win.allWorkspaces.visibleOnFullScreen, true);
-  // No content protection: screen shares and recordings show the overlay; the agent's screenshots dim it instead.
   assert.notEqual(win.contentProtection, true);
   assert.match(win.options.webPreferences.preload, /overlay-preload\.cjs$/);
   assert.equal(win.options.webPreferences.sandbox, true);
@@ -279,7 +266,6 @@ test('the overlay follows the primary display when it changes', () => {
   assert.deepEqual(win.bounds, { x: 0, y: 0, width: 1600, height: 900 });
 });
 
-/** A connected session, so the server can ask for desktop actions on `socket`. */
 async function connect() {
   await call(audioWindow(), CHANNELS.audioReady);
   const started = call(orb(), CHANNELS.start, {});
@@ -353,7 +339,6 @@ test('"Show agent actions on screen" in the Osmo menu switches the overlay off a
   item.click({ checked: false });
   assert.equal(win.visible, false);
   assert.equal(overlaySent(CHANNELS.overlayClear).length, clears + 1);
-  // Off, an action is not drawn and not delayed.
   const actions = overlaySent(CHANNELS.overlayAction).length;
   const socket = FakeSocket.all.at(-1);
   const getSources = desktopCapturer.getSources;
@@ -373,13 +358,11 @@ test('a crashed overlay page is reloaded and does not stop computer support', as
   assert.equal(win.visible, true);
   win.webContents.emit('render-process-gone');
   assert.equal(win.reloads, 1);
-  // Hidden while the page reloads, then back without taking the focus.
   assert.equal(win.visible, false);
   const focused = win.shows.focused;
   win.webContents.emit('did-finish-load');
   assert.equal(win.visible, true);
   assert.equal(win.shows.focused, focused);
-  // A page that keeps crashing is left alone after three tries.
   for (let i = 0; i < 5; i++) win.webContents.emit('render-process-gone');
   assert.equal(win.reloads, 3);
   assert.equal(asked(workspace(), 'desktop:status').length, statuses);
@@ -399,7 +382,6 @@ test('the agent draws on the screen through the overlay alone: no input, no scre
     assert.deepEqual(result.result, { shown: true });
     assert.ok(Date.now() - started < 300, 'a drawing waits for no lead');
     assert.equal(captures, 0);
-    // As main validated it, with no pointer: OverlayApp's fromDesktopAction parses it like any other action.
     assert.deepEqual(overlaySent(CHANNELS.overlayAction).at(-1), { action: { action: 'annotate', annotation: point } });
   } finally { desktopCapturer.getSources = getSources; }
 });
@@ -420,7 +402,6 @@ test('a screenshot taken while the agent draws still has the overlay off the scr
     const shot = request(socket, 'shot-while-drawn', { action: 'screenshot' });
     await new Promise(resolve => setTimeout(resolve, 80));
     assert.equal(opacityAtCapture, 0);
-    // A drawing during the capture is not "another desktop operation": it is drawn off the screen, and shows after.
     const during = await request(socket, 'during', { action: 'annotate', annotation: point });
     assert.deepEqual(during.result, { shown: true });
     assert.equal(overlayWindow().opacity, 0);
@@ -467,7 +448,6 @@ test('with computer support on, main starts the stream and forwards its frames; 
   assert.deepEqual(starts.at(-1), { enabled: true, fps: 8, keyframeMs: 2000, maxWidth: 1280, quality: 0.6 });
   assert.equal(await call(captureWindow(), CHANNELS.captureFrame, FRAME), true);
   assert.deepEqual(socket.json().filter(event => event.type === 'desktop.frame').at(-1), { type: 'desktop.frame', ...FRAME });
-  // No other window may send frames, and a bad frame is refused.
   await assert.rejects(async () => call(workspace(), CHANNELS.captureFrame, FRAME));
   await assert.rejects(async () => call(captureWindow(), CHANNELS.captureFrame, { ...FRAME, motion: 3 }));
   const stops = captureSent(CHANNELS.captureStop).length;
@@ -499,7 +479,6 @@ test('when the user moves the mouse while computer support is on, Symphony hears
   const socket = await connect();
   fake.dialogResponse = 1;
   await call(workspace(), 'desktop:enable', true);
-  // Long enough for any agent input an earlier test left running to end, and its own pointer move to pass.
   await new Promise(resolve => setTimeout(resolve, 700));
   fake.cursor = { x: fake.cursor.x + 80, y: fake.cursor.y + 40 };
   await new Promise(resolve => setTimeout(resolve, 250));

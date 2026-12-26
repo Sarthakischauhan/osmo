@@ -8,7 +8,6 @@ export const metadata = {
   icons: { icon: `${basePath}/app/favicon.svg` },
 };
 
-// Apply the same preference as the embedded demo before the browser paints.
 const initializeTheme = `(() => {
   let theme;
   try { theme = localStorage.getItem('osmo.appearance.v1'); } catch {}

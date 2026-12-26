@@ -37,7 +37,6 @@ from osmo_server.widgets import AgendaFooter, AgendaItem, AgendaProps, AgendaWid
 
 
 class Tick(BaseModel):
-    """One planned run of an automation inside a listed range (the Calendar grid marks them)."""
 
     automationId: str
     title: str
@@ -45,7 +44,6 @@ class Tick(BaseModel):
 
 
 class EventList(BaseModel):
-    """The occurrences in a listed range, the events they come from, and the automation runs planned in it."""
 
     occurrences: list[Occurrence]
     events: list[CalendarEvent]
@@ -53,7 +51,6 @@ class EventList(BaseModel):
 
 
 def ticks(store: CalendarStore, start: datetime, end: datetime, limit: int = 400) -> list[Tick]:
-    """Every planned run of every enabled automation in [start, end), soonest first."""
     planned: list[Tick] = []
     for automation in store.automations():
         if not automation.enabled:
@@ -67,20 +64,17 @@ def ticks(store: CalendarStore, start: datetime, end: datetime, limit: int = 400
 
 
 class AutomationList(BaseModel):
-    """Every automation, earliest next run first."""
 
     automations: list[Automation]
 
 
 class RunList(BaseModel):
-    """Automation runs after a cursor, and the cursor to ask from next."""
 
     runs: list[AutomationRun]
     last: int
 
 
 class SchedulerStatus(BaseModel):
-    """Whether automations are paused, how many runs are under way, and the next one due."""
 
     paused: bool
     running: int
@@ -89,25 +83,21 @@ class SchedulerStatus(BaseModel):
 
 
 class PauseBody(Strict):
-    """Pause or resume every automation."""
 
     paused: bool
 
 
 class IcsImport(Strict):
-    """An .ics file to import, as JSON: a cross-site form cannot send it (local_access refuses other content types)."""
 
     ics: str
 
 
 class Imported(BaseModel):
-    """How many events an .ics import added or updated."""
 
     imported: int
 
 
 class TaskLink(BaseModel):
-    """An agent task an automation started: what the Tasks screen shows beside it, and where it opens in the calendar."""
 
     runId: str
     threadId: str | None
@@ -115,20 +105,17 @@ class TaskLink(BaseModel):
     title: str
     at: datetime
     status: RunStatus
-    # None when the automation was deleted since.
     trigger: Trigger | None = None
     eventId: str | None = None
     eventTitle: str | None = None
 
 
 class TaskLinks(BaseModel):
-    """The agent tasks automations started, for Tasks to label."""
 
     links: list[TaskLink]
 
 
 def task_links(store: CalendarStore) -> list[TaskLink]:
-    """Each agent task an automation started, with the automation's title, newest first."""
     links: list[TaskLink] = []
     for run in store.task_runs():
         assert run.runId is not None
@@ -144,16 +131,13 @@ def task_links(store: CalendarStore) -> list[TaskLink]:
 
 
 def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRouter:
-    """Events, automations and the scheduler's state for the Calendar screen and the desktop tray."""
     router = APIRouter(prefix="/api", tags=["calendar"])
 
     def missing(kind: str, item_id: str) -> HTTPException:
-        """A 404 naming what was not found."""
         return HTTPException(404, f"no {kind} {item_id!r}")
 
     @router.get("/calendar/events")
     async def list_events(start: AwareDatetime, end: AwareDatetime) -> EventList:
-        """The occurrences of every event between `start` and `end` (at most 400 days), with the planned automation runs."""
         if end <= start or end - start > timedelta(days=400):
             raise HTTPException(400, "pick a range of up to 400 days that ends after it starts")
         occurrences = await asyncio.to_thread(store.occurrences, start, end)
@@ -163,7 +147,6 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.get("/calendar/events/{event_id}")
     async def read_event(event_id: str) -> CalendarEvent:
-        """Resolve a calendar event referenced from a markdown note."""
         event = store.event(event_id)
         if event is None:
             raise missing("event", event_id)
@@ -171,14 +154,12 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.post("/calendar/events", status_code=201)
     async def add_event(body: EventInput) -> CalendarEvent:
-        """Add an event and replan the automations around events."""
         event = store.add_event(body)
         scheduler.replan()
         return event
 
     @router.put("/calendar/events/{event_id}")
     async def update_event(event_id: str, body: EventInput) -> CalendarEvent:
-        """Change an event and replan the automations around events."""
         event = store.update_event(event_id, body)
         if event is None:
             raise missing("event", event_id)
@@ -187,14 +168,12 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.delete("/calendar/events/{event_id}", status_code=204)
     async def delete_event(event_id: str) -> None:
-        """Delete an event and replan the automations around events."""
         if not store.delete_event(event_id):
             raise missing("event", event_id)
         scheduler.replan()
 
     @router.post("/calendar/import")
     async def import_ics(body: IcsImport) -> Imported:
-        """Add or update the events of an .ics file (matched by UID)."""
         try:
             imported = await asyncio.to_thread(store.import_ics, body.ics.encode())
         except ValueError as exc:
@@ -204,17 +183,14 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.get("/calendar/export.ics")
     async def export_ics() -> Response:
-        """Every event as an .ics file."""
         return Response(await asyncio.to_thread(store.export_ics), media_type="text/calendar")
 
     @router.get("/automations")
     async def list_automations() -> AutomationList:
-        """Every automation."""
         return AutomationList(automations=store.automations())
 
     @router.post("/automations", status_code=201)
     async def add_automation(body: AutomationInput) -> Automation:
-        """Add an automation and wake the scheduler for it."""
         if body.eventId is not None and store.event(body.eventId) is None:
             raise missing("event", body.eventId)
         automation = store.add_automation(body, scheduler.clock())
@@ -223,7 +199,6 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.put("/automations/{automation_id}")
     async def update_automation(automation_id: str, body: AutomationInput) -> Automation:
-        """Change an automation (its next run is planned again) and wake the scheduler."""
         automation = store.update_automation(automation_id, body, scheduler.clock())
         if automation is None:
             raise missing("automation", automation_id)
@@ -232,13 +207,11 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.delete("/automations/{automation_id}", status_code=204)
     async def delete_automation(automation_id: str) -> None:
-        """Delete an automation; a run under way finishes, but it never fires again."""
         if not store.delete_automation(automation_id):
             raise missing("automation", automation_id)
 
     @router.post("/automations/{automation_id}/run")
     async def run_now(automation_id: str) -> AutomationRun:
-        """Fire an automation now, outside its schedule."""
         automation = store.automation(automation_id)
         if automation is None:
             raise missing("automation", automation_id)
@@ -246,24 +219,20 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
     @router.get("/automations/runs")
     async def runs(after: int = Query(0, ge=0)) -> RunList:
-        """Automation runs after the cursor `after`, oldest first."""
         listed = store.runs_after(after)
         return RunList(runs=listed, last=listed[-1].id if listed else max(after, 0))
 
     @router.get("/automations/tasks")
     async def tasks() -> TaskLinks:
-        """The agent tasks automations started, newest first (the Tasks screen links each to its automation and event)."""
         return TaskLinks(links=await asyncio.to_thread(task_links, store))
 
     @router.get("/automations/status")
     async def status() -> SchedulerStatus:
-        """Whether automations are paused, the runs under way and the next automation due."""
         upcoming = [a for a in store.automations() if a.enabled and a.nextRunAt is not None]
         return SchedulerStatus(paused=store.paused, running=scheduler.running, next=upcoming[0] if upcoming else None, last=store.last_run_id())
 
     @router.post("/automations/pause")
     async def pause(body: PauseBody) -> SchedulerStatus:
-        """Pause or resume every automation; resuming plans each one's next run from now."""
         store.set_paused(body.paused)
         if not body.paused:
             scheduler.replan()
@@ -274,13 +243,11 @@ def create_calendar_router(store: CalendarStore, scheduler: Scheduler) -> APIRou
 
 
 def clock_label(moment: datetime) -> str:
-    """`2:00` / `14:05` style: hours and minutes, 12-hour, no AM/PM (the agenda's column)."""
     hour = moment.hour % 12 or 12
     return f"{hour}:{moment.minute:02d}"
 
 
 def agenda(store: CalendarStore, day: date, days: int, tz: ZoneInfo, now: datetime) -> AgendaProps:
-    """The agenda widget's props: the occurrences of `days` days from `day`, in `tz`."""
     start = datetime(day.year, day.month, day.day, tzinfo=tz)
     end = start + timedelta(days=days)
     items: list[AgendaItem] = []
@@ -301,7 +268,6 @@ def agenda(store: CalendarStore, day: date, days: int, tz: ZoneInfo, now: dateti
 
 
 class EventsArgs(Strict):
-    """calendar_events' arguments."""
 
     day: date | None = Field(default=None, description="First day to list (YYYY-MM-DD); omit for today.")
     days: int = Field(default=1, ge=1, le=31)
@@ -309,7 +275,6 @@ class EventsArgs(Strict):
 
 
 class AddEventArgs(Strict):
-    """calendar_add_event's arguments."""
 
     title: str = Field(min_length=1, max_length=200)
     start: datetime = Field(description="Local start time, e.g. 2026-11-22T11:00 (the user's time zone).")
@@ -319,7 +284,6 @@ class AddEventArgs(Strict):
 
 
 class CreateAutomationArgs(Strict):
-    """automation_create's arguments."""
 
     title: str = Field(min_length=1, max_length=120)
     trigger: Trigger
@@ -333,12 +297,10 @@ class CreateAutomationArgs(Strict):
 
 
 def localized(moment: datetime, tz: ZoneInfo) -> datetime:
-    """A moment in `tz` when the model gave it without a zone."""
     return moment.replace(tzinfo=tz) if moment.tzinfo is None else moment
 
 
 class CalendarEventsTool(Tool):
-    """List the calendar's events for a day or a few, optionally as an agenda widget."""
 
     def __init__(self, store: CalendarStore, board: WidgetBoard, timezone: str, clock: Clock = utc_now) -> None:
         super().__init__(
@@ -349,7 +311,6 @@ class CalendarEventsTool(Tool):
         self.store, self.board, self.tz, self.clock = store, board, zone(timezone), clock
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
-        """List the events of the asked days (and show the agenda when asked)."""
         try:
             command = EventsArgs.model_validate(args)
         except ValidationError as exc:
@@ -376,7 +337,6 @@ class CalendarEventsTool(Tool):
 
 
 class CalendarAddEventTool(Tool):
-    """Add an event to the calendar."""
 
     def __init__(self, store: CalendarStore, scheduler: Scheduler, timezone: str) -> None:
         super().__init__(
@@ -387,7 +347,6 @@ class CalendarAddEventTool(Tool):
         self.store, self.scheduler, self.timezone = store, scheduler, timezone
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
-        """Add the event and replan the automations around events."""
         del sink
         try:
             command = AddEventArgs.model_validate(args)
@@ -401,7 +360,6 @@ class CalendarAddEventTool(Tool):
 
 
 class AutomationCreateTool(Tool):
-    """Create an automation (an agent task, a notification or a note append, at a time or around an event)."""
 
     def __init__(self, store: CalendarStore, scheduler: Scheduler, timezone: str) -> None:
         super().__init__(
@@ -416,7 +374,6 @@ class AutomationCreateTool(Tool):
         self.store, self.scheduler, self.timezone = store, scheduler, timezone
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
-        """Create the automation and wake the scheduler for it."""
         del sink
         try:
             command = CreateAutomationArgs.model_validate(args)
@@ -437,7 +394,6 @@ class AutomationCreateTool(Tool):
 
 
 def calendar_tools(store: CalendarStore, scheduler: Scheduler, board: WidgetBoard, timezone: str) -> list[Tool]:
-    """The calendar tools, sharing one store and scheduler."""
     return [
         CalendarEventsTool(store, board, timezone, scheduler.clock),
         CalendarAddEventTool(store, scheduler, timezone),

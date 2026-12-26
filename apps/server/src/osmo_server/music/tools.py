@@ -25,16 +25,11 @@ from osmo_server.protocol import MusicCommand, MusicState, Track
 
 log = logging.getLogger("symphony.music")
 
-# How many results a play queues after the first (so "next" has somewhere to go).
 PLAY_QUEUE = 10
-
-
-# ------------------------------------------------------------ what the app plays, and what it says it plays
 
 
 @dataclass
 class MusicNow:
-    """The last state the app reported (one user, one player)."""
 
     state: MusicState = field(default_factory=lambda: MusicState(type="music.state", playing=False))
 
@@ -43,7 +38,6 @@ OSMO_MUSIC = "osmo.music"
 
 
 class PlayArgs(BaseModel):
-    """music_play's arguments."""
 
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=200, description="What to play: a song, artist, album or mood, as the user said it.")
@@ -53,7 +47,6 @@ class PlayArgs(BaseModel):
 
 
 class ControlArgs(BaseModel):
-    """music_control's arguments."""
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["pause", "resume", "next", "previous", "volume"]
@@ -61,7 +54,6 @@ class ControlArgs(BaseModel):
 
 
 class MusicPlayTool(Tool):
-    """music_play: find tracks (Spotify, the local library or both) and play them in the app's player."""
 
     def __init__(self, library: LocalLibrary, spotify: SpotifyAccount) -> None:
         super().__init__(
@@ -72,7 +64,6 @@ class MusicPlayTool(Tool):
         self.library, self.spotify = library, spotify
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
-        """Find what was asked for and send the player the tracks."""
         try:
             command = PlayArgs.model_validate(args)
         except ValidationError as exc:
@@ -88,7 +79,6 @@ class MusicPlayTool(Tool):
         return json.dumps({"requested": tracks[0].label(), "source": tracks[0].source, "queued": len(tracks) - 1, "status": "pending_player_confirmation", "notes": notes})
 
     async def find(self, command: PlayArgs) -> tuple[list[Track], list[str]]:
-        """The tracks for a request, and notes on the sources that could not be searched."""
         notes: list[str] = []
         if command.source in ("any", "spotify"):
             if self.spotify.connected:
@@ -107,7 +97,6 @@ class MusicPlayTool(Tool):
 
 
 class MusicControlTool(Tool):
-    """music_control: pause, resume, skip or set the player's volume."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -117,7 +106,6 @@ class MusicControlTool(Tool):
         )
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
-        """Send the player the command."""
         try:
             command = ControlArgs.model_validate(args)
         except ValidationError as exc:
@@ -129,7 +117,6 @@ class MusicControlTool(Tool):
 
 
 class MusicStatusTool(Tool):
-    """music_status: what the app's player plays now."""
 
     def __init__(self, now: MusicNow) -> None:
         super().__init__(
@@ -140,7 +127,6 @@ class MusicStatusTool(Tool):
         self.now = now
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
-        """Describe the player's state."""
         del sink, args
         state = self.now.state
         if state.track is None:
@@ -151,50 +137,40 @@ class MusicStatusTool(Tool):
 
 
 def music_tools(library: LocalLibrary, spotify: SpotifyAccount, now: MusicNow) -> list[Tool]:
-    """The music tools."""
     return [MusicPlayTool(library, spotify), MusicControlTool(), MusicStatusTool(now)]
 
 
 MUSIC_TOOL_NAMES = frozenset({"music_play", "music_control", "music_status"})
 
 
-# ------------------------------------------------------------ the API
-
-
 class MusicStatus(BaseModel):
-    """The music sources: the local folders and tracks, and whether Spotify is set up and connected."""
 
     localFolders: list[str]
     localTracks: int
     localReady: bool
     spotifyConfigured: bool
     spotifyConnected: bool
-    # Whether the app may set the client id (not when OSMO_SPOTIFY_CLIENT_ID does), and the redirect to register.
     spotifyClientIdEditable: bool
     spotifyRedirectUri: str
 
 
 class LibraryResponse(BaseModel):
-    """Tracks from the local library."""
 
     tracks: list[Track]
 
 
 class LoginResponse(BaseModel):
-    """Where to send the user to connect Spotify."""
 
     url: str
 
 
 class SpotifyClientRequest(BaseModel):
-    """The Spotify app's client id, from the user's Spotify developer dashboard (public: PKCE has no secret)."""
 
     model_config = ConfigDict(extra="forbid")
     clientId: str = Field(min_length=1, max_length=64)
 
 
 class SpotifyPlaybackRequest(BaseModel):
-    """Validated command to the user's existing Spotify Connect device."""
 
     action: Literal["play", "pause", "resume", "next", "previous", "volume"]
     uri: str | None = Field(default=None, max_length=100)
@@ -207,17 +183,13 @@ CALLBACK_PAGE = """<!doctype html><meta charset="utf-8"><title>Osmo</title>
 
 
 def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect_uri: str | None) -> APIRouter:
-    """The music API: the local library, its files and covers, and the Spotify connection."""
     router = APIRouter(prefix="/api/music")
 
     def callback_uri(request: Request) -> str:
-        """The Spotify redirect URI: the configured one, else this server's callback."""
-        # Spotify wants the exact registered redirect; loopback apps register http://127.0.0.1:<port>/api/music/spotify/callback.
         return redirect_uri or str(request.url_for("spotify_callback"))
 
     @router.get("/status")
     async def status(request: Request) -> MusicStatus:
-        """The music sources' status."""
         return MusicStatus(
             localFolders=[str(root.path) for root in library.roots],
             localTracks=len(library.files),
@@ -230,20 +202,16 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.get("/library")
     async def search(q: str = Query("", max_length=200), limit: int = Query(10, ge=1, le=SEARCH_LIMIT_MAX)) -> LibraryResponse:
-        """Search the local library."""
         await library.ready.wait()
         return LibraryResponse(tracks=library.search(q, limit))
 
     @router.get("/local/{track_id}")
     async def stream(track_id: str) -> FileResponse:
-        """A local track's file (Range requests work, so the player can seek)."""
         entry = library.file(track_id)
-        # FileResponse answers Range requests, so the player can seek.
         return FileResponse(entry.path, media_type=MEDIA_TYPES.get(entry.path.suffix.lower(), "application/octet-stream"))
 
     @router.get("/local/{track_id}/art")
     async def art(track_id: str) -> Response:
-        """A local track's embedded cover."""
         entry = library.file(track_id)
         cover = await asyncio.to_thread(art_of, entry.path)
         if cover is None:
@@ -253,15 +221,12 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.post("/rescan")
     async def rescan(request: Request) -> MusicStatus:
-        """Scan the local folders again."""
         await asyncio.to_thread(library.scan)
         library.ready.set()
         return await status(request)
 
-    # Only Osmo's own windows: the agent's sandbox must not point the sign-in at another Spotify app.
     @router.put("/spotify/client", dependencies=[Depends(require_app)])
     async def set_client(body: SpotifyClientRequest, request: Request) -> MusicStatus:
-        """Use the user's Spotify app (its client id) for signing in."""
         try:
             spotify.set_client_id(body.clientId)
         except SpotifyError as exc:
@@ -270,7 +235,6 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.delete("/spotify/client", dependencies=[Depends(require_app)])
     async def clear_client(request: Request) -> MusicStatus:
-        """Forget the Spotify app set from Osmo (and its sign-in)."""
         try:
             spotify.set_client_id(None)
         except SpotifyError as exc:
@@ -279,7 +243,6 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.get("/spotify/login")
     async def login(request: Request) -> LoginResponse:
-        """Start connecting Spotify (PKCE): the authorization URL."""
         try:
             return LoginResponse(url=spotify.login_url(callback_uri(request)))
         except SpotifyError as exc:
@@ -287,7 +250,6 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.get("/spotify/callback", name="spotify_callback", response_class=HTMLResponse)
     async def callback(code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
-        """Finish connecting Spotify, from its redirect."""
         if error is not None or code is None or state is None:
             return HTMLResponse(CALLBACK_PAGE.format(message="Spotify was not connected."), status_code=400)
         try:
@@ -299,7 +261,6 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.post("/spotify/playback")
     async def playback(command: SpotifyPlaybackRequest) -> dict[str, bool]:
-        """Control an already-open Spotify client. Tokens stay entirely server-side."""
         if command.action == "play" and (not command.uri or not command.uri.startswith("spotify:track:")):
             raise HTTPException(422, "select a Spotify track first")
         if command.action == "volume" and command.volume is None:
@@ -312,7 +273,6 @@ def create_music_router(library: LocalLibrary, spotify: SpotifyAccount, redirect
 
     @router.post("/spotify/logout", status_code=204)
     async def logout() -> None:
-        """Disconnect Spotify."""
         spotify.logout()
 
     return router

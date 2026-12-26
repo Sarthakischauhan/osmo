@@ -34,34 +34,28 @@ from ApplicationServices import (
 
 import ax
 
-try:  # Every attribute of an element in one Accessibility call; one call per attribute where it is missing.
+try:
     from ApplicationServices import AXUIElementCopyMultipleAttributeValues, AXValueGetType, AXValueGetTypeID, kAXValueAXErrorType
     from CoreFoundation import CFGetTypeID
 except ImportError:  # pragma: no cover - older pyobjc
     AXUIElementCopyMultipleAttributeValues = None
 
-# Bounds on one observation, so a huge window (a long web page, a big table) never stalls the agent.
 MAX_ELEMENTS = 250
 MAX_VISITED = 4000
 MAX_DEPTH = 40
 BUDGET_S = 1.5
 TEXT_MAX = 120
-# After waking a Chromium or Electron app's web accessibility, how long its tree takes to appear.
 WAKE_S = 0.25
 
-# Roles worth acting on or reading. Static text is kept for context (a label, a heading, a message).
 ROLES = {
     'AXButton', 'AXMenuButton', 'AXPopUpButton', 'AXCheckBox', 'AXRadioButton', 'AXDisclosureTriangle',
     'AXTextField', 'AXTextArea', 'AXSearchField', 'AXComboBox', 'AXSlider', 'AXIncrementor',
     'AXLink', 'AXTab', 'AXTabButton', 'AXMenuItem', 'AXMenuBarItem', 'AXCell', 'AXRow',
     'AXStaticText', 'AXImage', 'AXHeading', 'AXToolbarButton', 'AXDockItem',
 }
-# Inputs are kept even without a label: an empty text field is still where to type.
 INPUTS = {'AXTextField', 'AXTextArea', 'AXSearchField', 'AXComboBox'}
-# What every element is read for (one call), and what a control is read for besides (a second call).
 WALK = ('AXRole', 'AXPosition', 'AXSize', 'AXChildren')
 DETAIL = ('AXTitle', 'AXDescription', 'AXPlaceholderValue', 'AXHelp', 'AXValue', 'AXEnabled', 'AXFocused')
-# The apps whose web accessibility was already woken (by pid): each is asked once.
 WOKEN = set()
 
 
@@ -71,7 +65,6 @@ def attribute(element, name):
 
 
 def missing(value):
-    """Whether a value from a multiple-attribute read stands for an attribute the element does not have."""
     try:
         return CFGetTypeID(value) == AXValueGetTypeID() and AXValueGetType(value) == kAXValueAXErrorType
     except Exception:  # noqa: BLE001 - not a CF object: an ordinary value
@@ -79,7 +72,6 @@ def missing(value):
 
 
 def attributes(element, names):
-    """{name: value} for `names` of `element`, None for each it does not have, in one call where pyobjc allows."""
     if AXUIElementCopyMultipleAttributeValues is not None:
         error, values = AXUIElementCopyMultipleAttributeValues(element, list(names), 0, None)
         if error == kAXErrorSuccess and values is not None and len(values) == len(names):
@@ -110,8 +102,6 @@ def rect(element):
 
 
 def wake(app, pid):
-    """Ask a Chromium browser or an Electron app for its web content's accessibility tree (other apps ignore it).
-    Whether this look should give the tree a moment to appear."""
     if pid in WOKEN:
         return False
     WOKEN.add(pid)
@@ -119,7 +109,6 @@ def wake(app, pid):
 
 
 def read():
-    """The front app and the controls of its focused window, as one JSON-ready dict."""
     started = time.monotonic()
     if not AXIsProcessTrusted():
         raise SystemExit('Allow Osmo in System Settings → Privacy & Security → Accessibility, then try again.')
@@ -147,7 +136,6 @@ def read():
         walk = attributes(element, WALK)
         role = text(walk['AXRole'])
         bounds = box(walk['AXPosition'], walk['AXSize'])
-        # Only what is on the primary display: the pointer clicks there. An element with no box may hold some.
         on_screen = bounds is None or (
             bounds[0] + bounds[2] > 0 and bounds[1] + bounds[3] > 0 and bounds[0] < width and bounds[1] < height
         )
@@ -175,11 +163,8 @@ def read():
                     item['value'] = shown
                 elements.append(item)
                 handles[item_id] = (element, role)
-        # What lies wholly off the screen (the rest of a long page, rows scrolled away) is not walked: nothing in it
-        # can be seen or clicked, and on a big page it is most of the tree.
         if depth < MAX_DEPTH and (on_screen or depth == 0):
             children = walk['AXChildren'] or []
-            # Reversed onto the stack, so elements come out in reading order.
             stack.extend((child, depth + 1) for child in reversed(list(children)))
     look = secrets.token_hex(8)
     ax.remember(look, pid, handles)

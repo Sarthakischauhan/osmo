@@ -19,7 +19,6 @@ from osmo_server.turn_events import activity_label
 
 
 def control(ref: int, role: str, name: str, *props: tuple[str, Any]) -> dict[str, Any]:
-    """An accessibility node of a control (focusable unless a property says otherwise)."""
     properties = [{"name": key, "value": {"value": value}} for key, value in props]
     if not any(key == "focusable" for key, _ in props):
         properties.append({"name": "focusable", "value": {"value": True}})
@@ -43,7 +42,6 @@ async def test_a_read_is_compact_paged_and_marks_states_and_what_is_new(chrome: 
         control(2, "button", "Pay", ("disabled", True), ("focusable", False)),
         control(3, "checkbox", "Gift wrap", ("checked", "true")),
         control(4, "button", "Menu", ("expanded", False)),
-        # A disabled paragraph is not a control: it stays out.
         control(5, "paragraph", "Note", ("disabled", True), ("focusable", False)),
     ]
     chrome.answers["Accessibility.getFullAXTree"] = lambda params: {"nodes": nodes}
@@ -59,7 +57,6 @@ async def test_a_read_is_compact_paged_and_marks_states_and_what_is_new(chrome: 
     rest = await use(sessions, "browser_read", text_offset=TEXT_MAX)
     assert rest["text_offset"] == TEXT_MAX and rest["text"] == tidy_text(long_text)[TEXT_MAX : 2 * TEXT_MAX]
 
-    # A menu opened: the next look marks only what appeared, and states say what a click would change.
     nodes.insert(0, control(999, "menuitem", "Sign out"))
     assert [element for element in (await use(sessions, "browser_read"))["elements"] if element.get("new")] == [
         {"ref": 999, "role": "menuitem", "name": "Sign out", "new": True}
@@ -79,7 +76,6 @@ async def test_a_read_is_compact_paged_and_marks_states_and_what_is_new(chrome: 
 
 async def test_an_action_reports_what_it_did_and_fails_with_the_reason(chrome: FakeChrome) -> None:
     urls = [PAGE]
-    # Where the next click leads (Chrome navigates once the button is released).
     leads: list[str] = []
     nodes = [control(2, "button", "Open menu")]
 
@@ -105,16 +101,13 @@ async def test_an_action_reports_what_it_did_and_fails_with_the_reason(chrome: F
     RUN_BROWSER.set("thread-act")
     await use(sessions, "browser_read")
 
-    # The click opened a menu: its items come back with the result, marked new.
     nodes.append(control(7, "menuitem", "Settings"))
     clicked = await use(sessions, "browser_click", ref=2, target="the menu")
     assert clicked["new_elements"] == [{"ref": 7, "role": "menuitem", "name": "Settings", "new": True}] and "navigated" not in clicked
 
-    # A click that leads elsewhere says so (read the new page).
     leads.append("http://shop.test/settings")
     assert (await use(sessions, "browser_click", ref=7, target="Settings"))["navigated"] is True
 
-    # Disabled, covered or gone: the agent hears why, and nothing is clicked.
     clicks = len(chrome.params("Input.dispatchMouseEvent"))
     verdicts[7] = {"problem": "that element is covered by another one (\"Accept cookies\")"}
     assert "covered" in (await use(sessions, "browser_click", ref=7, target="Settings"))["error"]
@@ -161,9 +154,7 @@ async def test_tabs_follow_popups_and_the_agent_can_open_switch_and_close_them(c
     )
     assert chrome.params("Target.setDiscoverTargets") == [{"discover": True}]
 
-    # A link with target=_blank opened a page: the agent is moved to it and told with its next result.
     chrome.push("Target.targetCreated", {"targetInfo": {"targetId": "T9", "type": "page", "url": "http://shop.test/help", "openerId": "T1"}}, None)
-    # Chrome's own tabs (no opener among ours) and other kinds of target are left alone.
     chrome.push("Target.targetCreated", {"targetInfo": {"targetId": "W1", "type": "service_worker", "url": "", "openerId": "T1"}}, None)
     await settle(shown, "tabs", 1)
     session = sessions.sessions["thread-tabs"]
@@ -182,7 +173,6 @@ async def test_tabs_follow_popups_and_the_agent_can_open_switch_and_close_them(c
 
     switched = await use(sessions, "browser_tabs", action="switch", tab=1)
     assert switched["url"] == PAGE and session.target == "S1"
-    # Frames of the tab left behind are no longer shown; the shown tab's are acked on its own session.
     strip = [patch["tabs"] for patch in shown.updates() if patch.get("tabs")][-1]
     assert [(tab["id"], tab["active"]) for tab in strip] == [(1, True), (2, False), (3, False)]
 
@@ -191,7 +181,6 @@ async def test_tabs_follow_popups_and_the_agent_can_open_switch_and_close_them(c
     assert "no tab 7" in (await use(sessions, "browser_tabs", action="switch", tab=7))["error"]
     await use(sessions, "browser_tabs", action="close", tab=2)
     assert "only tab" in (await use(sessions, "browser_tabs", action="close", tab=1))["error"]
-    # Back to one tab: the strip goes away.
     assert shown.updates()[-1]["tabs"] is None
     await sessions.close_all()
 
@@ -210,7 +199,6 @@ async def test_alerts_are_closed_and_a_confirm_waits_for_browser_dialog(chrome: 
     assert chrome.params("Page.handleJavaScriptDialog") == [{"accept": True}]
     assert (await use(sessions, "browser_scroll"))["notices"] == ["the page showed an alert (Saved!); Osmo closed it"]
 
-    # The click opens a confirm: Chrome does not finish the click until it is answered.
     chrome.stall.add("Input.dispatchMouseEvent")
     click = asyncio.create_task(use(sessions, "browser_click", ref=3, target="Remove item"))
     for _ in range(100):
@@ -223,7 +211,6 @@ async def test_alerts_are_closed_and_a_confirm_waits_for_browser_dialog(chrome: 
     await settle(shown, "dialog", 1)
     assert {"dialog": {"kind": "confirm", "message": "Remove this item?"}} in shown.updates()
 
-    # Nothing else can run on a page stuck on a dialog.
     refused = await use(sessions, "browser_read")
     assert refused["error"] == "a dialog is open on the page" and refused["dialog"]["kind"] == "confirm"
 
@@ -274,7 +261,6 @@ async def test_hover_scroll_to_text_and_the_loop_warning(chrome: FakeChrome) -> 
     assert await use(sessions, "browser_scroll", to_text="Returns") == {"scrolled_to": "Returns", "found": True}
     assert any('"Returns"' in call["expression"] for call in chrome.params("Runtime.evaluate"))
 
-    # The same click on a page that does not change, three times: the agent is told it is going round in circles.
     results = [await use(sessions, "browser_click", ref=3, target="Buy now") for _ in range(3)]
     assert "warning" not in results[0] and "warning" not in results[1] and "same step 3 times" in results[2]["warning"]
     assert "warning" not in await use(sessions, "browser_click", ref=2, target="Search")

@@ -12,16 +12,11 @@ import type { Box, Measure } from "./diagram";
 import type { ChartSeries, Point } from "./types";
 import { polylineLength } from "./vector";
 
-/** Series colors, starting at Osmo's indigo. */
 export const SERIES_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"] as const;
 export const seriesColor = (i: number): string => SERIES_COLORS[((i % SERIES_COLORS.length) + SERIES_COLORS.length) % SERIES_COLORS.length]!;
 
-/** Axis, legend and value label type size, px. */
 export const CHART_FONT_SIZE = 11;
 
-// ------------------------------------------------------------------------------------------------- numbers
-
-/** The smallest of 1, 2, 5 or 10 times a power of ten that is at least `raw`. */
 export function niceStep(raw: number): number {
   if (!(raw > 0) || !Number.isFinite(raw)) return 1;
   const exp = Math.floor(Math.log10(raw));
@@ -31,7 +26,6 @@ export function niceStep(raw: number): number {
   return roundTo(m * base, Math.max(0, -exp));
 }
 
-/** How many decimals `step` needs to be written exactly (at most 10). */
 export function decimalsOf(step: number): number {
   const s = Math.abs(step);
   for (let d = 0; d <= 10; d++) {
@@ -43,7 +37,7 @@ export function decimalsOf(step: number): number {
 
 function roundTo(v: number, decimals: number): number {
   const r = Number(v.toFixed(Math.min(20, Math.max(0, decimals))));
-  return r === 0 ? 0 : r; // no -0
+  return r === 0 ? 0 : r;
 }
 
 export interface Ticks {
@@ -53,7 +47,6 @@ export interface Ticks {
   ticks: number[];
 }
 
-/** Nice ticks covering lo..hi, about `target` intervals. A flat range is widened to include zero (or 0..1). */
 export function niceTicks(lo: number, hi: number, target = 5): Ticks {
   let a = Number.isFinite(lo) ? lo : 0;
   let b = Number.isFinite(hi) ? hi : 0;
@@ -72,7 +65,6 @@ export function niceTicks(lo: number, hi: number, target = 5): Ticks {
   return { min, max, step, ticks };
 }
 
-/** Maps a value in d0..d1 to r0..r1 (either may run backwards: y goes down the screen). */
 export function scaleLinear(d0: number, d1: number, r0: number, r1: number): (v: number) => number {
   const span = d1 - d0;
   if (span === 0) return () => r0;
@@ -84,13 +76,10 @@ const MINUS = "\u2212";
 
 export interface FormatOptions {
   unit?: string;
-  /** A tick step: every tick gets the decimals the step needs (0.25 → 2), so a column of ticks lines up. */
   step?: number;
-  /** The value whose size picks the k / M / B suffix (the largest tick), so one axis uses one suffix. */
   ref?: number;
 }
 
-/** A number written compactly: 950, 1.2k, 12k, 3.4M, 0.25, with the unit where it belongs ($1.2k, 12%, 30 ms). */
 export function formatNumber(v: number, opts: FormatOptions = {}): string {
   if (!Number.isFinite(v)) return "–";
   const ref = Math.abs(opts.ref ?? v);
@@ -114,8 +103,6 @@ export function formatNumber(v: number, opts: FormatOptions = {}): string {
   return `${sign}${num} ${unit}`;
 }
 
-/** Whole percentages for `values` (shares of their sum) that add up to exactly 100, by largest remainder. A share that
- * is above zero but rounds to nothing reads "<1%". */
 export function percentLabels(values: readonly number[]): string[] {
   const total = values.reduce((s, v) => s + Math.max(0, v), 0);
   if (total <= 0) return values.map(() => "0%");
@@ -131,9 +118,6 @@ export function percentLabels(values: readonly number[]): string[] {
   return floors.map((p, i) => (p === 0 && exact[i]! > 0 ? "<1%" : `${p}%`));
 }
 
-// ------------------------------------------------------------------------------------------------- axes
-
-/** Category labels across all series, in order of first appearance. */
 export function categoriesOf(series: readonly ChartSeries[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -146,7 +130,6 @@ export function categoriesOf(series: readonly ChartSeries[]): string[] {
   return out;
 }
 
-/** The value range an axis must show: bars always include zero; a line includes it when the data sits close to it. */
 export function valueRange(series: readonly ChartSeries[], kind: "bar" | "line"): [number, number] {
   const ys = series.flatMap((s) => s.points.map((p) => p.y)).filter(Number.isFinite);
   if (ys.length === 0) return [0, 1];
@@ -158,8 +141,6 @@ export function valueRange(series: readonly ChartSeries[], kind: "bar" | "line")
   return [lo, hi];
 }
 
-/** Which of the labels centered at `centers` (with `widths`) to show so none overlap: every k-th from the first, k as
- * small as works, and the last too when it has room. */
 export function thinLabels(centers: readonly number[], widths: readonly number[], gap = 8): boolean[] {
   const n = centers.length;
   const fits = (i: number, j: number): boolean => Math.abs(centers[j]! - centers[i]!) >= (widths[i]! + widths[j]!) / 2 + gap;
@@ -176,8 +157,6 @@ export function thinLabels(centers: readonly number[], widths: readonly number[]
   }
   return show;
 }
-
-// ------------------------------------------------------------------------------------------------- bar and line
 
 export interface AxisTick {
   value: number;
@@ -196,29 +175,24 @@ export interface Bar {
   series: number;
   category: number;
   value: number;
-  /** Left edge and width, px. */
   x: number;
   w: number;
-  /** Where the bar stands (the zero line) and where its value is, px; `top`/`bottom` order them. */
   baseY: number;
   valueY: number;
   top: number;
   bottom: number;
   label: string;
-  /** Center of the value label: above a positive bar, below a negative one. */
   labelAt: Point;
   showLabel: boolean;
 }
 
 export interface LinePoint extends Point {
   value: number;
-  /** How far along the line this point is, 0..1 by length (when the tracing line reaches it). */
   at: number;
 }
 
 export interface LineEnd {
   label: string;
-  /** The callout pill beside the last point. */
   pill: Box;
 }
 
@@ -235,10 +209,8 @@ export interface CartesianLayout {
   domain: [number, number];
   step: number;
   ticks: AxisTick[];
-  /** The zero line, or the plot's bottom (top) edge when zero is below (above) the range. */
   baselineY: number;
   xLabels: XLabel[];
-  /** Center line of the x labels. */
   xLabelY: number;
   bars: Bar[];
   lines: ChartLine[];
@@ -253,10 +225,8 @@ const X_LABEL_H = 22;
 const Y_LABEL_GAP = 8;
 const PILL_H = 20;
 
-/** Size of the callout pill for `label`, px. */
 const calloutWidth = (label: string, measure: Measure): number => Math.ceil(measure(label, CHART_FONT_SIZE)) + 30;
 
-/** Lays out a bar or line chart in `content` (px). Never throws, whatever the data. */
 export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeries[], content: Box, opts: CartesianOptions): CartesianLayout {
   const { measure, unit } = opts;
   const fs = CHART_FONT_SIZE;
@@ -268,7 +238,6 @@ export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeri
   const cats = categoriesOf(series);
   const nCats = Math.max(1, cats.length);
 
-  // Room on the right for line end callouts.
   const lastValues = series.map((s) => s.points[s.points.length - 1]);
   const endLabels = lastValues.map((p) => (p ? formatNumber(p.y, { unit }) : ""));
   const rightPad = kind === "line" ? Math.max(0, ...endLabels.map((l) => calloutWidth(l, measure))) + 14 : 4;
@@ -280,14 +249,12 @@ export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeri
     h: Math.max(24, content.h - X_LABEL_H - (kind === "bar" ? 18 : 10)),
   };
   const hasNeg = t.min < 0;
-  // Room below the plot's value range for labels under negative bars.
   const bottomInset = kind === "bar" && hasNeg ? Math.min(16, plot.h * 0.1) : 0;
   const y = scaleLinear(t.min, t.max, plot.y + plot.h - bottomInset, plot.y);
   const zero = Math.min(t.max, Math.max(t.min, 0));
   const baselineY = y(zero);
   const ticks: AxisTick[] = t.ticks.map((v, i) => ({ value: v, y: y(v), label: tickLabels[i]! }));
 
-  // x positions: band centers for bars; edge to edge (slightly inset) for lines.
   const band = plot.w / nCats;
   const inset = Math.min(12, plot.w * 0.03);
   const xAt = (i: number): number =>
@@ -310,7 +277,7 @@ export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeri
       const seen = new Set<number>();
       for (const p of s.points) {
         const ci = catIndex.get(p.x)!;
-        if (seen.has(ci)) continue; // a repeated category keeps its first value
+        if (seen.has(ci)) continue;
         seen.add(ci);
         const x = centers[ci]! - usedW / 2 + si * (barW + inner);
         const vy = y(Math.min(t.max, Math.max(t.min, p.y)));
@@ -332,7 +299,6 @@ export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeri
         });
       }
     });
-    // Value labels only where every one fits over its own bar's slot.
     const slot = nSeries > 1 ? barW + inner : band;
     const fit = bars.length <= 16 && bars.every((b) => measure(b.label, fs) <= slot + 2);
     for (const b of bars) b.showLabel = fit;
@@ -354,7 +320,6 @@ export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeri
       });
       lines.push({ series: si, points, length });
     });
-    // End callouts beside each line's last point, nudged apart vertically and kept in the plot's height.
     const ends = lines
       .map((l, i) => ({ l, i, last: l.points[l.points.length - 1] }))
       .filter((e): e is { l: ChartLine; i: number; last: LinePoint } => !!e.last)
@@ -386,7 +351,6 @@ export function layoutCartesian(kind: "bar" | "line", series: readonly ChartSeri
   };
 }
 
-/** A soft fill under a line, down to `baseY`: a triangle strip as quads (line point, line point, base, base). */
 export function areaQuads(points: readonly Point[], baseY: number): [Point, Point, Point, Point][] {
   const out: [Point, Point, Point, Point][] = [];
   for (let i = 1; i < points.length; i++) {
@@ -397,23 +361,17 @@ export function areaQuads(points: readonly Point[], baseY: number): [Point, Poin
   return out;
 }
 
-// ------------------------------------------------------------------------------------------------- pie
-
 export interface PieSlice {
-  /** Index into the series' points, or -1 for "Other". */
   index: number;
   label: string;
   value: number;
   fraction: number;
-  /** Radians clockwise from 12 o'clock. */
   start: number;
   end: number;
   mid: number;
   percent: string;
 }
 
-/** Slices for the positive values of `series` (zero and negative values are left out). Past `maxSlices`, the smallest
- * are folded into one "Other" slice at the end. */
 export function pieSlices(series: ChartSeries | undefined, maxSlices = 8): PieSlice[] {
   const items = (series?.points ?? []).map((p, i) => ({ index: i, label: p.x, value: p.y })).filter((p) => Number.isFinite(p.value) && p.value > 0);
   let kept = items;
@@ -440,7 +398,6 @@ export function pieSlices(series: ChartSeries | undefined, maxSlices = 8): PieSl
   });
 }
 
-/** The screen point at `radius` from (cx, cy) at `angle` clockwise from 12 o'clock (y down). */
 export function polar(cx: number, cy: number, radius: number, angle: number): Point {
   return { x: cx + radius * Math.sin(angle), y: cy - radius * Math.cos(angle) };
 }
@@ -448,9 +405,7 @@ export function polar(cx: number, cy: number, radius: number, angle: number): Po
 export interface PieLabel extends PieSlice {
   show: boolean;
   text: string;
-  /** Leader line: from the ring's edge out to the elbow, then across to where the label starts. */
   leader: Point[];
-  /** Where the label text starts (left aligned) or ends (right aligned), vertically centered. */
   labelAt: Point;
   align: "left" | "right";
 }
@@ -467,7 +422,6 @@ export interface PieLayout {
 
 const PIE_LABEL_SPACING = 17;
 
-/** A donut in `content`, sized to leave room for outside labels ("Name 42%") with leader lines that never overlap. */
 export function layoutPie(series: ChartSeries | undefined, content: Box, opts: CartesianOptions): PieLayout {
   const { measure, unit } = opts;
   const fs = CHART_FONT_SIZE;
@@ -494,7 +448,6 @@ export function layoutPie(series: ChartSeries | undefined, content: Box, opts: C
       align: right ? "left" : "right",
     };
   });
-  // Spread each side's labels so no two are closer than a line apart, inside the content's height.
   for (const align of ["left", "right"] as const) {
     const side = labeled.filter((l) => l.show && l.align === align).sort((a, b) => a.labelAt.y - b.labelAt.y);
     let floor = content.y + PIE_LABEL_SPACING / 2;
@@ -516,29 +469,19 @@ export function layoutPie(series: ChartSeries | undefined, content: Box, opts: C
   return { cx, cy, outer, inner, slices: labeled, total, totalLabel: formatNumber(total, { unit }) };
 }
 
-// ------------------------------------------------------------------------------------------------- timing
-
 export interface ChartTiming {
-  /** Gridlines and axes trace on from 0 over this long (each a little after the last). */
   gridMs: number;
   gridStagger: number;
-  /** When the marks start (bars rising, lines tracing, the donut sweeping), ms after the content starts. */
   marksAt: number;
-  /** Bars: the delay between neighbors and how long one takes to rise. */
   barStagger: number;
   barRiseMs: number;
-  /** Lines: how long one takes to trace and the delay between series. */
   traceMs: number;
   seriesStagger: number;
-  /** Pie: how long the sweep round takes. */
   sweepMs: number;
-  /** Value labels, callouts and pie labels fade in over this long once their mark is drawn. */
   labelFadeMs: number;
-  /** Everything drawn, ms after the content starts. */
   totalMs: number;
 }
 
-/** Draw-on timing for a chart of `marks` bars (or `series` lines); about 1.2 to 1.8 s in all. */
 export function chartTiming(kind: "bar" | "line" | "pie", counts: { bars?: number; series?: number }, reducedMotion = false): ChartTiming {
   const r = reducedMotion;
   const gridMs = r ? 160 : 380;
@@ -559,9 +502,6 @@ export function chartTiming(kind: "bar" | "line" | "pie", counts: { bars?: numbe
   return { gridMs, gridStagger, marksAt, barStagger, barRiseMs, traceMs, seriesStagger, sweepMs, labelFadeMs, totalMs: Math.max(totalMs, gridMs) };
 }
 
-// ------------------------------------------------------------------------------------------------- the board
-
-/** The board's rect in px: the annotation's `rect` (0..1 of the screen), or centered at 62% x 58% of it. */
 export function boardRect(rect: { x: number; y: number; w: number; h: number } | undefined, width: number, height: number): Box {
   const r = rect ?? { x: 0.19, y: 0.21, w: 0.62, h: 0.58 };
   const w = Math.max(120, r.w * width);
@@ -572,7 +512,6 @@ export function boardRect(rect: { x: number; y: number; w: number; h: number } |
 export interface LegendItem {
   name: string;
   color: string;
-  /** Left of the swatch and the row's center line, px from the legend's top left. */
   x: number;
   y: number;
   w: number;
@@ -581,7 +520,6 @@ export interface LegendItem {
 const LEGEND_ROW_H = 18;
 const SWATCH = 8;
 
-/** Legend items (swatch + name) in rows no wider than `width`. */
 export function layoutLegend(names: readonly string[], measure: Measure, width: number): { items: LegendItem[]; height: number } {
   const items: LegendItem[] = [];
   let x = 0;
@@ -601,7 +539,6 @@ export function layoutLegend(names: readonly string[], measure: Measure, width: 
 const BOARD_PAD = 18;
 const BOARD_TITLE_H = 30;
 
-/** The parts of a board: the title row (if any), a legend row block of `legendHeight`, and the content box below. */
 export function boardFrame(board: Box, hasTitle: boolean, legendHeight = 0): { title?: Box; legend?: Box; content: Box } {
   const inner = { x: board.x + BOARD_PAD, y: board.y + BOARD_PAD - 2, w: Math.max(1, board.w - BOARD_PAD * 2), h: board.h - BOARD_PAD * 2 + 2 };
   let y = inner.y;
@@ -618,20 +555,13 @@ export function boardFrame(board: Box, hasTitle: boolean, legendHeight = 0): { t
   return out;
 }
 
-/** Where a diagram draws inside its board's content area: a little in from the edges, so tiles and their shadows
- * never touch the board. */
 export function diagramTarget(area: Box): Box {
   return { x: area.x + 6, y: area.y + 4, w: Math.max(1, area.w - 12), h: Math.max(1, area.h - 10) };
 }
 
-/** Room kept above and below a diagram when its board is fitted to it, px. */
 const DIAGRAM_FIT_MARGIN = 28;
-/** The smallest a fitted diagram board gets, px. */
 export const DIAGRAM_FIT_MIN_H = 180;
 
-/** The board for a diagram. When the agent gave no rect, the default board's height is fitted to the drawing (a
- * one-row flow gets a short board, not a tall empty one), kept centered where the default board is. `drawingHeight`
- * lays the diagram out in a target box and says how tall it came out. */
 export function diagramBoard(
   rect: { x: number; y: number; w: number; h: number } | undefined,
   width: number,

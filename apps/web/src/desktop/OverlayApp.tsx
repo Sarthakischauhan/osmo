@@ -2,20 +2,13 @@ import { createActionOverlay, fromDesktopAction, type Point } from "@osmo/action
 import { useEffect, useRef } from "react";
 import type { OverlayBridge } from "./overlayBridge";
 
-/** What the overlay needs of the page around it, so `mountOverlay` runs without a browser in tests. */
 export interface OverlayHost {
   matches(query: string): boolean;
-  /** The window's size in CSS px, and its device pixel ratio. */
   size(): { width: number; height: number; pixelRatio: number };
   onResize(callback: () => void): () => void;
-  /** Whether the overlay could draw: `document.documentElement.dataset.overlay`, which the packaged-app smoke test reads. */
   mark(state: "webgl" | "unsupported"): void;
 }
 
-/**
- * Draws on `canvas` each action main reports over `bridge`, at the window's size, until the returned function is called.
- * Without WebGL the overlay draws nothing and every call is a no-op; the page only says so.
- */
 export function mountOverlay(canvas: HTMLCanvasElement, bridge: OverlayBridge, host: OverlayHost): () => void {
   const overlay = createActionOverlay(canvas, {
     theme: host.matches("(prefers-color-scheme: dark)") ? "dark" : "light",
@@ -53,12 +46,6 @@ const browserHost: OverlayHost = {
   },
 };
 
-/**
- * The Electron app's overlay window (`#overlay`): transparent and click-through over the primary display while computer
- * support is on, it draws the agent's cursor, clicks, typing, key presses and scrolls as main reports them, and what the
- * agent draws to explain something (pointing, rings, arrows, diagrams, charts). Each mount
- * gets a canvas of its own, so a remount (StrictMode, a reload) never reuses a disposed WebGL context.
- */
 export function OverlayApp({ bridge }: { bridge: OverlayBridge }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {

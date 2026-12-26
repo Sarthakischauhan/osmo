@@ -36,7 +36,6 @@ def ask_preview(ws: WebSocketTestSession, request_id: str, model: str = "grok-vo
 
 @pytest.fixture
 def canned_previews(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Previews generated without an upstream; records each generation."""
     made: list[tuple[str, str]] = []
 
     async def generate(self: PreviewCache, model: str, voice: str) -> bytes:
@@ -45,9 +44,6 @@ def canned_previews(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
     monkeypatch.setattr(PreviewCache, "generate", generate)
     return made
-
-
-# ---------------------------------------------------------------- 1. JSON audio deltas
 
 
 def test_preview_decodes_base64_json_audio_deltas(client: TestClient, grok: FakeGrok) -> None:
@@ -60,9 +56,6 @@ def test_preview_decodes_base64_json_audio_deltas(client: TestClient, grok: Fake
         grok.send({"type": "response.done"})
         audio = base64.b64decode(next_event(ws, "voice.preview")["audio"])
         assert audio == b"\x01\x00" * (half // 2) + b"\x02\x00" * (half // 2)
-
-
-# ---------------------------------------------------------------- 2. validation, rate limit, LRU
 
 
 def test_preview_rejects_unknown_model_or_voice_before_any_upstream(client: TestClient, grok: FakeGrok) -> None:
@@ -94,8 +87,8 @@ def test_preview_cache_is_lru_bounded_and_drops_idle_locks(canned_previews: list
     async def run() -> None:
         await cache.get("grok-voice-latest", "eve")
         await cache.get("grok-voice-latest", "ara")
-        await cache.get("grok-voice-latest", "eve")  # eve is now most recent
-        await cache.get("grok-voice-latest", "sal")  # evicts ara
+        await cache.get("grok-voice-latest", "eve")
+        await cache.get("grok-voice-latest", "sal")
         assert list(cache.memory) == [("grok-voice-latest", "eve"), ("grok-voice-latest", "sal")]
         assert cache.locks == {} and cache.waiters == {}
         with pytest.raises(ValueError):
@@ -114,9 +107,6 @@ def test_rate_limiters_slide_and_bound_their_keys() -> None:
     keyed = KeyedRateLimiter(1, 10.0, max_keys=2, clock=lambda: now[0])
     assert keyed.allow("a") and keyed.allow("b") and keyed.allow("c")
     assert list(keyed.limiters) == ["b", "c"]
-
-
-# ---------------------------------------------------------------- 3. configure always confirms
 
 
 def test_rejected_configure_reports_the_selection_still_in_effect(client: TestClient, grok: FakeGrok) -> None:
@@ -152,9 +142,6 @@ def test_session_start_reports_the_applied_pick(client: TestClient, grok: FakeGr
         assert "error" not in configured
 
 
-# ---------------------------------------------------------------- 4. picker swap waits for the turn
-
-
 def test_picker_model_switch_waits_for_the_in_flight_response_then_listens(client: TestClient, grok: FakeGrok) -> None:
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
@@ -164,7 +151,7 @@ def test_picker_model_switch_waits_for_the_in_flight_response_then_listens(clien
         assert heard(ws)["text"] == "Tell me a joke."
         ws.send_text(json.dumps({"type": "session.configure", "model": "grok-voice-3.0", "voice": "ara"}))
         with pytest.raises(queue.Empty):
-            grok.paths.get(timeout=0.4)  # no swap while the turn is running
+            grok.paths.get(timeout=0.4)
         grok.send({"type": "response.done", "response": {"id": "r1"}})
         assert next_event(ws, "state")["state"] == "listening"
         assert grok.paths.get(timeout=5).endswith("model=grok-voice-3.0")
@@ -175,14 +162,11 @@ def test_picker_swap_after_speaking_returns_to_listening(client: TestClient, gro
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
         grok.paths.get(timeout=5)
-        grok.send(b"\x01\x00" * 4)  # assistant audio: state speaking, no response in flight
+        grok.send(b"\x01\x00" * 4)
         assert next_event(ws, "state")["state"] == "speaking"
         ws.send_text(json.dumps({"type": "session.configure", "model": "grok-voice-3.0", "voice": "ara"}))
         next_event(ws, "voice.configured")
         assert next_event(ws, "state")["state"] == "listening"
-
-
-# ---------------------------------------------------------------- 6. previews only when quiet; mic paused
 
 
 def test_preview_refused_while_the_assistant_speaks(
@@ -205,15 +189,12 @@ def test_mic_is_not_forwarded_while_a_preview_plays(
         start(ws, grok)
         ask_preview(ws, "p1")
         assert next_event(ws, "voice.preview")["audio"]
-        ws.send_bytes(b"\x07\x00" * 4)  # the preview, picked up by the mic
+        ws.send_bytes(b"\x07\x00" * 4)
         with pytest.raises(queue.Empty):
             grok.next_bytes(timeout=0.2)
         time.sleep(0.4)
         ws.send_bytes(b"\x08\x00" * 4)
         assert grok.next_bytes() == b"\x08\x00" * 4
-
-
-# ---------------------------------------------------------------- 7. GET /voice-preview
 
 
 def test_voice_preview_endpoint_validates_rate_limits_and_serves_pcm(

@@ -50,7 +50,6 @@ def test_voice_only_change_keeps_model() -> None:
 
 
 def test_model_change_takes_default_voice_and_an_allowed_effort() -> None:
-    # Without "medium" on offer the default is the model's last (highest) listed effort.
     assert resolve_selection(MODELS, SetVoiceArgs(model="thinker"), CURRENT) == Selection(model="thinker", voice="rex", effort="high")
     picked = resolve_selection(MODELS, SetVoiceArgs(model="thinker", voice="nova", effort="high"), CURRENT)
     assert picked == Selection(model="thinker", voice="nova", effort="high")
@@ -73,8 +72,6 @@ def test_models_event_on_connect(client: TestClient) -> None:
 
 
 def frames_until(grok: FakeGrok, *types: str) -> list[dict[str, Any]]:
-    """Every JSON frame Symphony sends until one of each of `types` has gone by (the bridge's
-    session.update and the harness's tool result travel independently)."""
     frames: list[dict[str, Any]] = []
     while not set(types) <= {f["type"] for f in frames}:
         frames.append(grok.next_json())
@@ -91,7 +88,6 @@ def test_set_voice_tool_reconfigures_and_notifies_browser(client: TestClient, gr
         frames = frames_until(grok, "session.update", "response.create")
         assert [f["session"]["voice"] for f in frames if f["type"] == "session.update"] == ["sal"]
         output = next(f["item"] for f in frames if f["type"] == "conversation.item.create")
-        # The tool reports the change it handed over; the bridge resolves it against the live selection.
         assert json.loads(output["output"])["configured"] == {"voice": "sal"}
 
 
@@ -132,7 +128,6 @@ def test_voice_and_effort_change_is_a_session_update_on_the_live_upstream(client
         session = grok.next_of("session.update")["session"]
         assert session["voice"] == "sal" and session["reasoning"] == {"effort": "none"}
         assert next_event(ws, "voice.configured")["selection"]["effort"] == "none"
-        # Same upstream: nothing new opened, nothing closed.
         with pytest.raises(queue.Empty):
             grok.paths.get(timeout=0.3)
         assert grok.closed.empty()
@@ -148,7 +143,6 @@ def test_model_change_opens_a_new_voice_session_seeded_from_the_thread(client: T
 
         ws.send_text(json.dumps({"type": "session.configure", "model": "grok-voice-3.0", "voice": "ara"}))
         assert grok.paths.get(timeout=5).endswith("model=grok-voice-3.0")
-        # The new session is configured and seeded with the stored thread before it hears anything.
         opened = [grok.next_json() for _ in range(3)]
         assert opened[0]["type"] == "session.update" and opened[0]["session"]["voice"] == "ara"
         assert [event["item"] for event in opened[1:]] == [
@@ -159,7 +153,6 @@ def test_model_change_opens_a_new_voice_session_seeded_from_the_thread(client: T
         configured = next_event(ws, "voice.configured")
         assert configured["selection"] == {"model": "grok-voice-3.0", "voice": "ara", "effort": "high"}
 
-        # The browser socket never dropped: audio keeps flowing to the new session.
         ws.send_bytes(b"\x02\x00" * 8)
         assert grok.next_bytes() == b"\x02\x00" * 8
 
@@ -172,7 +165,7 @@ def test_set_voice_model_switch_happens_after_the_confirming_turn(client: TestCl
         call(grok, "set_voice", {"model": "grok-voice-3.0"}, "v9")
         assert tool_output(grok)["configured"]["model"] == "grok-voice-3.0"
         with pytest.raises(queue.Empty):
-            grok.paths.get(timeout=0.3)  # the current session still speaks the confirmation
+            grok.paths.get(timeout=0.3)
         answer(grok, "Switching now.", "r2")
         assert grok.paths.get(timeout=5).endswith("model=grok-voice-3.0")
         grok.next_of("session.update")
@@ -221,7 +214,6 @@ def test_gemini_models_are_listed_with_the_published_voice_table() -> None:
     gemini = [m for (provider, _), m in models.items() if provider == "gemini"]
     assert gemini, "the catalog's Gemini Live models have voices from Google's prebuilt voice table"
     live = gemini[0]
-    # Google publishes no default voice: the picker starts on the table's first voice.
     assert live.defaultVoice == live.voices[0].id == "Zephyr"
     assert live.voices[0].traits == ["Bright"]
     gateway = models[("vercel", "google/gemini-3.8-live")]

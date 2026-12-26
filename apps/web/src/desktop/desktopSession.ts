@@ -2,7 +2,6 @@ import { type OsmoSession, type OsmoSessionOptions, serverEventSchema, type Serv
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionBridge, SessionSnapshot } from "./desktopBridge";
 
-/** What a window shows before main has answered. */
 export const NO_SESSION: SessionSnapshot = {
   connection: "disconnected",
   state: "idle",
@@ -14,16 +13,11 @@ export const NO_SESSION: SessionSnapshot = {
   models: [],
 };
 
-/** A server event as main forwarded it: the same schema the browser's socket applies, and anything else is dropped. */
 export function parseServerEvent(raw: unknown): ServerEvent | undefined {
   const parsed = serverEventSchema.safeParse(raw);
   return parsed.success ? parsed.data : undefined;
 }
 
-/**
- * The session a window shows when Electron's main process owns it: no microphone, speakers or socket here, only the
- * snapshot main keeps and the events it forwards. Both windows use it, so what one starts the other sees and can stop.
- */
 export function createDesktopSession(bridge: SessionBridge): (options: OsmoSessionOptions) => OsmoSession {
   return function useDesktopSession({ voice, model, effort, threadId, onEvent }) {
     const [snapshot, setSnapshot] = useState<SessionSnapshot>(NO_SESSION);
@@ -45,9 +39,7 @@ export function createDesktopSession(bridge: SessionBridge): (options: OsmoSessi
       void bridge.snapshot().then(
         (next) => {
           if (!active) return;
-          // A status that arrived first is newer than this answer.
           if (!live) setSnapshot(next);
-          // This window may open after the session's thread was announced.
           if (next.thread) sink.current?.({ type: "thread", thread: next.thread });
         },
         (cause) => setFailure(cause instanceof Error ? cause.message : String(cause)),
@@ -78,10 +70,7 @@ export function createDesktopSession(bridge: SessionBridge): (options: OsmoSessi
     const closeBrowser = useCallback((id: string) => report(bridge.send({ type: "browser.close", id })), [report]);
     const takeOverBrowser = useCallback((id: string, user: boolean) => report(bridge.send({ type: "browser.takeover", id, user })), [report]);
     const configure = useCallback((selection: Parameters<OsmoSession["configure"]>[0]) => report(bridge.send({ type: "session.configure", ...selection })), [report]);
-    // Main forwards it only while a session is live; a player change with no call has nobody to tell.
     const reportMusic = useCallback((state: Parameters<OsmoSession["reportMusic"]>[0]) => { void bridge.send(state).catch(() => undefined); }, []);
-    // The call's audio plays in main's audio renderer: voice previews and I/O levels are read off an in-page
-    // player in the browser and do not cross the contract.
     const silent = useCallback(() => undefined, []);
     const level = useCallback(() => 0, []);
 

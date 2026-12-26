@@ -41,6 +41,5 @@ test("the app's server gets every one of the server's default tool categories, p
   const line = /^DEFAULT_TOOL_CATEGORIES[^=]*= \(([^)]*)\)/m.exec(settings)?.[1];
   assert.ok(line, 'DEFAULT_TOOL_CATEGORIES not found');
   const server = [...line.matchAll(/"([a-z]+)"/g)].map(match => match[1]);
-  // The app runs on the user's computer, where Chrome is: the agent browses there (a server elsewhere may have none).
   assert.deepEqual(DEFAULT_TOOLS.split(',').sort(), [...server, 'browser', 'desktop'].sort());
 });

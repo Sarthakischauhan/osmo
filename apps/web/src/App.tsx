@@ -73,7 +73,6 @@ function Osmo({ theme }: { theme: Theme }) {
   const [feed, dispatchFeed] = useReducer(feedReducer, emptyFeed);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadId, setThreadId] = useState<string>();
-  // The automation the calendar opens on (Tasks links each automation task to it).
   const [calendarFocus, setCalendarFocus] = useState<string>();
   const [runs, setRuns] = useState<Runs>({});
   const approvals = useRef<ApprovalRequest[]>([]);
@@ -84,7 +83,6 @@ function Osmo({ theme }: { theme: Theme }) {
   const savePick = useRef<(next: VoiceSelection) => void>();
   const [liveUsage, setLiveUsage] = useState<UsageRecord>();
   const [usageOpen, setUsageOpen] = useState(false);
-  // The main pane: the conversation, or one of Osmo's other screens (the orb stays in the dock on all of them).
   const [view, setView] = useAppView();
   const onEvent = useCallback((event: ServerEvent) => {
     dispatchFeed({ kind: "event", event });
@@ -97,7 +95,6 @@ function Osmo({ theme }: { theme: Theme }) {
     if (event.type === "usage") setLiveUsage(event.usage);
     if (event.type === "voice.error") toast.error(event.message);
     if (event.type === "music.command") void musicPlayer.command(event);
-    // What the server applied (session start, picker, or `set_voice`), or on error what is still in effect.
     if (event.type === "voice.configured") savePick.current?.(event.selection);
   }, []);
   const [registry, setRegistry] = useState<VoiceModel[]>([]);
@@ -113,7 +110,6 @@ function Osmo({ theme }: { theme: Theme }) {
   });
   const { end, reportMusic } = session;
   useMusicReporting(reportMusic, session.connection === "connected", session.state === "speaking");
-  // In the Electron app the orb window starts calls too: it continues whichever thread this window has open.
   useEffect(() => {
     window.osmoDesktop?.session.openThread(threadId).catch(() => toast.error("Could not share the open thread with the orb"));
   }, [threadId]);
@@ -133,7 +129,6 @@ function Osmo({ theme }: { theme: Theme }) {
       try {
         const detail = await api.get(id);
         const ownRuns = new Set(detail.runs.map((run) => run.runId));
-        // Approvals its runs still wait for go back into the stream.
         const waiting = approvals.current.filter((approval) => ownRuns.has(approval.runId));
         dispatchFeed({ kind: "load", feed: waiting.reduce((shown, approval) => reduceFeed(shown, approval), feedFromMessages(detail.messages, detail.runs)) });
       } catch {
@@ -143,7 +138,6 @@ function Osmo({ theme }: { theme: Theme }) {
     [end],
   );
   const { renameThread, forkThread, deleteThread, countMessages } = useThreadActions(threadId, setThreads, openThread);
-  // The socket only echoes approval.resolved while a session is live, so record a decision the server accepted here.
   const decide = useCallback(async (approvalId: string, runId: string, approved: boolean) => {
     if (await decideApproval(approvalId, approved)) dispatchFeed({ kind: "event", event: { type: "approval.resolved", approvalId, runId, approved } });
     else toast.error("That approval is no longer pending");
@@ -160,7 +154,6 @@ function Osmo({ theme }: { theme: Theme }) {
   const newThread = useCallback(() => void openThread(undefined), [openThread]);
   const startCall = useCallback(() => void start(), [start]);
   useKeyboardShortcuts({ newThread, start: startCall, interrupt, disconnected: session.connection === "disconnected", speaking: session.state === "speaking" });
-  // A new `models` event from the socket replaces the registry; later HTTP refreshes may override it.
   const socketModels = useRef(session.voiceModels);
   if (session.voiceModels !== socketModels.current) {
     socketModels.current = session.voiceModels;
@@ -170,12 +163,10 @@ function Osmo({ theme }: { theme: Theme }) {
   const providers = catalog?.providers ?? NO_PROVIDERS;
   const dialogs = useProviderDialogs();
   const { setConnecting, setAgentModelOpen } = dialogs;
-  // The registry (with `locked` models) before any socket is open and after a connect.
   useEffect(() => {
     if (catalog !== undefined) setRegistry(catalog.models);
   }, [catalog]);
   useEffect(() => {
-    // Back from an OAuth sign-in: the server redirects to `/#connected=<provider>`.
     const connected = /^#connected=([\w-]+)$/.exec(window.location.hash)?.[1];
     if (connected) {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -193,8 +184,6 @@ function Osmo({ theme }: { theme: Theme }) {
   const { configure } = session;
   const onPick = useCallback(
     (next: VoiceSelection) => {
-      // Saved right away (idle, nothing confirms it until the next start); `voice.configured`
-      // overwrites it if the server rejects it. Live: voice/effort via session.update, a model change by hot-swap.
       save(next);
       configure(next);
     },
@@ -231,7 +220,6 @@ function Osmo({ theme }: { theme: Theme }) {
     [sendWidgetAction],
   );
 
-  // Autoplay rules: cues stay silent until the first real gesture unlocks audio.
   useEffect(() => {
     const unlock = () => void cues.current?.gesture();
     document.addEventListener("pointerdown", unlock, true);
@@ -255,10 +243,8 @@ function Osmo({ theme }: { theme: Theme }) {
     }
   }, []);
 
-  // This thread's runs are cards under the answers that started them; the list is for the others'.
   const shownRuns = visibleRuns(runs, now).filter((run) => run.threadId !== undefined && run.threadId !== threadId);
   const runsList = <RunsList runs={shownRuns} now={now} onReview={(run) => void review(run)} />;
-  // The welcome screen holds the orb at the centre over the voice field; the first turn docks it.
   const workbenchOpen = view === "tasks";
   const home = view === "chat" && feed.turns.length === 0;
 
@@ -269,7 +255,6 @@ function Osmo({ theme }: { theme: Theme }) {
     active: view === id,
     onOpen: () => setView(id),
   });
-  // Tasks first, the calendar directly below it (its automations run as tasks), then the notes.
   const places = [
     place("tasks", "Tasks", <ListTodo size={16} aria-hidden />),
     place("calendar", "Calendar", <CalendarDays size={16} aria-hidden />),

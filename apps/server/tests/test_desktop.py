@@ -28,7 +28,6 @@ AFTER_ACTION = "Did the last action work? Say what changed and describe the cont
 
 
 def image_question(messages: list[Message]) -> str | None:
-    """The question of a screenshot-reading call (a user message with an image), else None."""
     for message in messages:
         if isinstance(message.content, list) and any(isinstance(p, dict) and p.get("type") == "image" for p in message.content):
             return next(str(p["text"]) for p in message.content if isinstance(p, dict) and p.get("type") == "text")
@@ -36,7 +35,6 @@ def image_question(messages: list[Message]) -> str | None:
 
 
 class SeeingAgent(ScriptedAgent):
-    """The agent's model, which is also its vision model: screenshots get `screen`, every other call the next step."""
 
     def __init__(self, steps: list[Step], screen: str = SCREEN) -> None:
         super().__init__(steps)
@@ -81,9 +79,6 @@ def finished(ws: Any) -> dict[str, Any]:
     return update
 
 
-# ------------------------------------------------------------------ the RPC and the registry
-
-
 async def test_revocation_cancels_pending_requests_and_ignores_late_replies() -> None:
     emitted: asyncio.Queue[DesktopRequest] = asyncio.Queue()
     desktop = DesktopSession(emitted.put)
@@ -121,7 +116,6 @@ async def test_a_thread_uses_its_newest_desktop_with_computer_support_on() -> No
     app, browser_tab = DesktopSession(emit), DesktopSession(emit)
     app.configure(True)
     desktops.attach("t1", app)
-    # A web tab on the same thread (no computer support) does not take the screen from the desktop app.
     desktops.attach("t1", browser_tab)
     assert desktops.get("t1") is app and desktops.get("t2") is None and desktops.get(None) is None
     browser_tab.configure(True)
@@ -132,11 +126,7 @@ async def test_a_thread_uses_its_newest_desktop_with_computer_support_on() -> No
     assert desktops.by_thread == {}
 
 
-# ------------------------------------------------------------------ the computer tool
-
-
 class Registry:
-    """A vision model that answers every screenshot with `answer` (or raises `fail`)."""
 
     def __init__(self, answer: str = SCREEN, fail: Exception | None = None) -> None:
         self.answer, self.fail = answer, fail
@@ -158,7 +148,6 @@ class Access:
 
 
 class FakeDesktop:
-    """A desktop app that answers each request at once and keeps what it was asked."""
 
     def __init__(self) -> None:
         self.asked: list[dict[str, Any]] = []
@@ -173,7 +162,6 @@ class FakeDesktop:
 
 @pytest.fixture
 def linked(monkeypatch: pytest.MonkeyPatch) -> tuple[Desktops, FakeDesktop]:
-    """A run on thread t1 with model grok:agent-model, and t1's desktop app with computer support on."""
     monkeypatch.setattr("osmo_server.agent.computer.SETTLE_S", 0)
     desktops, desktop = Desktops(), FakeDesktop()
     desktops.attach("t1", desktop.session)
@@ -197,7 +185,6 @@ async def test_observing_reads_the_screenshot_with_the_runs_own_model(linked: tu
     assert result == {"screen": SCREEN, "width": 1440, "height": 900}
     assert desktop.asked == [{"action": "screenshot"}]
     [vision] = registry.calls
-    # No OSMO_DESKTOP_VISION_MODEL: the run's own model reads the screen. The image goes to it and nowhere else.
     assert vision["model_id"] == "grok:agent-model"
     assert vision["messages"][1].content == [{"type": "text", "text": "Where is Safari?"}, {"type": "image", "media_type": "image/jpeg", "data": "jpeg-bytes"}]
     assert "jpeg-bytes" not in json.dumps(result)
@@ -222,7 +209,6 @@ async def test_every_action_comes_back_with_a_look_at_the_screen(linked: tuple[D
     assert clicked == {"done": "click", "screen": "Safari opened; its address bar is at (0.5, 0.08).", "width": 1440, "height": 900}
     assert typed == {"done": "type"}
     assert waited["done"] == "wait" and "screen" in waited
-    # Only what the desktop app accepts is sent: the target as the label it shows, no question or observe flag.
     assert desktop.asked == [
         {"action": "click", "x": 0.52, "y": 0.96, "button": "left", "label": "the Safari icon"},
         {"action": "screenshot"},
@@ -245,10 +231,8 @@ async def test_the_target_goes_to_the_desktop_as_the_label_beside_its_cursor(lin
     assert desktop.asked == [
         {"action": "click", "x": 0.5, "y": 0.5, "button": "left", "label": "Send button"},
         {"action": "type", "text": "hi", "label": "the search field"},
-        # No target, or only whitespace: no label at all.
         {"action": "key", "keys": ["enter"]},
         {"action": "scroll", "amount": -3},
-        # A screenshot never carries a label.
         {"action": "screenshot"},
     ]
 
@@ -281,27 +265,20 @@ async def test_bad_calls_get_errors_the_agent_can_act_on(linked: tuple[Desktops,
     assert "action" in (await act(tool, action="drag"))["error"]
     desktop.session.configure(False)
     assert (await act(tool, action="observe"))["error"] == NOT_ENABLED
-    # Another thread's run never reaches this desktop.
     desktop.session.configure(True)
     RUN_THREAD.set("another-thread")
     assert (await act(tool, action="observe"))["error"] == NOT_ENABLED
     assert desktop.asked == []
 
 
-# ------------------------------------------------------------------ through the app
-
-
 def test_only_the_computer_preset_operates_the_screen() -> None:
     from osmo_server.app import AGENT_TOOLS, COMPUTER_RUN_TOOLS, DRAW_RUN_TOOLS, VOICE_TOOLS
 
-    # A default run hands the screen to its computer subagent (spawn_agent) rather than having the tool itself; it may
-    # draw there (screen_draw), which never touches the screen. The voice model does neither.
     assert "computer" not in VOICE_TOOLS and "computer" not in AGENT_TOOLS and COMPUTER_RUN_TOOLS == {"computer", "screen_draw"}
     assert "screen_draw" in AGENT_TOOLS and "screen_draw" not in VOICE_TOOLS and DRAW_RUN_TOOLS == {"screen_draw"}
 
 
 def spawn(goal: str) -> Step:
-    """The default run's step that hands `goal` to its computer subagent."""
     return Step(tool="spawn_agent", arguments=json.dumps({"prompt": goal, "label": "screen"}))
 
 
@@ -322,12 +299,10 @@ def test_an_agent_run_operates_the_desktop_of_its_thread_until_revoked(grok: Fak
 
         request = next_event(ws, "desktop.request")
         assert request["action"] == {"action": "click", "x": 0.8, "y": 0.2, "button": "left", "label": "Settings"}
-        # Only the socket the request went to can answer it.
         with client.websocket_connect("/ws") as other:
             other.send_json({"type": "desktop.result", "requestId": request["requestId"], "result": {"ok": "wrong socket"}})
         ok(ws, request)
 
-        # Turning computer support off stops the request still waiting; the run goes on and finishes.
         next_event(ws, "desktop.request")
         ws.send_json({"type": "desktop.configure", "enabled": False})
         done = finished(ws)
@@ -336,7 +311,6 @@ def test_an_agent_run_operates_the_desktop_of_its_thread_until_revoked(grok: Fak
 
 
 def test_without_computer_support_the_agent_is_told_to_ask_for_it(grok: FakeGrok) -> None:
-    # A default run's computer subagent finds computer support off and says so; the run reports it.
     agent = SeeingAgent([
         spawn("Describe the screen"),
         Step(tool="computer", arguments=json.dumps({"action": "observe"})),
@@ -353,7 +327,6 @@ def test_without_computer_support_the_agent_is_told_to_ask_for_it(grok: FakeGrok
 
 
 def test_the_screen_stays_with_the_run_when_the_voice_session_ends(grok: FakeGrok) -> None:
-    """Before, closing the voice session turned computer support off, so a run lost the screen mid-task."""
     agent = SeeingAgent([
         Step(tool="computer", arguments=json.dumps({"action": "click", "x": 0.52, "y": 0.96, "target": "the Safari icon"})),
         Step(text="Safari is open."),
@@ -389,7 +362,6 @@ def test_the_screen_stays_with_the_run_when_the_voice_session_ends(grok: FakeGro
 
 
 def test_a_run_finds_the_desktop_of_a_socket_that_opens_its_thread_later(grok: FakeGrok) -> None:
-    """A run started from Tasks (or before a reconnect) uses the desktop app that opens its thread afterwards."""
     agent = SeeingAgent([
         spawn("Say which app is in front"),
         Step(tool="computer", arguments=json.dumps({"action": "observe", "question": "What app is in front?"})),
@@ -412,13 +384,7 @@ def test_a_run_finds_the_desktop_of_a_socket_that_opens_its_thread_later(grok: F
         assert agent.looks == ["What app is in front?"]
 
 
-# ------------------------------------------------------------------ the demo, end to end
-
-
 def test_the_demo_voice_hands_off_the_agent_searches_then_works_the_screen(grok: FakeGrok) -> None:
-    """The demo path: the user asks by voice, the voice model hands the task to run_agent and keeps talking, the agent
-    searches the web, then opens a page on the user's screen (each action comes back with a look), and the answer is
-    spoken back."""
     searches: list[str] = []
 
     def exa(request: httpx.Request) -> httpx.Response:
@@ -429,7 +395,6 @@ def test_the_demo_voice_hands_off_the_agent_searches_then_works_the_screen(grok:
 
     agent = SeeingAgent([
         Step(tool="web_search", arguments=json.dumps({"query": "weather in San Francisco today"})),
-        # The research is the run's; the screen is its computer subagent's.
         spawn("Open Safari on the user's Mac."),
         Step(tool="computer", arguments=json.dumps({"action": "key", "keys": ["command", "space"], "observe": False})),
         Step(tool="computer", arguments=json.dumps({"action": "type", "text": "Safari", "observe": False})),
@@ -460,10 +425,9 @@ def test_the_demo_voice_hands_off_the_agent_searches_then_works_the_screen(grok:
                     break
                 phases.append(event.get("phase"))
         assert searches == ["weather in San Francisco today"]
-        # Two chained steps with no look, then the last one comes back with a screenshot read by the run's model.
         assert asked == [["command", "space"], "Safari", ["enter"], "screenshot"]
         assert agent.looks == [AFTER_ACTION]
-        assert "Safari is open on a blank page." in agent.seen[-1]  # the subagent's report, in the run's last turn
+        assert "Safari is open on a blank page." in agent.seen[-1]
         assert {"Pressing · command+space", "Typing · “Safari”", "Pressing · enter"} <= set(phases)
         assert event["status"] == "completed"
         assert told(grok, f"[agent {run_id}]") == f"[agent {run_id}] done: It's sunny and 64 in San Francisco, and Safari is open."

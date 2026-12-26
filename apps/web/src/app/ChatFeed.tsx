@@ -10,7 +10,6 @@ import { FeedTurn } from "@/feed/FeedTurn";
 type ChatFeedProps = {
   feed: Feed;
   runs: Runs;
-  /** The other threads' runs, listed above the conversation. */
   runsList: ReactNode | undefined;
   theme: Theme;
   connected: boolean;
@@ -22,7 +21,6 @@ type ChatFeedProps = {
   bottomRef: RefObject<HTMLDivElement>;
 };
 
-/** The conversation: its turns and their widgets (answerable while a call is connected), with the scroll bar. */
 export function ChatFeed({ feed, runs, runsList, theme, connected, browserControls, respondToWidget, onDecide, onChange, scrollRef, bottomRef }: ChatFeedProps) {
   return (
     <WidgetProvider widgets={osmoWidgets} respondToWidget={respondToWidget} disabled={!connected}>
@@ -41,7 +39,6 @@ export function ChatFeed({ feed, runs, runsList, theme, connected, browserContro
               </div>
             )}
           </main>
-          {/* One bar per question the user asked. */}
           <ScrollDirectionBar target={scrollRef} label="Your questions" marks=".turn.user .bubble" />
         </div>
       </BrowserControlsContext.Provider>

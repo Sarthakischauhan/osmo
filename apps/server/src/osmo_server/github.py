@@ -24,7 +24,6 @@ from typing import Any, Literal
 from core_harness import EventSink, Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-# Where gh usually is on a Mac when the app was not started from a shell (Electron's PATH lacks Homebrew's).
 GH_PLACES = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh")
 TIMEOUT_S = 30.0
 OUTPUT_MAX = 2_000_000
@@ -36,16 +35,13 @@ NOT_READY = (
 )
 
 REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
-# A branch name as git allows it, without the forms that could read as something else here.
 BRANCH = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{1,200}(?<!\.lock)(?<!/)$")
-# A pull request's head from a fork: owner:branch.
 HEAD = re.compile(r"^(?:[A-Za-z0-9-]{1,39}:)?(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$")
 
 Runner = Callable[[Sequence[str]], Awaitable[tuple[int, str, str]]]
 
 
 def find_gh() -> str | None:
-    """The gh executable: OSMO_GH_PATH, else on PATH, else where Homebrew puts it."""
     configured = os.getenv("OSMO_GH_PATH")
     if configured:
         return configured if os.access(configured, os.X_OK) else None
@@ -56,7 +52,6 @@ def find_gh() -> str | None:
 
 
 async def run_gh(args: Sequence[str]) -> tuple[int, str, str]:
-    """`gh` with `args` (no shell): its exit code, output and error output."""
     gh = find_gh()
     if gh is None:
         return 127, "", NOT_READY
@@ -121,7 +116,6 @@ def trim_issue(issue: dict[str, Any]) -> dict[str, Any]:
 
 
 class GitHub:
-    """The gh calls both tools make, on one runner (a fake in tests)."""
 
     def __init__(self, runner: Runner = run_gh) -> None:
         self.runner = runner
@@ -142,7 +136,6 @@ class GitHub:
 
 
 def gh_error(code: int, out: str, err: str) -> str:
-    """What went wrong, in one line for the agent."""
     if code == 127:
         return NOT_READY
     if "auth login" in err or "not logged" in err.lower() or "HTTP 401" in err:

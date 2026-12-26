@@ -5,11 +5,9 @@ import { type RunView, elapsed } from "@/lib/runs";
 export interface RunsListProps {
   runs: readonly RunView[];
   now: number;
-  /** Go to the run's pending approval. */
   onReview: (run: RunView) => void;
 }
 
-/** Symphony background runs: hidden when there are none. */
 export function RunsList({ runs, now, onReview }: RunsListProps) {
   const [open, setOpen] = useState<RunView>();
   if (runs.length === 0) return null;

@@ -74,7 +74,7 @@ describe("parseSvgPath: lines", () => {
     expect(parseSvgPath("hello")).toEqual([]);
     expect(parseSvgPath("10 10 20 20")).toEqual([]);
     expect(parseSvgPath("")).toEqual([]);
-    expect(parseSvgPath("M5 5")).toEqual([]); // a lone point draws nothing
+    expect(parseSvgPath("M5 5")).toEqual([]);
   });
 });
 
@@ -96,7 +96,6 @@ describe("parseSvgPath: curves", () => {
     const t = parseSvgPath("M0 0 Q5 10 10 0 T20 0")[0]!.points;
     const q = parseSvgPath("M0 0 Q5 10 10 0 Q15 -10 20 0")[0]!.points;
     t.forEach((p, i) => close(p, q[i]!));
-    // S with no cubic before it: the first control point is the current point.
     const s = parseSvgPath("M0 0 S10 10 20 0")[0]!.points;
     const c = parseSvgPath("M0 0 C0 0 10 10 20 0")[0]!.points;
     s.forEach((p, i) => close(p, c[i]!));
@@ -114,7 +113,6 @@ describe("parseSvgPath: arcs", () => {
     const [s] = parseSvgPath("M0 50 A50 50 0 0 1 100 50");
     const pts = s!.points;
     expect(last(pts)).toEqual({ x: 100, y: 50 });
-    // Sweep flag 1 goes clockwise on screen (y down): from the left, over the top.
     for (const p of pts) expect(Math.hypot(p.x - 50, p.y - 50)).toBeCloseTo(50, 6);
     expect(Math.min(...pts.map((p) => p.y))).toBeCloseTo(0, 6);
   });

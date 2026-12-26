@@ -10,7 +10,6 @@ function initialTheme(): Theme {
   } catch { /* Storage can be unavailable in private browsing. */ }
   return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
-/** A stored value as a theme; anything else is not one. */
 export function storedTheme(value: string | null): Theme | undefined {
   return value === 'light' || value === 'dark' ? value : undefined;
 }
@@ -21,7 +20,6 @@ export function useAppearance() {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     try { localStorage.setItem(KEY, theme); } catch { /* The theme still works in memory. */ }
   }, [theme]);
-  // Another window on this origin (the floating panel, the workspace) changed it: follow, so both always agree.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       const next = event.key === KEY ? storedTheme(event.newValue) : undefined;

@@ -13,14 +13,12 @@ import { Stroke } from "./stroke";
 export interface TraceStrokeOptions {
   color: string;
   width?: number;
-  /** A wide, faint copy of the stroke underneath it, like ink bleeding into paper: reads on any background. */
   glow?: boolean;
 }
 
 interface Part {
   at: number;
   ms: number;
-  /** `k`: 0..1 how far it has come in; `alpha`: the annotation's own opacity. */
   apply: (k: number, alpha: number) => void;
   dispose: () => void;
 }
@@ -30,13 +28,11 @@ export abstract class TraceEffect extends Effect {
   private readonly strokes: { stroke: Stroke; step: TraceStep }[] = [];
   private readonly parts: Part[] = [];
   private label: PillEffect | null = null;
-  /** ms after the start when everything is drawn. */
   protected drawnMs = 0;
 
   constructor(
     protected readonly stage: Stage,
     start: number,
-    /** How long it stays once fully drawn. */
     protected readonly holdMs: number,
   ) {
     const group = new THREE.Group();
@@ -44,7 +40,6 @@ export abstract class TraceEffect extends Effect {
     this.group = group;
   }
 
-  /** Adds a stroke along `points` (CSS px) that draws on over `step`. */
   protected addStroke(points: readonly Point[], step: TraceStep, opts: TraceStrokeOptions): void {
     if (points.length < 2) return;
     const width = opts.width ?? 3;
@@ -59,14 +54,11 @@ export abstract class TraceEffect extends Effect {
     this.drawnMs = Math.max(this.drawnMs, step.at + step.ms);
   }
 
-  /** Adds something that comes in over `ms` from `at` (ms after the start), with its own way to show progress. */
   protected addPart(object: THREE.Object3D, at: number, ms: number, apply: Part["apply"], dispose: () => void): void {
     this.group.add(object);
     this.parts.push({ at, ms, apply, dispose });
   }
 
-  /** A label pill that floats in at `at` (ms after the start) and stays as long as the annotation. Call after the
-   * strokes are added, so the hold is known. */
   protected addLabel(text: string, at: number, place: (size: { width: number; height: number }) => Point): void {
     const pill = new PillEffect(this.stage, text, { x: 0, y: 0 }, this.start + at, {
       holdUntil: this.start + this.drawnMs + this.holdMs,

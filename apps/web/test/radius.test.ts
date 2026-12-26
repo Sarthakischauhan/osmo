@@ -6,7 +6,6 @@ const css = strip(readFileSync(new URL("../src/styles.css", import.meta.url), "u
 const pickerCss = strip(readFileSync(new URL("../../../packages/composer/src/radial-picker/radialPicker.css", import.meta.url), "utf8"));
 const button = readFileSync(new URL("../src/components/ui/button.tsx", import.meta.url), "utf8");
 
-/** The `border-radius` declared by a rule that lists exactly this selector, with `var(--x)` resolved from the `:root` block. */
 function radiusOf(source: string, selector: string): string | undefined {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rules = source.matchAll(new RegExp(`(?:^|[}\\n,])\\s*${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "gm"));
@@ -16,8 +15,6 @@ function radiusOf(source: string, selector: string): string | undefined {
   return new RegExp(`${variable}\\s*:\\s*([^;]+);`).exec(source)?.[1]?.trim();
 }
 
-// Sarthak, Oct 30: buttons 8px, the orb in a message fully round, the orb's preview window 8px. The radial
-// picker's options stay circular. Everything else keeps the radius it had.
 describe("border radii", () => {
   const buttons = [
     ".end",

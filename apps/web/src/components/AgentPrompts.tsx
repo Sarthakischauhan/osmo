@@ -6,7 +6,6 @@ import { replyToRun, sendNote } from "@/lib/runs";
 const STEP_ICON = { done: Check, active: CircleDot, pending: Circle, skipped: CircleSlash } as const;
 const STEP_LABEL = { done: "Done", active: "In progress", pending: "To do", skipped: "Skipped" } as const;
 
-/** The steps an agent showed with `update_plan`, checked off as it goes. */
 export function AgentPlan({ steps }: { steps: readonly AgentPlanStep[] }) {
   return (
     <ol className="osmo-agent-plan" aria-label="Plan">
@@ -23,7 +22,6 @@ export function AgentPlan({ steps }: { steps: readonly AgentPlanStep[] }) {
   );
 }
 
-/** One line of text sent to a run: a note while it works, or the answer to its question. */
 function SendLine({ label, placeholder, onSend }: { label: string; placeholder: string; onSend: (text: string) => Promise<void> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,7 +55,6 @@ function SendLine({ label, placeholder, onSend }: { label: string; placeholder: 
   );
 }
 
-/** A note to a running task: it reads it at its next step and changes course (ChatGPT agent, Claude in Chrome). */
 export function AgentNote({ runId }: { runId: string }) {
   return <SendLine label="Send the task a note" placeholder="Add a detail or change course…" onSend={(text) => sendNote(runId, text)} />;
 }
@@ -66,13 +63,10 @@ export interface AgentQuestionProps {
   runId: string;
   question: string;
   choices: readonly string[];
-  /** "handoff": a step the user does in the browser (the task carries on by itself once they are through). */
   kind?: "question" | "handoff" | undefined;
-  /** Set once it is answered, here or anywhere else. */
   answer?: string;
 }
 
-/** A task's question to the user (`ask_user`): tap a choice or type an answer; one line once answered. */
 export function AgentQuestion({ runId, question, choices, kind, answer }: AgentQuestionProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

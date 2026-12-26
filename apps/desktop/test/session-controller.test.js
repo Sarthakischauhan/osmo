@@ -273,7 +273,6 @@ test('screen stream events go out only while computer support is on and the sess
   controller.setDesktopEnabled(true);
   assert.equal(controller.desktopEvent(frame), true);
   assert.equal(controller.desktopEvent({ type: 'desktop.user', kind: 'pointer' }), true);
-  // Only the stream's own events take this way to the socket.
   assert.equal(controller.desktopEvent({ type: 'session.start' }), false);
   controller.setDesktopEnabled(false);
   assert.equal(controller.desktopEvent(frame), false);

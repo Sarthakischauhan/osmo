@@ -78,11 +78,9 @@ from osmo_server.widgets import OSMO_WIDGET
 log = logging.getLogger("symphony.agents")
 
 NoticeTag = Literal["interrupt", "silent"]
-# A finished run's answer, as told to the voice model (it summarizes it out loud).
 RESULT_TOLD_MAX = 4000
 TASK_MAX = 4000
 INTERRUPTED = "Interrupted when Osmo restarted. Start it again if you still want it."
-# Run endings that, from a subagent (an event with a parent_id), end only that subagent.
 CHILD_ENDS = frozenset({"run_completed", "run_failed", "run_limit_exceeded", "run_cancelled"})
 
 RUN_AGENT_PARAMETERS: dict[str, Any] = {
@@ -109,10 +107,8 @@ RUN_AGENT_PARAMETERS: dict[str, Any] = {
     },
     "required": ["task"],
 }
-# How much of the thread's earlier runs a new run is told (follow-up tasks build on them, as browser-use's do).
 EARLIER_RUNS = 3
 EARLIER_MAX = 400
-# Only runs that ended this recently are a new run's context (a follow-up comes within minutes, not days).
 EARLIER_WINDOW_S = 30 * 60
 NOTE_PARAMETERS: dict[str, Any] = {
     "type": "object",
@@ -131,7 +127,6 @@ RUN_ID_PARAMETERS: dict[str, Any] = {
 
 @dataclass(frozen=True)
 class Notice:
-    """Something the voice model should hear about a run, and when."""
 
     run_id: str
     tag: NoticeTag
@@ -139,7 +134,6 @@ class Notice:
 
 
 class AgentObserver(Protocol):
-    """Whoever has a thread open: shows wire events and relays notices to its voice model."""
 
     async def show(self, event: ServerEvent) -> None: ...
 
@@ -148,7 +142,6 @@ class AgentObserver(Protocol):
 
 @dataclass
 class RunCost:
-    """A run's model calls so far: how many, their tokens, their price, and whether any had no catalog price."""
 
     calls: int = 0
     input_tokens: int = 0
@@ -173,55 +166,38 @@ class CompletedPayload(BaseModel):
 
 
 class AgentRuns:
-    """Every agent run of this server, by run id; observers by thread id."""
 
     def __init__(
         self, backend: InProcessRunBackend, storage: Storage, broker: ApprovalBroker, access: ModelAccess, model_id: str, browsers: BrowserSessions, *,
         desktops: Desktops | None = None, auto_model: bool = False, pilot: Pilot | None = None,
     ) -> None:
         self.backend, self.storage, self.broker, self.access, self.model_id = backend, storage, broker, access, model_id
-        # The computer-use pilot: a computer run goes to it first, with no model call before or after (see `quick`).
         self.pilot = pilot
-        # The harness run behind each run, by run id, when they differ: a quick run that handed over to the harness.
         self.backend_ids: dict[str, str] = {}
-        # Each quick run's pilot while it drives the screen, by run id (cancel stops it).
         self.quick_runs: dict[str, asyncio.Task[None]] = {}
         self.auto_model = auto_model
-        # The model chosen in the app (agent/runs.py); it wins over OSMO_AGENT_MODEL and automatic selection.
         self.chosen_model: str | None = storage.setting(AGENT_MODEL_SETTING)
-        # The desktop each thread's open voice socket offers its runs (computer support).
         self.desktops = desktops if desktops is not None else Desktops()
         self.browsers = browsers
-        # A thread's browser session shows its widget on the thread (whoever observes it).
         self.browsers.show = self.show
         self.runs: dict[str, AgentRunRecord] = {}
         self.sessions: dict[str, str] = {}
         self.observers: dict[str, AgentObserver] = {}
         self.tasks: set[asyncio.Task[None]] = set()
-        # The approval each waiting run asks for, by run id.
         self.asking: dict[str, ApprovalRequest] = {}
-        # What each live run is doing now, by run id (what `agent_status` reports). Not persisted.
         self.phases: dict[str, str] = {}
-        # The provider of each live run that runs on an API key rather than a subscription, by run id. Not persisted.
         self.on_key: dict[str, str] = {}
-        # Told about every run that finishes (the calendar settles the automation that started it).
         self.finished: list[Callable[[AgentRunRecord], object]] = []
-        # Each live run's mode, by run id (agent/modes.py). Not persisted here: the backend keeps it in the run's metadata.
         self.modes: dict[str, RunMode] = {}
-        # The question each run waits on the user for (ask_user), and each run's latest plan (update_plan), by run id.
         self.questions: dict[str, AgentQuestion] = {}
         self.plans: dict[str, list[AgentPlanStep]] = {}
-        # When each live run started (monotonic), for its cost and time line in the log.
         self.started_at: dict[str, float] = {}
-        # Each live run's model calls so far, by run id.
         self.costs: dict[str, RunCost] = {}
 
     def interrupt_leftovers(self) -> int:
-        """Mark the runs a previous server left live as interrupted: runs do not outlive their process."""
         return self.storage.interrupt_unfinished(INTERRUPTED)
 
     def observe(self, thread_id: str, observer: AgentObserver, desktop: DesktopSession | None = None) -> None:
-        """`observer` follows `thread_id`'s runs from now on, and its runs use `desktop` for the computer."""
         self.observers[thread_id] = observer
         if desktop is not None:
             self.desktops.attach(thread_id, desktop)
@@ -233,30 +209,22 @@ class AgentRuns:
             self.desktops.detach(thread_id, desktop)
 
     def choose_model(self, model_id: str | None) -> None:
-        """Run agents on `model_id` from now on; None goes back to OSMO_AGENT_MODEL or automatic selection."""
         self.storage.save_setting(AGENT_MODEL_SETTING, model_id)
         self.chosen_model = model_id
 
     async def select_model(self) -> str:
-        """The model chosen in the app; else a usable subscription or key model unless the operator
-        configured one explicitly."""
         if self.chosen_model:
             return self.chosen_model
         model_id = self.model_id
         if self.auto_model and self.access.subscriptions is not None:
-            # Stable priority avoids switching models based on connection timing. An explicit
-            # OSMO_AGENT_MODEL always wins over automatic subscription selection.
             for candidate in SUBSCRIPTIONS:
                 if self.access.subscriptions.store.token(candidate) is not None and await self.access.prepare(candidate):
                     if candidate in self.access.tokens:
                         return DEFAULT_MODELS[candidate]
-            # A voice API key may be the only connected provider. Do not require an xAI
-            # key when OpenAI, Gemini, Anthropic or Vercel can run the agent instead.
             if model_id == self.model_id:
                 for candidate in TEXT_PROVIDERS:
                     if candidate not in DEFAULT_MODELS or not (self.access.credentials.secret(candidate) and await self.access.prepare(candidate)):
                         continue
-                    # A key refused for billing would only fail the run again: the next provider runs it instead.
                     if candidate not in self.access.tokens and not self.access.has_credit(candidate):
                         continue
                     picked = await self.key_model(candidate, DEFAULT_MODELS[candidate])
@@ -266,9 +234,6 @@ class AgentRuns:
         return model_id
 
     async def key_model(self, provider: str, catalog_default: str) -> str | None:
-        """The model `provider`'s API key runs agents on: the configured default when it is this
-        provider's, else core_ai's; None when the key lists text models and has neither (an xAI
-        key limited to voice lists none), so selection moves on to the next provider."""
         candidates = [self.model_id] if self.model_id.split(":", 1)[0] == provider else []
         candidates.append(catalog_default)
         available = await self.access.key_text_models(provider)
@@ -277,17 +242,13 @@ class AgentRuns:
         return next((model for model in candidates if model.split(":", 1)[1] in available), None)
 
     async def start(self, thread_id: str, task: str, mode: RunMode = "default", goal: Goal | None = None) -> AgentRunRecord | str:
-        """Submit `task` for `thread_id` in `mode`; the record, or why it could not start. A computer run with a `goal`
-        goes to the pilot first (`quick`), which skips the run model's planning and summing-up calls."""
         if mode != "default":
-            # Say so now rather than start a run that can only fail at its first step.
             if self.desktops.get(thread_id) is None:
                 return NOT_ENABLED
             holder = self.desktops.holder
             if holder is not None:
                 if self.live(holder):
                     return SCREEN_BUSY.format(holder=holder)
-                # Its run is over without letting go (it cannot happen through `update`): free the screen.
                 self.desktops.release(holder)
         if mode == "draw" and self.drawing(thread_id):
             return STILL_DRAWING
@@ -307,25 +268,20 @@ class AgentRuns:
         now = time.time()
         record = AgentRunRecord(runId=backend_id, threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
         self.runs[record.runId] = record
-        # A run on an API key (not a subscription): if it fails for billing, that key is skipped from then on.
         if provider not in self.access.tokens:
             self.on_key[record.runId] = provider
         self.sessions[record.runId] = session_id
         self.modes[record.runId] = mode
         if mode == "computer":
-            # The screen is this run's from the start, so a second computer run is refused before it begins.
             self.desktops.claim(record.runId)
         self.storage.save_run(record)
         self.started_at[record.runId] = time.monotonic()
-        # Now, while the answer that called run_agent is the latest: the browser puts the run's card under it.
         await self.show(record.threadId, AgentUpdate(runId=record.runId, task=task, status="running"))
-        # The thread's browser stays open until this run is over (`follow` lets go of it).
         self.browsers.hold(thread_id)
         self.spawn(self.follow(record.runId))
         return record
 
     async def submit(self, thread_id: str, task: str, mode: RunMode, model_id: str, *, briefing: str = "") -> tuple[str, str] | str:
-        """A harness run of `task` on `model_id`: its session id and run id, or why it could not start."""
         session_id = f"agent-{secrets.token_hex(8)}"
         message = self.with_context(thread_id, task[:TASK_MAX], mode) + (f"\n\n{briefing}" if briefing else "")
         request = RunRequest(message=message, session_id=session_id, model_id=model_id)
@@ -336,8 +292,6 @@ class AgentRuns:
         return session_id, state.run_id
 
     async def start_quick(self, thread_id: str, task: str, goal: Goal, model_id: str) -> AgentRunRecord:
-        """A computer run that starts on the pilot: no model call before the first action, and none after it when the
-        goal gets done. The screen is the run's from the start, as for any computer run."""
         now = time.time()
         record = AgentRunRecord(runId=f"pilot-{secrets.token_hex(8)}", threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
         self.runs[record.runId] = record
@@ -353,9 +307,6 @@ class AgentRuns:
         return record
 
     async def quick(self, run_id: str, goal: Goal, model_id: str) -> None:
-        """Drive `goal` with the pilot. Done (or the user took the screen back) ends the run with the pilot's own
-        report; anything else hands the run to a harness computer run, told what the pilot did, which carries on from
-        the screen as it is."""
         record = self.runs[run_id]
         RUN_ID.set(run_id)
         RUN_THREAD.set(record.threadId)
@@ -406,16 +357,11 @@ class AgentRuns:
         await self.follow(run_id)
 
     async def start_task(self, title: str, task: str) -> AgentRunRecord | str:
-        """Start `task` on a new thread called `title`, as if typed into Tasks (automations start theirs this way)."""
         thread = self.storage.create_thread(title[:100])
         self.storage.add_message(thread.id, "user", task)
         return await self.start(thread.id, task)
 
     def with_context(self, thread_id: str, task: str, mode: RunMode = "default") -> str:
-        """`task`, after what the thread's recent runs did and where its browser is: a follow-up ("now book the
-        second one") builds on them instead of starting over. Only runs that ended in the last EARLIER_WINDOW_S count:
-        a thread the app keeps open for days must not bring last week's asks back as if they were today's. A computer
-        run gets none of them: what is on the screen now is all it should go by. A draw run gets its task alone."""
         if mode == "draw":
             return task
         lines: list[str] = []
@@ -437,7 +383,6 @@ class AgentRuns:
         )
 
     async def steer(self, run_id: str, text: str) -> bool:
-        """Pass the user's note to a live run, which reads it at its next step; False when it is not running here."""
         record = self.runs.get(run_id)
         if record is None or record.status not in ("running", "waiting_approval") or not isinstance(self.backend, SteerableRunBackend):
             return False
@@ -447,7 +392,6 @@ class AgentRuns:
         return True
 
     async def answer(self, run_id: str, text: str) -> bool:
-        """Answer the question a run waits on; False when it waits on none."""
         asked = self.questions.get(run_id)
         if asked is None or not await self.backend.answer(self.backend_id(run_id), asked.requestId, text):
             return False
@@ -482,7 +426,6 @@ class AgentRuns:
         if record.status in ("running", "waiting_approval"):
             work = self.quick_runs.get(run_id)
             if work is not None:
-                # Still on the pilot: stop it where it is (it ends the run as cancelled).
                 work.cancel()
                 await asyncio.gather(work, return_exceptions=True)
                 return self.runs[run_id]
@@ -492,11 +435,9 @@ class AgentRuns:
         return record
 
     def backend_id(self, run_id: str) -> str:
-        """The harness run behind `run_id` (they differ for a quick run that handed over)."""
         return self.backend_ids.get(run_id, run_id)
 
     def recent(self, since: float) -> list[AgentRunRecord]:
-        """This server's live runs, and those that finished at or after `since` (epoch seconds)."""
         live = ("running", "waiting_approval")
         stored = {run.runId: run for thread in self.storage.list_threads() for run in self.storage.runs(thread.id)}
         stored.update(self.runs)
@@ -508,7 +449,6 @@ class AgentRuns:
             task.cancel()
         await self.browsers.close_all()
 
-    # ------------------------------------------------------------ run events
 
     async def follow(self, run_id: str, *, after: int = 0) -> None:
         try:
@@ -532,7 +472,6 @@ class AgentRuns:
     async def on_event(self, run_id: str, event: ControlPlaneEvent) -> None:
         record = self.runs[run_id]
         kind = event.event_type
-        # A subagent's events come on its run's stream (its steps show as the run's phase); its own end is not the run's.
         if kind in CHILD_ENDS and event.payload.get("parent_id"):
             return
         if kind == "tool_execution_started":
@@ -622,7 +561,6 @@ class AgentRuns:
         if status != "waiting_approval":
             self.asking.pop(record.runId, None)
         if status not in ("running", "waiting_approval"):
-            # Over before anyone answered: the question is dropped with the run.
             self.questions.pop(record.runId, None)
         self.storage.save_run(changed)
         if status in ("completed", "failed", "cancelled"):
@@ -635,26 +573,22 @@ class AgentRuns:
             for listener in self.finished:
                 try:
                     listener(changed)
-                except Exception:  # a listener's bug must not lose the run's own update
+                except Exception:
                     log.exception("a run listener failed for %s", changed.runId)
         await self.show(changed.threadId, AgentUpdate(runId=changed.runId, task=changed.task, status=status, phase=phase, result=changed.result))
 
     def tally(self, usage: UsageRecord) -> None:
-        """Add a model call to its run's running total (logged when the run ends)."""
         if usage.runId is None:
             return
         cost = self.costs.setdefault(usage.runId, RunCost())
         cost.add(usage)
 
     def record_call(self, usage: UsageRecord) -> None:
-        """A model call computer use made for a run on its own (observability.CallUsage): stored, shown and tallied
-        like the run's own turns."""
         self.tally(usage)
         self.storage.add_usage(usage)
         self.spawn(self.show(usage.threadId, UsageEvent(usage=usage)))
 
     def log_finished(self, record: AgentRunRecord) -> None:
-        """The task's line in the log once it ends: how long it took, its model calls and what they cost."""
         cost = self.costs.pop(record.runId, RunCost())
         began = self.started_at.pop(record.runId, None)
         seconds = f"{time.monotonic() - began:.1f}s" if began is not None else "?"
@@ -665,7 +599,6 @@ class AgentRuns:
         )
 
     async def show(self, thread_id: str, event: ServerEvent) -> None:
-        """Best-effort live UI delivery. A broken socket must not fail the run."""
         observer = self.observers.get(thread_id)
         if observer is not None:
             try:
@@ -676,7 +609,6 @@ class AgentRuns:
                     self.observers.pop(thread_id, None)
 
     async def notify(self, record: AgentRunRecord, notice: Notice) -> None:
-        """Persist notifications before attempting voice delivery; reconnect can replay history."""
         self.storage.add_message(record.threadId, "agent", notice.text)
         observer = self.observers.get(record.threadId)
         if observer is not None:
@@ -708,7 +640,6 @@ class StartAgentRun(BaseModel):
 
 
 def create_run_router(runs: AgentRuns) -> APIRouter:
-    """List and submit real Symphony background runs."""
     router = APIRouter(prefix="/api/runs")
 
     @router.get("")
@@ -737,7 +668,6 @@ def create_run_router(runs: AgentRuns) -> APIRouter:
 
     @router.post("/{run_id}/message", status_code=204)
     async def message_run(run_id: str, body: RunNote) -> None:
-        """A note from the user to a live run (it reads it at its next step: a correction, more detail, a new constraint)."""
         if runs.get(run_id) is None:
             raise HTTPException(404, "Run not found")
         if not await runs.steer(run_id, body.text.strip()):
@@ -745,8 +675,6 @@ def create_run_router(runs: AgentRuns) -> APIRouter:
 
     @router.post("/{run_id}/reply", status_code=204)
     async def answer_run(run_id: str, body: RunNote) -> None:
-        """The user's answer to the question a run asked (ask_user). Not /answer: core_server's run API has that
-        route, for its own question ids."""
         if runs.get(run_id) is None:
             raise HTTPException(404, "Run not found")
         if not await runs.answer(run_id, body.text.strip()):
@@ -764,7 +692,6 @@ def create_run_router(runs: AgentRuns) -> APIRouter:
 
 @dataclass
 class AgentDesk:
-    """The agent runs one voice session can reach: those of the thread it has open."""
 
     runs: AgentRuns
     thread_id: str = ""
@@ -783,7 +710,6 @@ def run_status(record: AgentRunRecord, phase: str | None = None, runs: AgentRuns
     return json.dumps(status)
 
 
-# What the voice model is told to say once work started: a natural line, never how the work is done.
 SAY_STARTED = (
     "If you have not said so yet, say one short natural line such as \"On it.\" or \"Let me get started on that.\" "
     "Do not mention agents, tasks, runs or anything running in the background."
@@ -845,8 +771,6 @@ APP_NAME = re.compile(r"^[^\W_][\w .&'+()-]{0,79}$")
 
 
 class OpenOnScreenTool(Tool):
-    """The voice model's instant way onto the user's screen: open a web page or an app with one desktop request, no
-    run and no model in between. Anything more (clicking, typing, finding something) is a computer run."""
 
     def __init__(self, desk: AgentDesk) -> None:
         super().__init__(
@@ -959,22 +883,18 @@ class AnswerAgentTool(Tool):
 
 
 def quick_result(outcome: Outcome) -> str:
-    """What a quick run tells the voice model: the pilot's summary and what is in front now."""
     where = outcome.app + (f" ({outcome.window})" if outcome.window else "")
     return f"{outcome.summary}. In front now: {where}." if where else f"{outcome.summary}."
 
 
 def cut(text: str, limit: int) -> str:
-    """`text` on one line, cut to `limit` characters."""
     flat = " ".join(text.split())
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
 AGENT_MODEL_SETTING = "agent_model"
 
-# Catalog models that cannot run an agent's text-and-tools loop (images, audio, live, research agents).
 NOT_AGENT = re.compile(r"image|realtime|live|tts|audio|embedding|computer-use|deep-research|customtools")
-# Dated snapshots (`gpt-4o-2024-08-06`, `claude-haiku-4-5-20251001`) duplicate their alias.
 SNAPSHOT = re.compile(r"-\d{4}-\d{2}-\d{2}$|-\d{8}$")
 
 Source = Literal["chosen", "configured", "automatic"]
@@ -989,27 +909,22 @@ class ModelOption(BaseModel):
     provider: str
     providerLabel: str
     via: Via
-    # The catalog price in USD per million tokens (input, output, cached input); None when the catalog has none.
-    # A subscription is billed by its plan, not by these.
     inputPerM: float | None = None
     outputPerM: float | None = None
     cachedPerM: float | None = None
 
 
 class ModelSpend(BaseModel):
-    """What one model's calls cost in the spend window."""
 
     model: str
     calls: int
     inputTokens: int
     outputTokens: int
     usd: float
-    # Calls with no catalog price (not in usd).
     unpriced: int = 0
 
 
 class TaskSpend(BaseModel):
-    """One task's model calls and their price."""
 
     runId: str
     task: str
@@ -1022,8 +937,6 @@ class TaskSpend(BaseModel):
 
 
 class Spend(BaseModel):
-    """What Osmo's model calls cost over the last `days` days, priced from the catalog: by source, by model, and the
-    latest tasks. Calls on a subscription are priced as if on a key (the plan bills them its own way)."""
 
     days: int
     totalUsd: float
@@ -1039,15 +952,11 @@ class Spend(BaseModel):
 class AgentModelState(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # The model chosen in the app; None leaves it to OSMO_AGENT_MODEL or automatic selection.
     chosen: str | None
-    # What the next run uses.
     effective: str
     source: Source
     options: list[ModelOption]
-    # Why a connected provider offers no models (e.g. an xAI key limited to voice).
     notes: list[str]
-    # What the effective model costs, and what Osmo's calls cost lately.
     price: ModelOption | None = None
     spend: Spend | None = None
 
@@ -1059,7 +968,6 @@ class AgentModelRequest(BaseModel):
 
 
 def agent_models(namespace: str) -> list[str]:
-    """`namespace`'s catalog models an agent can run on, newest-looking first."""
     names = {m.id for m in list_models(namespace) if not NOT_AGENT.search(m.id) and not SNAPSHOT.search(m.id)}
     return sorted(names, reverse=True)
 
@@ -1085,7 +993,6 @@ async def model_options(runs: AgentRuns) -> tuple[list[ModelOption], list[str]]:
 
 
 def priced(option: ModelOption) -> ModelOption:
-    """`option` with its catalog price per million tokens."""
     price = model_price(option.id)
     if price is None:
         return option
@@ -1097,7 +1004,6 @@ RECENT_TASKS = 8
 
 
 def spend(storage: Storage, *, days: int = SPEND_DAYS, now: float | None = None) -> Spend:
-    """The usage rows of the last `days` days, added up by source, by model and by task."""
     since = (now if now is not None else time.time()) - days * 86_400
     rows = storage.usage_since(since)
     by_model: dict[str, ModelSpend] = {}

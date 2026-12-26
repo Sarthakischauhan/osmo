@@ -68,7 +68,6 @@ print(f"ok {interrupted}")
 
 
 def run_loop(kind: str, tmp_path: Path) -> str:
-    """Run the close-while-writing loop for `kind` in a child process; its last line of output."""
     child = subprocess.run([sys.executable, "-c", CHILD, kind, str(tmp_path), str(ITERATIONS)], capture_output=True, text=True, timeout=120)
     assert child.returncode == 0, f"exit {child.returncode}: {child.stderr[-2000:]}"
     return child.stdout.strip().splitlines()[-1]
@@ -76,7 +75,6 @@ def run_loop(kind: str, tmp_path: Path) -> str:
 
 def test_closing_the_vault_index_during_a_sync_never_crashes_or_writes_after(tmp_path: Path) -> None:
     outcome = run_loop("vault", tmp_path)
-    # The loop really closed while the sync was writing: some syncs were cut short.
     assert outcome.startswith("ok ") and int(outcome.split()[1]) > 0, outcome
 
 

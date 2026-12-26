@@ -5,7 +5,6 @@
 
 const TRAY_POLL_MS = 20_000;
 
-/** "Today, 3:00 PM · in 3 min" for the next run, as GUI's tray mockup has it. */
 export function nextLabel(iso, now = new Date()) {
   const at = new Date(iso);
   const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -15,7 +14,6 @@ export function nextLabel(iso, now = new Date()) {
   return `${day}, ${time}${minutes >= 0 && minutes < 120 ? ` · in ${minutes} min` : ''}`;
 }
 
-/** The tray menu's template for a scheduler status (`GET /api/automations/status`), or for a server that is not up. */
 export function trayTemplate(status, actions, now = new Date()) {
   if (!status) {
     return [
@@ -43,7 +41,6 @@ export function trayTemplate(status, actions, now = new Date()) {
   ];
 }
 
-/** What a finished automation run says in a notification; nothing for one that only started an agent run's thread. */
 export function runNotice(run) {
   if (run.status === 'skipped') return { title: `${run.title} was skipped`, body: run.detail };
   if (run.status === 'error') return { title: `${run.title} failed`, body: run.detail };
@@ -51,11 +48,6 @@ export function runNotice(run) {
   return { title: run.title, body: run.detail };
 }
 
-/**
- * The tray: `request(path, init)` calls the local server and resolves to parsed JSON; `createTray(menu)` makes the
- * tray item and returns `{ setContextMenu, setToolTip, destroy }`; `buildMenu(template)` and `notify({ title, body })`
- * are Electron's. Returns `{ refresh, stop }`.
- */
 export function createAutomationTray({ request, createTray, buildMenu, notify, open, openCalendar, quit, every = setInterval, stopEvery = clearInterval }) {
   let last;
   let status;
@@ -90,7 +82,6 @@ export function createAutomationTray({ request, createTray, buildMenu, notify, o
   }
   render();
   const timer = every(() => void refresh(), TRAY_POLL_MS);
-  // The poll never keeps the process alive on its own (quitting is the app's decision).
   timer?.unref?.();
   void refresh();
   return { refresh, stop: () => { stopEvery(timer); tray.destroy(); } };

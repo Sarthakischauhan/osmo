@@ -8,7 +8,6 @@ import { useEffect, useRef } from "react";
 import { type LiveDecoration, insertLink, linkAt, linkPaste, liveDecorations, setBlock, taskShortcut, toggleInline, toggleTask } from "@/lib/markdownLive";
 
 export interface MarkdownEditorProps {
-  /** The note's text when it was opened; a new `docKey` loads a new one. */
   value: string;
   docKey: string;
   onChange: (text: string) => void;
@@ -16,7 +15,6 @@ export interface MarkdownEditorProps {
   readOnly?: boolean;
 }
 
-/** Headings, emphasis, links and code as the kit's type scale has them; colours come from the app's tokens. */
 const osmoMarkdown = HighlightStyle.define([
   { tag: tags.heading1, fontSize: "20px", fontWeight: "600", lineHeight: "28px" },
   { tag: tags.heading2, fontSize: "16px", fontWeight: "600" },
@@ -39,8 +37,6 @@ const theme = EditorView.theme({
   ".cm-cursor": { borderLeftColor: "var(--foreground)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--surface-3)" },
   ".cm-placeholder": { color: "var(--muted-foreground)" },
-  // Live markdown. Radii, borders and fills are the app's: 6px blocks like the calendar's event cards and the
-  // automation prompt, 3px inline code with a 1px border like the music setup's, rules in --border.
   ".cm-md-h1": { paddingTop: "8px" },
   ".cm-md-h2": { paddingTop: "6px" },
   ".cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6": { paddingTop: "4px" },
@@ -125,7 +121,6 @@ function build(view: EditorView): DecorationSet {
   return Decoration.set(liveDecorations(view.state, view.visibleRanges).filter((item) => item.kind === "line" || item.kind === "mark" || item.from < item.to).map(toDecoration), true);
 }
 
-/** Marks step aside off the cursor's line or span, lists get bullets and checkboxes, blocks get their look. */
 const livePreview = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
@@ -139,7 +134,6 @@ const livePreview = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
-/** Linear's shortcuts: ⌘B/I/E, ⌘⇧X, ⌘K, ⌘⌥1–3 headings, ⌘⇧7/8/9 numbered, bulleted and checklists, ⌘⇧. quote. */
 const formatKeymap = [
   { key: "Mod-b", run: toggleInline("**") },
   { key: "Mod-i", run: toggleInline("*") },
@@ -182,7 +176,6 @@ const liveInput = [
   }),
 ];
 
-/** CodeMirror 6 on one note: live markdown (GitHub flavoured), Linear's shortcuts, undo history, ⌘S / Ctrl+S to save. */
 export function MarkdownEditor({ value, docKey, onChange, onSave, readOnly = false }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>();

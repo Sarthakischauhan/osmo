@@ -24,14 +24,10 @@ function point(v: unknown): Point | undefined {
   return { x: unit(v.x), y: unit(v.y) };
 }
 
-/** A key name the desktop app accepts: a modifier or named key, a-z or 0-9. */
 export function isKeyName(key: unknown): key is string {
   return typeof key === "string" && (KEY_NAMES.has(key) || /^[a-z0-9]$/.test(key));
 }
 
-/** Maps one desktop action ({action:'click'|'type'|'key'|'scroll'|'screenshot'|'annotate', ...}) to an overlay action, or null
- * when it is malformed. `pointer` is where the real mouse is, for the actions that have no point of their own. Coordinates
- * are clamped to 0..1. Never throws. */
 export function fromDesktopAction(action: unknown, pointer?: Point): OverlayAction | null {
   try {
     if (!isRecord(action)) return null;
@@ -74,11 +70,8 @@ export function fromDesktopAction(action: unknown, pointer?: Point): OverlayActi
   }
 }
 
-// ------------------------------------------------------------------------------------------------- annotations
-
 export const ANNOTATION_KINDS = ["point", "highlight", "arrow", "sketch", "svg", "diagram", "chart"] as const;
 
-/** Limits that keep one annotation cheap to draw and readable on screen. */
 export const ANNOTATION_LIMITS = {
   label: 120,
   nodeLabel: 48,
@@ -89,7 +82,6 @@ export const ANNOTATION_LIMITS = {
   nodes: 16,
   edges: 32,
   series: 5,
-  /** A longer series is thinned to this many evenly spaced points (the overlay is not a spreadsheet). */
   chartPoints: 48,
   holdMinMs: 1000,
   holdMaxMs: 30_000,
@@ -99,7 +91,6 @@ const ACCENTS = new Set<Accent>(["indigo", "amber", "green", "red", "white"]);
 
 function text(v: unknown, max: number): string | undefined {
   if (typeof v !== "string") return undefined;
-  // Control characters are dropped: labels are drawn, never interpreted.
   const s = v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
   return s ? Array.from(s).slice(0, max).join("") : undefined;
 }
@@ -124,7 +115,6 @@ function hold(v: unknown): number | undefined {
   return Math.round(Math.min(ANNOTATION_LIMITS.holdMaxMs, Math.max(ANNOTATION_LIMITS.holdMinMs, v)));
 }
 
-/** Copies the optional fields that are present and valid, so a result never carries `undefined` keys. */
 function withOptional<T extends object>(base: T, extra: Record<string, unknown>): T {
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) out[k] = v;
@@ -153,9 +143,6 @@ function series(v: unknown): ChartSeries[] | undefined {
   return out;
 }
 
-/** Validates an annotation the agent asked for (the `annotation` of a desktop `annotate` action). Coordinates are
- * clamped to the screen, text is trimmed and capped, long chart series are thinned; anything malformed, unknown or
- * over the limits gives null. Never throws. */
 export function parseAnnotation(v: unknown): Annotation | null {
   try {
     if (!isRecord(v)) return null;
@@ -221,7 +208,6 @@ export function parseAnnotation(v: unknown): Annotation | null {
           if (!isRecord(e)) return null;
           const from = text(e.from, 64);
           const to = text(e.to, 64);
-          // An edge to a node that is not there is dropped, not fatal: the rest of the diagram still reads.
           if (!from || !to || !ids.has(from) || !ids.has(to) || from === to) continue;
           edges.push(withOptional({ from, to }, { label: text(e.label, 32) }));
         }

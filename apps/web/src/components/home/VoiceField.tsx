@@ -1,11 +1,9 @@
 import type { OrbMode } from "@osmo/composer";
 import { useEffect, useRef } from "react";
 
-/** Grid pitch, ripple speed (px/s) and ring width, in CSS pixels. */
 const PITCH = 20;
 const SPEED = 150;
 const RING = 26;
-/** Dots inside this radius stay clear so the orb reads on its own. */
 const ORB_CLEARANCE = 48;
 
 interface Ripple {
@@ -15,17 +13,10 @@ interface Ripple {
 
 export interface VoiceFieldProps {
   mode: OrbMode;
-  /** Mic level 0..1, read every frame. */
   inputLevel: () => number;
-  /** Playback level 0..1, read every frame. */
   outputLevel: () => number;
 }
 
-/**
- * The welcome screen's backdrop: a dot grid centred on the dock orb that ripples with the
- * session. Idle breathes, listening and speaking ripple with the live level, thinking sweeps.
- * Drawn in the element's `color` (the theme foreground); static under reduced motion.
- */
 export function VoiceField({ mode, inputLevel, outputLevel }: VoiceFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const modeRef = useRef(mode);
@@ -60,7 +51,6 @@ export function VoiceField({ mode, inputLevel, outputLevel }: VoiceFieldProps) {
     observer.observe(canvas);
     resize();
 
-    /** The orb's centre in the canvas, wherever the layout has put it. */
     const orbCentre = (): [number, number] => {
       const orb = document.querySelector(".dock .rp-orb, .dock .orb");
       const box = canvas.getBoundingClientRect();
@@ -88,7 +78,6 @@ export function VoiceField({ mode, inputLevel, outputLevel }: VoiceFieldProps) {
       if (still) {
         ripples = [];
       } else {
-        // What the session is doing decides how the field moves.
         const live = current === "listening" ? inputLevel() : current === "speaking" ? outputLevel() : 0;
         level += (live - level) * Math.min(1, dt * 12);
         const pulseEvery = current === "connecting" ? 0.8 : current === "awaiting" ? 1.6 : current === "thinking" ? 2.4 : 3.2;
@@ -104,7 +93,6 @@ export function VoiceField({ mode, inputLevel, outputLevel }: VoiceFieldProps) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = color;
-      // Align the grid so one dot sits under the orb's centre.
       const x0 = cx - Math.ceil(cx / PITCH) * PITCH;
       const y0 = cy - Math.ceil(cy / PITCH) * PITCH;
       for (let y = y0; y < height + PITCH; y += PITCH) {

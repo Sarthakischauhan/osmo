@@ -71,7 +71,6 @@ describe("traceProgress and annotationAlpha", () => {
     expect(annotationAlpha(4800, 800, 4000)).toBe(1);
     expect(annotationAlpha(4800 + ANNOTATION_FADE_MS / 2, 800, 4000)).toBeCloseTo(0.5);
     expect(annotationAlpha(annotationEnd(800, 4000), 800, 4000)).toBe(0);
-    // Reduced motion fades in instead of tracing.
     expect(annotationAlpha(0, 0, 4000, true)).toBe(0);
     expect(annotationAlpha(400, 0, 4000, true)).toBe(1);
   });
@@ -86,7 +85,6 @@ describe("shapes", () => {
     const end = path[path.length - 1]!;
     expect(end.x).toBeCloseTo(210);
     expect(end.y).toBeCloseTo(300);
-    // Clockwise on screen: the next corner reached is the top right.
     expect(path[1]!.x).toBeGreaterThan(400);
     expect(polylineLength(path)).toBeCloseTo(2 * (240 + 60) - 8 * 10 + 2 * Math.PI * 10, -1);
   });
@@ -124,9 +122,7 @@ describe("shapes", () => {
     expect(a.control.y).toBeLessThan(500);
     expect(a.heads[0][1]).toEqual(to);
     expect(a.heads[0][0]!.x).toBeLessThan(to.x);
-    // Bowing the same way whichever way it goes.
     expect(arrowShape(to, from).control.y).toBeLessThan(500);
-    // Straight with reduced motion.
     expect(arrowShape(from, to, true).control).toEqual({ x: 400, y: 500 });
   });
 });
@@ -169,11 +165,9 @@ describe("label placement", () => {
   });
 
   it("puts an arrow's label behind its tail", () => {
-    // An arrow heading right: the label ends left of the tail.
     const p = placeTailLabel({ x: 600, y: 400 }, { x: 1, y: 0 }, size, screen);
     expect(p.x + size.width).toBeLessThanOrEqual(600);
     expect(p.y + size.height / 2).toBeCloseTo(400);
-    // Heading down: the label sits above the tail.
     const q = placeTailLabel({ x: 600, y: 400 }, { x: 0, y: 1 }, size, screen);
     expect(q.y + size.height).toBeLessThanOrEqual(400);
   });
