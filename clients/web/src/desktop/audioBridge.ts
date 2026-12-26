@@ -1,4 +1,4 @@
-/** The hidden audio renderer's side of the Electron app's IPC contract (apps/desktop/src/session-contract.js). */
+/** The hidden audio renderer's side of the Electron app's IPC contract (clients/desktop/src/session-contract.js). */
 export interface AudioBridge {
   ready(): void;
   started(result: { error?: string }): void;

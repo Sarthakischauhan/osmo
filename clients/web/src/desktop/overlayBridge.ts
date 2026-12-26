@@ -1,4 +1,4 @@
-/** The overlay window's side of the Electron app's IPC contract (apps/desktop/src/session-contract.js): it only listens. */
+/** The overlay window's side of the Electron app's IPC contract (clients/desktop/src/session-contract.js): it only listens. */
 export interface OverlayPayload {
   action: unknown;
   pointer?: { x: number; y: number };

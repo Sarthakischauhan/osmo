@@ -99,7 +99,7 @@ jobs:
           cat /tmp/overlay-preview.log
           exit 1
       - name: Screenshot every scene (Chrome, WebGL in software)
-        run: node --experimental-strip-types apps/web/e2e/action-overlay-shots.ts action-overlay-shots
+        run: node --experimental-strip-types clients/web/e2e/action-overlay-shots.ts action-overlay-shots
       - name: Print the previews into the log
         # Base64 between markers, so the frames can be seen from the log alone, where artifacts can't be downloaded.
         run: |
@@ -144,7 +144,7 @@ jobs:
       - name: Build the web app
         run: make build
       - name: Screenshot every mood (Chrome, WebGL in software)
-        run: node --experimental-strip-types apps/web/e2e/orb-moods-shots.ts orb-moods-shots
+        run: node --experimental-strip-types clients/web/e2e/orb-moods-shots.ts orb-moods-shots
       - name: Print the previews into the log
         # Base64 between markers, so the frames can be seen from the log alone, where artifacts can't be downloaded.
         run: |
@@ -195,14 +195,14 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: landing
+        working-directory: clients/landing
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: landing/package-lock.json
+          cache-dependency-path: clients/landing/package-lock.json
       - run: npm ci
       - run: npm run build
       - name: Verify the exported demo entry point and iframe URL

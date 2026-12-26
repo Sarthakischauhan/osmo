@@ -2,7 +2,7 @@
  * The floating orb window (`/#orb`) in each mood, against a mocked desktop bridge and runs list (no server, no Electron).
  *
  *   bun run --filter @osmo/web build
- *   CHROME_PATH=/path/to/chrome node --experimental-strip-types apps/web/e2e/orb-moods-shots.ts [outDir]
+ *   CHROME_PATH=/path/to/chrome node --experimental-strip-types clients/web/e2e/orb-moods-shots.ts [outDir]
  *
  * Writes `<outDir>/<theme>-<mood>.png` (one-shot moods as a few frames) and JPEG copies in `<outDir>/previews`.
  */

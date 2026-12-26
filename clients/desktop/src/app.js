@@ -300,7 +300,7 @@ export function runApp() {
     });
     workspace.on('closed', () => { workspace = undefined; });
     void workspace.loadURL(origin).catch(() => {
-      void dialog.showMessageBox(workspace, { type: 'error', message: 'Osmo server is unavailable', detail: `Start the Osmo server at ${origin}. See apps/desktop/README.md for setup.` });
+      void dialog.showMessageBox(workspace, { type: 'error', message: 'Osmo server is unavailable', detail: `Start the Osmo server at ${origin}. See clients/desktop/README.md for setup.` });
     });
   }
 

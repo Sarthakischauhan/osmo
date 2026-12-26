@@ -65,7 +65,7 @@ export async function startServer({ packaged, resourcesPath, origin, token = pro
   if (await trustedServer(origin, token)) return { stop() {}, token };
   if (origin !== 'http://127.0.0.1:8787') throw new Error(`Start your Osmo server at ${origin}`);
   const server = packaged ? path.join(resourcesPath, 'server') : path.join(root, 'server');
-  const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'apps/web/dist');
+  const web = packaged ? path.join(resourcesPath, 'web') : path.join(root, 'clients/web/dist');
   if (!existsSync(path.join(web, 'index.html'))) throw new Error('Build the web client with make build before starting the desktop app');
   const python = pythonRuntime(resourcesPath);
   if (python.home) process.env.PYTHONHOME = python.home;

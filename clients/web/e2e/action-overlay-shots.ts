@@ -3,7 +3,7 @@
  *
  *   cd packages/action-overlay && ./node_modules/.bin/vite build --config vite.demo.config.ts
  *   ./node_modules/.bin/vite preview --config vite.demo.config.ts --port 4174 --strictPort &
- *   node --experimental-strip-types apps/web/e2e/action-overlay-shots.ts <outDir>
+ *   node --experimental-strip-types clients/web/e2e/action-overlay-shots.ts <outDir>
  *
  * Each frame loads the demo with ?scene=…&at=…, which plays the scene's actions on a manual clock and draws the frame
  * at exactly that time, so the pictures are the same on every run.

@@ -9,7 +9,7 @@
         "typescript": "^5.6.3",
       },
     },
-    "apps/desktop": {
+    "clients/desktop": {
       "name": "@osmo/desktop",
       "version": "0.1.0",
       "devDependencies": {
@@ -17,7 +17,7 @@
         "electron-builder": "^26.0.12",
       },
     },
-    "apps/web": {
+    "clients/web": {
       "name": "@osmo/web",
       "version": "0.1.0",
       "dependencies": {
@@ -309,9 +309,9 @@
 
     "@osmo/composer": ["@osmo/composer@workspace:packages/composer"],
 
-    "@osmo/desktop": ["@osmo/desktop@workspace:apps/desktop"],
+    "@osmo/desktop": ["@osmo/desktop@workspace:clients/desktop"],
 
-    "@osmo/web": ["@osmo/web@workspace:apps/web"],
+    "@osmo/web": ["@osmo/web@workspace:clients/web"],
 
     "@osmo/widgets": ["@osmo/widgets@workspace:packages/widgets"],
 

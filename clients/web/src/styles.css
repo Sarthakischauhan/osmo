@@ -577,7 +577,7 @@ html.osmo-orb-window, html.osmo-orb-window body { background: transparent; overf
 html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-window #root { background: transparent !important; overflow: hidden; pointer-events: none; }
 .osmo-overlay, .osmo-overlay-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .osmo-overlay-canvas { display: block; }
-/* The box is never shrunk to the window's room: its own height is what sizes the window. Holds the box's width at the window's open width (BOX_WIDTH in apps/desktop/src/window-state.js), so its height measures the same before the window has grown. */
+/* The box is never shrunk to the window's room: its own height is what sizes the window. Holds the box's width at the window's open width (BOX_WIDTH in clients/desktop/src/window-state.js), so its height measures the same before the window has grown. */
 .osmo-floating-box { flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 360px; max-height: 400px; overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-preview); background: var(--background); visibility: hidden; }
 .osmo-floating-box[data-placed] { visibility: visible; }
 .osmo-floating-box > * { flex: none; }
