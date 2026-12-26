@@ -1,10 +1,10 @@
 # Configuration
 
-`apps/server` owns provider credentials, tools, background runs, and persistence. See [README.md](../README.md) for local setup and [architecture.md](architecture.md) for system boundaries.
+`server` owns provider credentials, tools, background runs, and persistence. See [README.md](../README.md) for local setup and [server/README.md](../server/README.md) for system boundaries.
 
 ## Provider keys: file or Infisical
 
-Keys added in **Connect provider** stay server-side behind `SecretStore` (`apps/server/src/osmo_server/credentials/store.py`). `OSMO_SECRET_STORE` selects the backend:
+Keys added in **Connect provider** stay server-side behind `SecretStore` (`server/src/osmo_server/credentials/store.py`). `OSMO_SECRET_STORE` selects the backend:
 
 - `file` (default): Fernet-encrypted file at `OSMO_CREDENTIALS_FILE` (default `~/.config/osmo/credentials.enc`). Key comes from `OSMO_CREDENTIALS_KEY` or the OS keychain (legacy `<OSMO_CREDENTIALS_FILE>.key` is migrated to the keychain on first start; kept as mode `0600` when no keychain exists).
 - `infisical`: [Infisical](https://infisical.com) via `infisicalsdk` machine-identity universal auth.

@@ -11,7 +11,7 @@ Draws the agent's cursor, clicks, typing, keys, scrolls and annotations (points,
 
 ## Invariants
 
-- Depends on no other Osmo package; the desktop app and `apps/web/src/desktop/OverlayApp.tsx` feed it actions.
+- Depends on no other Osmo package; the desktop app and `clients/web/src/desktop/OverlayApp.tsx` feed it actions.
 - SVG code from the model is untrusted: only `src/svg/` reads it, and it never reaches `innerHTML`, `DOMParser`, an `<img>` or a URL.
 - Labels are drawn, never interpreted: control characters are stripped before anything reaches the scene.
 - Reduced motion is honoured everywhere an animation is added (`reducedMotion`).

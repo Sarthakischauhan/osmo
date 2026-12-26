@@ -6,13 +6,13 @@ A voice-first assistant: a [Bun](https://bun.sh/) workspace of TypeScript apps a
 
 | Directory | Package | What it is |
 | --- | --- | --- |
-| `apps/web/` | `@osmo/web` | Vite + React UI: conversation, canvas, Tasks, notes, calendar, providers; also the orb, overlay, audio and capture windows the desktop app loads |
-| `apps/desktop/` | `@osmo/desktop` | Electron host: orb window, audio bridge, consent-gated computer support (Python helpers in `python/`) |
-| `apps/server/` | `osmo-server` (`osmo_server`) | FastAPI server: provider keys, live voice, tools, background agent runs, SQLite storage, integrations |
+| `clients/web/` | `@osmo/web` | Vite + React UI: conversation, canvas, Tasks, notes, calendar, providers; also the orb, overlay, audio and capture windows the desktop app loads |
+| `clients/desktop/` | `@osmo/desktop` | Electron host: orb window, audio bridge, consent-gated computer support (Python helpers in `python/`) |
+| `server/` | `osmo-server` (`osmo_server`) | FastAPI server: provider keys, live voice, tools, background agent runs, SQLite storage, integrations |
 | `packages/composer/` | `@osmo/composer` | Microphone capture and playback, the orb, the browser-side session and its wire protocol |
 | `packages/widgets/` | `@osmo/widgets` | Widget schemas and renderers for Chat SDK |
 | `packages/action-overlay/` | `@osmo/action-overlay` | three.js overlay that draws the agent's actions and annotations on the screen |
-| `landing/` | — | Standalone Next.js site (npm, deployed from `landing/`) |
+| `clients/clients/landing/` | — | Standalone Next.js site (npm, deployed from `clients/clients/landing/`) |
 
 Packages never import apps, and a workspace imports only what its `package.json` declares (`scripts/check-architecture.ts` enforces both). The server's wire shapes mirror `packages/composer/src/protocol.ts` and `packages/widgets/src/schema.ts`; change both sides together.
 
@@ -49,4 +49,4 @@ Read `.agents/skills/repo-conventions/SKILL.md`.
 Read `.agents/skills/write-pull-requests/SKILL.md`.
 </important>
 
-Canonical docs: `README.md`, `docs/architecture.md`, `docs/configuration.md`, `CONTRIBUTING.md`, `<directory>/README.md`.
+Canonical docs: `README.md`, `server/README.md`, `docs/configuration.md`, `README.md`, `<directory>/README.md`.
