@@ -20,7 +20,6 @@ import input as desktop_input  # noqa: E402 - the scripts beside this file
 
 
 def screen_read():
-    # Imported on the first look: AppKit and ApplicationServices exist only on macOS.
     import screen
 
     return screen.read()
@@ -42,7 +41,6 @@ def reply(message):
 
 
 def warm():
-    """Load pyautogui and AppKit now, before the first request, so no action waits for them."""
     try:
         desktop_input.gui()
     except Exception:  # noqa: BLE001 - the request that needs it says why
@@ -69,7 +67,6 @@ def main():
         except desktop_input.Refused as refused:
             reply({'id': request_id, 'error': str(refused)})
         except SystemExit as stopped:
-            # screen.py says why it cannot read the screen (Accessibility not allowed, no app in front) this way.
             reply({'id': request_id, 'error': str(stopped.code) if stopped.code not in (None, 0) else 'Desktop operation stopped'})
         except ImportError as missing:
             reply({'id': request_id, 'error': f'Desktop input needs {missing.name or "a module"}; install pyautogui and check OS permissions'})

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { Fetcher } from "./usage";
 
-/** The Calendar screen's side of `/api/calendar` and `/api/automations` (osmo_server/calendar/api.py). */
 export const occurrenceSchema = z.object({
   eventId: z.string(),
   title: z.string(),
@@ -48,7 +47,6 @@ const automationRunSchema = z.object({
   runId: z.string().nullish(),
   threadId: z.string().nullish(),
 });
-/** An agent task an automation started (`GET /api/automations/tasks`): Tasks and the calendar link each other by it. */
 export const taskLinkSchema = z.object({
   runId: z.string(),
   threadId: z.string().nullish(),
@@ -120,7 +118,6 @@ export function calendarApi(fetcher: Fetcher = browserFetch) {
 
 export type CalendarApi = ReturnType<typeof calendarApi>;
 
-/** `2026-11-21T14:00:00-08:00`: a local time with its UTC offset, which the server reads as an aware datetime. */
 export function isoWithOffset(date: Date): string {
   const pad = (n: number) => String(Math.abs(n)).padStart(2, "0");
   const offset = -date.getTimezoneOffset();
@@ -128,7 +125,6 @@ export function isoWithOffset(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
 }
 
-/** Monday 00:00 of the week `date` is in (local time). */
 export function weekStart(date: Date): Date {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
@@ -145,12 +141,10 @@ export function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** The week grid of the mockup: 8 AM to 10 PM at 36px an hour. */
 export const GRID_FIRST_HOUR = 8;
 export const GRID_LAST_HOUR = 22;
 export const HOUR_PX = 36;
 
-/** Where a span sits in its day column (px from the top, and height), clamped to the grid's hours. */
 export function placement(start: Date, end: Date): { top: number; height: number } {
   const hours = (date: Date) => date.getHours() + date.getMinutes() / 60;
   const clamp = (h: number) => Math.min(GRID_LAST_HOUR, Math.max(GRID_FIRST_HOUR, h));
@@ -159,22 +153,18 @@ export function placement(start: Date, end: Date): { top: number; height: number
   return { top: (from - GRID_FIRST_HOUR) * HOUR_PX, height: Math.max(18, (to - from) * HOUR_PX) };
 }
 
-/** Dragging on the grid picks times in quarter hours. */
 const DRAG_MINUTES = 15;
 
-/** Minutes past the grid's first hour at `y` px down a day column, snapped down to `snap` and kept on the grid. */
 export function gridMinutes(y: number, hourPx: number, snap = DRAG_MINUTES): number {
   const minutes = Math.floor(((y / hourPx) * 60) / snap) * snap;
   return Math.min(Math.max(minutes, 0), (GRID_LAST_HOUR - GRID_FIRST_HOUR) * 60 - snap);
 }
 
-/** The time window a drag down (or up) a day column covers, from the slot it started in to the slot under the pointer, both included. */
 export function dragWindow(day: Date, anchor: number, current: number, snap = DRAG_MINUTES): { start: Date; end: Date } {
   const at = (minutes: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), GRID_FIRST_HOUR, minutes);
   return { start: at(Math.min(anchor, current)), end: at(Math.max(anchor, current) + snap) };
 }
 
-/** `Nov 16–22, 2026`, or across months `Nov 30 – Dec 6, 2026`. */
 export function rangeLabel(start: Date): string {
   const end = addDays(start, 6);
   const month = (date: Date) => date.toLocaleDateString("en-US", { month: "short" });
@@ -182,13 +172,11 @@ export function rangeLabel(start: Date): string {
   return `${month(start)} ${start.getDate()} – ${month(end)} ${end.getDate()}, ${end.getFullYear()}`;
 }
 
-/** `2:00–3:00`: hours without AM/PM, as the mockup's event cards show them. */
 export function spanLabel(start: Date, end: Date): string {
   const short = (date: Date) => `${date.getHours() % 12 || 12}:${String(date.getMinutes()).padStart(2, "0")}`;
   return `${short(start)}–${short(end)}`;
 }
 
-/** What a trigger reads as in the detail panel. */
 export function triggerLabel(automation: Pick<Automation, "trigger" | "offsetMinutes" | "rrule">): string {
   const offset = automation.offsetMinutes;
   const shift = offset === 0 ? "" : offset > 0 ? ` + ${offset} min` : ` − ${-offset} min`;
@@ -197,15 +185,12 @@ export function triggerLabel(automation: Pick<Automation, "trigger" | "offsetMin
   return automation.rrule ? "On a schedule" : "Once";
 }
 
-// The note scheduler.automation_task adds after an automation's prompt, for the agent; Tasks shows the chip instead.
 const ORIGIN_NOTE = /\n\n\(This is the Osmo automation [\s\S]*\)$/;
 
-/** What Tasks shows as an automation task's title: its prompt, without the note the agent got about where it came from. */
 export function taskPrompt(task: string): string {
   return task.replace(ORIGIN_NOTE, "");
 }
 
-/** How a task an automation started says where it came from: `Weekly notes · end of “Weekly notes”`. */
 export function taskOrigin(link: TaskLink): string {
   if (!link.eventTitle) return link.title;
   const edge = link.trigger === "event_start" ? "start" : link.trigger === "event_end" ? "end" : undefined;

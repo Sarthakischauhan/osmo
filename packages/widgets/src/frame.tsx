@@ -1,10 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
 
-/**
- * Pieces the widgets with a framed viewport share (html, agent browser). The markup stays in each widget;
- * the look is the `.osmo-frame*` rules in the web app's stylesheet.
- */
-
 export function Icon({ children }: { children: ReactNode }) {
   return (
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -30,10 +25,8 @@ export const PowerIcon = () => (
   </Icon>
 );
 
-/** The viewport height of a framed widget in the feed; fullscreen fills the modal instead. */
 export const INLINE_HEIGHT = 320;
 
-/** Fullscreen state for a framed widget; Escape leaves it. */
 export function useFullscreen(): [boolean, (open: boolean) => void] {
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {

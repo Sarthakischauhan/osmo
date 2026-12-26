@@ -14,7 +14,7 @@ describe("resample", () => {
     const out = resample([{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 0 }], 4);
     expect(out[0]).toEqual({ x: 0, y: 0 });
     expect(out[out.length - 1]).toEqual({ x: 10, y: 0 });
-    expect(out).toHaveLength(4); // 0, 3.33, 6.67, 10
+    expect(out).toHaveLength(4);
     for (let i = 1; i < out.length; i++) expect(out[i]!.x - out[i - 1]!.x).toBeLessThanOrEqual(4 + 1e-9);
     expect(polylineLength(out)).toBeCloseTo(10);
   });
@@ -44,7 +44,7 @@ describe("curves", () => {
     expect(q).toHaveLength(11);
     expect(q[0]).toEqual({ x: 0, y: 0 });
     expect(q[10]).toEqual({ x: 100, y: 0 });
-    expect(q[5]!.y).toBeCloseTo(-20); // the middle of a quadratic is halfway to its control
+    expect(q[5]!.y).toBeCloseTo(-20);
     const c = cubic({ x: 0, y: 0 }, { x: 0, y: 50 }, { x: 100, y: 50 }, { x: 100, y: 0 }, 8);
     expect(c[0]).toEqual({ x: 0, y: 0 });
     expect(c[8]).toEqual({ x: 100, y: 0 });
@@ -59,7 +59,6 @@ describe("handRing", () => {
       const inside = p.x > 100 && p.x < 300 && p.y > 100 && p.y < 180;
       expect(inside).toBe(false);
     }
-    // More than one turn: the swept angle about the center exceeds 2π.
     let swept = 0;
     for (let i = 1; i < ring.length; i++) {
       const a = Math.atan2(ring[i - 1]!.y - 140, ring[i - 1]!.x - 200);

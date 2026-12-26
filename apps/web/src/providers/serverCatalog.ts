@@ -2,7 +2,6 @@ import { type VoiceModel, serverEventSchema } from "@osmo/composer";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type ProviderInfo, providersResponseSchema } from "./ConnectProvider";
 
-/** What the picker is built from: the server's voice models (`GET /voice-models`) and providers (`GET /providers`). */
 export interface ServerCatalog {
   models: VoiceModel[];
   providers: ProviderInfo[];
@@ -13,7 +12,6 @@ export type Fetcher = (url: string, init?: { signal?: AbortSignal }) => Promise<
 const RETRY_FIRST_MS = 1000;
 const RETRY_MAX_MS = 10_000;
 
-/** Backoff between catalog attempts while the server is not answering: 1 s, 2 s, 4 s ... up to 10 s. */
 export function retryDelay(attempt: number): number {
   return Math.min(RETRY_FIRST_MS * 2 ** attempt, RETRY_MAX_MS);
 }
@@ -24,7 +22,6 @@ async function json(fetcher: Fetcher, url: string, signal?: AbortSignal): Promis
   return response.json();
 }
 
-/** Both catalog requests; rejects when either fails or answers an unexpected shape. */
 async function fetchCatalog(fetcher: Fetcher, signal?: AbortSignal): Promise<ServerCatalog> {
   const [modelsBody, providersBody] = await Promise.all([json(fetcher, "/voice-models", signal), json(fetcher, "/providers", signal)]);
   const models = serverEventSchema.parse(modelsBody);
@@ -32,7 +29,6 @@ async function fetchCatalog(fetcher: Fetcher, signal?: AbortSignal): Promise<Ser
   return { models: models.models, providers: providersResponseSchema.parse(providersBody).providers };
 }
 
-/** The hook's state: the last loaded catalog, and the failure of the latest attempt (cleared on success). */
 export interface CatalogState {
   catalog: ServerCatalog | undefined;
   error: string | undefined;
@@ -48,7 +44,6 @@ function failureMessage(error: unknown): string {
   return `Can't reach the Osmo server (${error instanceof Error ? error.message : String(error)}); retrying…`;
 }
 
-/** Load attempts until one succeeds or `signal` aborts, reporting each outcome; resolves undefined only when aborted. */
 export async function loadCatalog(
   fetcher: Fetcher,
   signal: AbortSignal,
@@ -79,12 +74,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * The server catalog, kept loading until the server answers: a page opened before
- * the Osmo server is up (or while it restarts) fills in once it is reachable.
- * `error` is the latest failed attempt while it retries, cleared once both requests succeed.
- * `refresh` reloads it, e.g. after a provider is connected.
- */
 export function useServerCatalog(fetcher: Fetcher = (url, init) => fetch(url, init)): [CatalogState, () => void] {
   const [state, report] = useReducer(nextCatalogState, { catalog: undefined, error: undefined });
   const [generation, setGeneration] = useState(0);

@@ -6,27 +6,19 @@ export interface Size {
 }
 
 export interface Placement {
-  /** Top-left corner, CSS px. */
   x: number;
   y: number;
-  /** Moved to the left of the anchor because the right had no room. */
   flippedX: boolean;
-  /** Moved above the anchor because below had no room. */
   flippedY: boolean;
 }
 
 export interface PlaceOptions {
-  /** Gap from the anchor to the box, px: to the right and below by default. */
   offsetX?: number;
   offsetY?: number;
-  /** Center horizontally on the anchor instead of putting the box to its right. */
   centerX?: boolean;
-  /** Keep at least this far from the screen edges. */
   margin?: number;
 }
 
-/** Places a `size` box to the bottom right of `anchor` (or centered under it), flipping to the other side of the anchor
- * when it would leave the `viewport`, and finally clamping it inside. */
 export function placeBox(anchor: { x: number; y: number }, size: Size, viewport: Size, opts: PlaceOptions = {}): Placement {
   const { offsetX = 22, offsetY = 26, centerX = false, margin = 12 } = opts;
   let flippedX = false;
@@ -51,23 +43,15 @@ export function placeBox(anchor: { x: number; y: number }, size: Size, viewport:
 }
 
 export interface BubblePlacement {
-  /** Top-left corner of the bubble's body, CSS px. */
   x: number;
   y: number;
-  /** Which side of the body the tail comes out of, toward the cursor. */
   tailSide: "left" | "right";
-  /** Where the tail meets the body, px down from its top. */
   tailY: number;
 }
 
-/** The tail is this far from the body's corners at least. */
 export const BUBBLE_TAIL_INSET = 12;
 
-/** Places a point's speech bubble beside the cursor resting at `tip` (its body hangs down and right of the tip): to the
- * right of the cursor, vertically centered on its body, or to the left of the tip when the right has no room. It is
- * clamped on screen, and its tail points back at the cursor's body. */
 export function placeBubble(tip: { x: number; y: number }, size: Size, viewport: Size, margin = 12): BubblePlacement {
-  // The cursor's body is about 19 x 30 px down and right of its tip; the bubble keeps a short gap for its tail.
   const bodyCenterY = tip.y + 13;
   let x = tip.x + 34;
   let tailSide: "left" | "right" = "left";

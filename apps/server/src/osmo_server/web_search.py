@@ -47,7 +47,6 @@ class RpcReply(BaseModel):
 
 
 def rpc_reply(body: str) -> RpcReply | None:
-    """The JSON-RPC reply in `body`, which is plain JSON or an SSE stream."""
     candidates = [body] if body.lstrip().startswith("{") else [line[5:] for line in body.splitlines() if line.startswith("data:")]
     for raw in reversed(candidates):
         try:
@@ -120,7 +119,6 @@ def answer(reply: RpcReply | None, query: str) -> str:
         return f"error: web search failed: {reply.error.message}"
     result = reply.result or SearchResult()
     text = search_text(result)
-    # Exa's free tier reports its limit as a normal result, not as HTTP 429.
     if result.meta.get(RATE_LIMIT_META) or ("rate limit" in text.lower() and "URL: " not in text):
         return RATE_LIMITED
     if result.isError:

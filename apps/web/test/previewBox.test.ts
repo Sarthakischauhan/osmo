@@ -6,8 +6,6 @@ const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").
 const windowState = readFileSync(new URL("../../desktop/src/window-state.js", import.meta.url), "utf8");
 const rule = (selector: string): string => new RegExp(`^${selector.replace(/[.[\]]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css)?.[1] ?? "";
 
-// The orb window is as tall as the box reports itself: a box that scrolls must not be shrunk to the room the window
-// has before it grows, or it would report that smaller height and stay there.
 describe("the orb's preview box", () => {
   it("is never shrunk by the window around it", () => {
     expect(rule(".osmo-floating-box")).toMatch(/flex: none;/);
@@ -29,7 +27,6 @@ describe("the orb's preview box", () => {
 const src = new URL("../src/", import.meta.url).pathname;
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? sources(join(dir, entry.name)) : entry.name.endsWith(".tsx") ? [join(dir, entry.name)] : []));
 
-// Sarthak, Oct 30: no visible scrollbars; scrolling itself keeps working. One shared class does it.
 describe("hidden scrollbars", () => {
   it("has one shared rule that hides the bar in both engines and leaves scrolling alone", () => {
     expect(rule(".osmo-scroll")).toMatch(/scrollbar-width: none;/);

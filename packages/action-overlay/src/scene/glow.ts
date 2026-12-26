@@ -55,7 +55,6 @@ export interface RegionOptions {
   renderOrder: number;
 }
 
-/** A mesh covering `rect` plus room for the glow; set its strength with `setOpacity`. */
 export class RegionGlow {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 

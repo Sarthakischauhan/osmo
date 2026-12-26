@@ -30,8 +30,6 @@ import { THEMES } from "../src/theme";
 import { ANNOTATION_FADE_MS, ANNOTATION_HOLD_MS } from "../src/timeline";
 import type { Annotation, ChartSeries } from "../src/types";
 
-// There is no browser here: a 2D canvas that draws nothing and measures 6.5 px a character is enough to build the
-// scene, and three's geometry, lines and math all run in node.
 function stubContext(): unknown {
   return new Proxy({} as Record<string | symbol, unknown>, {
     get(t, p) {
@@ -212,7 +210,6 @@ describe("layoutCartesian: bars", () => {
     }
     const sorted = l.bars.slice().sort((a, b) => a.x - b.x);
     for (let i = 1; i < sorted.length; i++) expect(sorted[i]!.x).toBeGreaterThan(sorted[i - 1]!.x + sorted[i - 1]!.w);
-    // Taller value, taller bar.
     expect(l.bars[1]!.bottom - l.bars[1]!.top).toBeGreaterThan(l.bars[0]!.bottom - l.bars[0]!.top);
     expect(l.bars.every((b) => b.showLabel)).toBe(true);
     expect(within(l.plot, content)).toBe(true);
@@ -263,7 +260,6 @@ describe("layoutCartesian: bars", () => {
     const shown = l.xLabels.filter((x) => x.show);
     expect(shown.length).toBeLessThan(40);
     for (let i = 1; i < shown.length; i++) expect(shown[i]!.x - shown[i - 1]!.x).toBeGreaterThanOrEqual((shown[i]!.width + shown[i - 1]!.width) / 2);
-    // Ticks run from the bottom of the plot up.
     for (let i = 1; i < l.ticks.length; i++) expect(l.ticks[i]!.y).toBeLessThan(l.ticks[i - 1]!.y);
   });
 });
@@ -286,7 +282,6 @@ describe("layoutCartesian: lines", () => {
       expect(p.y).toBeGreaterThanOrEqual(l.plot.y - 0.5);
       expect(p.y).toBeLessThanOrEqual(l.plot.y + l.plot.h + 0.5);
     }
-    // Higher value, higher on screen.
     expect(line.points[4]!.y).toBeLessThan(line.points[0]!.y);
   });
 
@@ -438,8 +433,6 @@ describe("board", () => {
   });
 });
 
-// ------------------------------------------------------------------------------------------------- the scene
-
 const W = 1440;
 const H = 900;
 function testStage(reducedMotion = false, theme: "dark" | "light" = "dark"): Stage {
@@ -459,7 +452,6 @@ type ChartAnnotation = Extract<Annotation, { kind: "chart" }>;
 const chart = (kind: "bar" | "line" | "pie", series: ChartSeries[], extra: Partial<ChartAnnotation> = {}): ChartAnnotation => ({ kind: "chart", chart: kind, series, ...extra });
 const internals = (e: ChartEffect): { contentDelay: number; drawnMs: number; area: Box } => e as unknown as { contentDelay: number; drawnMs: number; area: Box };
 
-/** Runs an effect from start to finish; returns the last time it was still alive. */
 function runThrough(e: ChartEffect, until = 15000): number {
   let last = -1;
   for (let t = 0; t < until; t += 41) if (e.update(t)) last = t;
@@ -565,7 +557,6 @@ describe("ChartEffect", () => {
     expect(geometry.getIndex()!.count).toBe(capIndices * 2 + steps * stepIndices);
     geometry.computeBoundingBox();
     const bb = geometry.boundingBox!;
-    // Clockwise from 12 o'clock through 3 o'clock to 6: the right half (y up).
     expect(bb.min.x).toBeCloseTo(0, 5);
     expect(bb.max.x).toBeCloseTo(70, 0);
     expect(bb.max.y).toBeCloseTo(70, 5);

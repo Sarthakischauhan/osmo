@@ -71,7 +71,6 @@ describe("pagePoint", () => {
   });
 
   it("leaves out the bars object-fit: contain leaves beside a frame that is taller than its box", () => {
-    // The page is drawn 400 wide in the middle of an 800 x 300 box: 200 of bar on each side.
     const box = rect(0, 0, 800, 300);
     expect(pagePoint(box, frame, 400, 150)).toEqual({ x: 0.5, y: 0.5 });
     expect(pagePoint(box, frame, 200, 0)).toEqual({ x: 0, y: 0 });
@@ -80,7 +79,6 @@ describe("pagePoint", () => {
   });
 
   it("leaves out the bars above and below a frame that is wider than its box", () => {
-    // The page is drawn 400 x 300 in a 400 x 500 box: 100 of bar above and below.
     const box = rect(0, 0, 400, 500);
     expect(pagePoint(box, frame, 200, 250)).toEqual({ x: 0.5, y: 0.5 });
     expect(pagePoint(box, frame, 200, 50)).toBeUndefined();
@@ -93,7 +91,6 @@ describe("pagePoint", () => {
 });
 
 describe("BrowserWidget in fullscreen", () => {
-  /** Opens fullscreen and makes the frame 800 x 600 shown in a 400 x 400 box at (100, 50): the page is 400 x 300, 50 of bar above and below. */
   function open(props: { status: "live" | "ended" }, onInput?: (input: BrowserInput) => void, onClose?: () => void) {
     render(<BrowserWidget {...props} url="https://example.com/" frame={FRAME} onInput={onInput} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Open fullscreen" }));
@@ -111,7 +108,6 @@ describe("BrowserWidget in fullscreen", () => {
     if (!page) throw new Error("no page");
     fireEvent.click(page, { clientX: 200, clientY: 250 });
     expect(onInput).toHaveBeenCalledWith({ type: "browser.click", x: 0.25, y: 0.5 });
-    // On a bar, not the page: nothing happens.
     fireEvent.click(page, { clientX: 200, clientY: 60 });
     expect(onInput).toHaveBeenCalledTimes(1);
   });
@@ -123,7 +119,6 @@ describe("BrowserWidget in fullscreen", () => {
     const notPrevented = fireEvent.wheel(page, { clientX: 300, clientY: 250, deltaX: 3, deltaY: 120 });
     expect(notPrevented).toBe(false);
     expect(onInput).toHaveBeenCalledWith({ type: "browser.scroll", x: 0.5, y: 0.5, deltaX: 3, deltaY: 120 });
-    // Over a bar the wheel is the browser's own.
     expect(fireEvent.wheel(page, { clientX: 300, clientY: 450, deltaY: 120 })).toBe(true);
     expect(onInput).toHaveBeenCalledTimes(1);
   });
@@ -138,10 +133,8 @@ describe("BrowserWidget in fullscreen", () => {
       [{ type: "browser.key", key: "a", code: "KeyA", keyCode: 65 }],
       [{ type: "browser.key", key: "Enter", code: "Enter", keyCode: 13 }],
     ]);
-    // A shortcut is not typed into the page, and the browser keeps it.
     expect(fireEvent.keyDown(page, { key: "r", code: "KeyR", keyCode: 82, metaKey: true })).toBe(true);
     expect(onInput).toHaveBeenCalledTimes(2);
-    // Escape leaves fullscreen.
     fireEvent.keyDown(page, { key: "Escape", code: "Escape", keyCode: 27 });
     expect(onInput).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -190,7 +183,6 @@ describe("BrowserWidget take over and site rules", () => {
     const { rerender } = render(<BrowserWidget status="live" url="https://shop.test/" frame={FRAME} onInput={onInput} onTakeOver={onTakeOver} />);
     fireEvent.click(screen.getByRole("button", { name: "Take over" }));
     expect(onTakeOver).toHaveBeenCalledWith(true);
-    // Fullscreen opened, so the page takes the user's input right away.
     const dialog = screen.getByRole("dialog");
     expect(dialog.querySelector(".osmo-browser-live")).not.toBeNull();
 
@@ -273,7 +265,6 @@ describe("the agent's actions over the page", () => {
     const ripple = document.querySelector<HTMLElement>(".osmo-browser-agent-ripple");
     expect([ripple?.style.left, ripple?.style.top]).toEqual(["25%", "50%"]);
     expect(document.querySelector(".osmo-browser-agent-caption")?.textContent).toBe("Buy now");
-    // The first place is jumped to; only later ones glide.
     expect(track()?.hasAttribute("data-glide")).toBe(false);
   });
 
@@ -305,7 +296,6 @@ describe("the agent's actions over the page", () => {
     expect(second).not.toBe(first);
     expect(track()?.style.transform).toBe("translate(75%, 50%)");
     expect(track()?.hasAttribute("data-glide")).toBe(true);
-    // The same action again (another frame's patch) is not a new one.
     rerender(<BrowserWidget status="live" frame={FRAME} agent={{ ...click, seq: 1, x: 0.75 }} />);
     expect(document.querySelector(".osmo-browser-agent-ripple")).toBe(second);
   });
@@ -383,7 +373,6 @@ describe("the agent's actions over the page", () => {
       fireEvent.load(image);
       act(() => observed?.());
       const page = document.querySelector<HTMLElement>(".osmo-browser-agent-page");
-      // An 800 x 600 frame in an 800 x 300 box is drawn 400 wide, 200 in from each side.
       expect([page?.style.left, page?.style.top, page?.style.width, page?.style.height]).toEqual(["200px", "0px", "400px", "300px"]);
     } finally {
       measured.mockRestore();

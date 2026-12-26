@@ -2,13 +2,6 @@ import { type AgentRunStatus, type CaptionStep, type CaptionStepStatus, CAPTION_
 import type { CanvasWidget, Turn, UserTurn } from "../feed/feed";
 import type { Scheduler } from "../lib/scheduler";
 
-/**
- * The floating orb's live caption, cut from the same feed the preview box shows: the latest thing the user said and
- * everything that answered it (tool steps, widgets, agent runs, approvals, the spoken line). It holds no state of its
- * own beyond how long it stays up after the turn ends.
- */
-
-/** How long the caption stays after its turn is over, so the result can be read before it goes. */
 export const CAPTION_LINGER_MS = 6000;
 
 const RUN_STATUS: Record<AgentRunStatus, CaptionStepStatus> = {
@@ -33,7 +26,6 @@ function widgetStep(widget: CanvasWidget): string {
   return WIDGET_STEP[widget.type] ?? (title !== "" ? `Showed ${title}` : "Showed a card");
 }
 
-/** The caption for the newest utterance, or undefined before anything was said. */
 export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
   let at = -1;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -76,26 +68,17 @@ export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
   };
 }
 
-/**
- * The orb bar's status line while Osmo calls a tool: the newest tool call or background run still under way, else
- * undefined (the bar then shows the answer). Thinking, widgets and approvals are not tool calls.
- */
 export function orbStatus(caption: LiveCaption | undefined): string | undefined {
   const step = [...(caption?.steps ?? [])].reverse().find((s) => s.status === "active" && (s.kind === "tool" || s.kind === "run"));
   return step?.label;
 }
 
-/** Whether the caption's turn is still going: its transcript is on the way, Osmo is busy with it, or a step is still open. */
 export function captionLive(caption: LiveCaption | undefined, connection: "disconnected" | "connecting" | "connected", state: OsmoState): boolean {
   if (caption === undefined || connection !== "connected") return false;
   if (caption.pending || state === "thinking" || state === "working" || state === "speaking") return true;
   return caption.steps.some((step) => step.status === "active" || step.status === "waiting");
 }
 
-/**
- * Whether the caption shows. It comes up while its turn is live, stays while it is, and goes `CAPTION_LINGER_MS`
- * after the turn ends; a caption that was never live (an old turn, when the orb comes back into view) never shows.
- */
 export class CaptionLinger<Handle> {
   visible = false;
   private timer: Handle | undefined;
@@ -118,7 +101,6 @@ export class CaptionLinger<Handle> {
     }, CAPTION_LINGER_MS);
   }
 
-  /** Nothing to show any more (a new thread, or the session ended): gone at once. */
   clear(): void {
     this.cancel();
     this.set(false);

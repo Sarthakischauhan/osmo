@@ -5,7 +5,6 @@ import { type Note, type NoteEntry, type NoteHit, type VaultApi, type VaultInfo,
 
 export interface NotesViewProps {
   api?: VaultApi;
-  /** Open this note first (screenshots, links from a thread). */
   initialPath?: string;
   onOpenThread?: (id: string) => void;
   onOpenAutomation?: (id: string) => void;
@@ -16,7 +15,6 @@ type Listed = { kind: "notes"; notes: NoteEntry[] } | { kind: "hits"; hits: Note
 
 const DAY = { month: "short", day: "numeric" } as const;
 
-/** The vault: its notes (or search hits) on the left, the open note in a CodeMirror editor on the right. */
 export function NotesView({ api: given, initialPath, onOpenThread, onOpenAutomation, onOpenEvent }: NotesViewProps) {
   const api = useMemo(() => given ?? vaultApi(), [given]);
   const [vaults, setVaults] = useState<VaultInfo[]>([]);

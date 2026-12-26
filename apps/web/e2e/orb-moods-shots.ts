@@ -61,7 +61,6 @@ async function main() {
       await page.route("**/api/runs?*", (route) => route.fulfill({ json: listed }));
       await page.addInitScript((appearance) => {
         localStorage.setItem("osmo.appearance.v1", appearance);
-        // A clock the script can move forward, for the orb's long-quiet mood.
         const realNow = Date.now.bind(Date);
         const w = window as unknown as Record<string, unknown>;
         w.__skew = 0;
@@ -103,8 +102,6 @@ async function main() {
         };
       }, theme);
       await page.goto(`http://127.0.0.1:${PORT}/#orb`);
-      // The window is transparent on the desktop; a plain backdrop stands in for the desktop behind it.
-      // Linux has none of the app's system fonts (San Francisco, Segoe UI), so a plain sans stands in for them here.
       await page.addStyleTag({
         content: `html.osmo-orb-window, html.osmo-orb-window body { background: ${theme === "dark" ? "#16161c" : "#e9e9ee"} !important; }
           :root { --font-sans: "Inter", "Noto Sans", "Liberation Sans", Arial, sans-serif !important; }`,
@@ -130,7 +127,6 @@ async function main() {
       await mood(page, "speaking");
       await scene(page, theme, "05-speaking", [400, 650, 900]);
 
-      // The bar: the tool being called, then the answer as a one-line pill, then wrapped with square corners.
       await event({ type: "transcript.delta", role: "user", text: "Find me a dinner spot for Friday", itemId: "u1", final: true });
       await status({ state: "working" });
       await event({ type: "state", state: "working", detail: "Searching the web for dinner spots" });

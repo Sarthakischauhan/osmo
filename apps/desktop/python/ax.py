@@ -13,22 +13,17 @@ checks the app in front itself. Nothing here reads or writes anything but the co
 """
 import time
 
-# The look whose controls can be acted on: its token, the app's pid, and {element id: (AXUIElement, role)}.
 LAST = {'look': None, 'pid': None, 'handles': {}}
 
-# Controls whose own action is a press: a click on them is AXPress (a right click is AXShowMenu).
 PRESS_ROLES = {
     'AXButton', 'AXMenuButton', 'AXPopUpButton', 'AXCheckBox', 'AXRadioButton', 'AXDisclosureTriangle', 'AXLink',
     'AXTab', 'AXTabButton', 'AXMenuItem', 'AXMenuBarItem', 'AXToolbarButton', 'AXDockItem',
 }
-# Text inputs: a click on them is focusing them, and typing into them can be done by inserting the text.
 TEXT_ROLES = {'AXTextField', 'AXTextArea', 'AXSearchField', 'AXComboBox'}
-# How long a focus change may take to show before it counts as failed.
 FOCUS_WAIT_S = 0.05
 
 
 def remember(look, pid, handles):
-    """The controls of a new look (screen.py); the ones of every earlier look are let go."""
     LAST['look'], LAST['pid'], LAST['handles'] = look, pid, handles
 
 
@@ -37,7 +32,6 @@ def forget():
 
 
 def target(request):
-    """The (element, role) the request names, when it names one of the latest look's controls, else None."""
     ref, look = request.get('ref'), request.get('look')
     if not ref or not look or look != LAST['look']:
         return None
@@ -64,7 +58,6 @@ def _value(element, name):
 
 
 def _focus(element):
-    """Focus `element`; whether it took focus."""
     if not _ok(_ax().AXUIElementSetAttributeValue(element, 'AXFocused', True)):
         return False
     deadline = time.monotonic() + FOCUS_WAIT_S
@@ -72,13 +65,11 @@ def _focus(element):
         if _value(element, 'AXFocused') is True:
             return True
         if time.monotonic() >= deadline:
-            # Some apps take the focus without reporting it right away: the set itself succeeded.
             return True
         time.sleep(0.01)
 
 
 def click(request):
-    """Do the click the request asks for through Accessibility. 'accessibility' when done, None to use the pointer."""
     found = target(request)
     if found is None:
         return None
@@ -90,13 +81,10 @@ def click(request):
         return 'accessibility' if _ok(ax.AXUIElementPerformAction(element, 'AXPress')) else None
     if role in TEXT_ROLES:
         return 'accessibility' if _focus(element) else None
-    # A cell, a row, an image or a piece of text: what a click on it does is the app's, so the pointer does it.
     return None
 
 
 def type_text(request):
-    """Put the request's text into the field it names, at the caret (replacing a selection), the way typing would:
-    'accessibility' when the field now holds it, None to type it key by key instead."""
     found = target(request)
     if found is None:
         return None
@@ -110,8 +98,6 @@ def type_text(request):
     if not _ok(_ax().AXUIElementSetAttributeValue(element, 'AXSelectedText', text)):
         return None
     after = _value(element, 'AXValue')
-    # Done once the field changed. An app that ignores the insert leaves it as it was, and gets keystrokes instead;
-    # one that changed it differently (a field that formats a phone number) must not get the text a second time.
     if isinstance(after, str) and after != before:
         return 'accessibility'
     return None

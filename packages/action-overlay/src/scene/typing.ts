@@ -29,7 +29,6 @@ export class TypingEffect extends Effect {
   private readonly timing: TypingTiming;
   private readonly width: number;
   private readonly height = HEADER_H + BODY_H + 6;
-  /** Reveal begins here (the real keystrokes follow the overlay by the input lead). */
   private readonly revealAt: number;
   private drawn = "";
 
@@ -43,7 +42,6 @@ export class TypingEffect extends Effect {
   ) {
     const chars = Array.from(text);
     const timing = typingTiming(chars.length, stage.reducedMotion);
-    // Widest window the reveal will show (sampled, so long text stays cheap).
     let widest = measureText(header, HEADER_FONT) + 16;
     const step = Math.max(1, Math.floor(chars.length / 200));
     for (let n = 0; n <= chars.length; n += step) widest = Math.max(widest, measureText(typedWindow(text, n), BODY_FONT));
@@ -64,7 +62,6 @@ export class TypingEffect extends Effect {
     toWorld(stage, place.x + width / 2, place.y + height / 2, 4, this.base);
   }
 
-  /** Redraws the texture only when what it shows changes (characters or caret). */
   private draw(count: number, caret: boolean): void {
     const key = `${count}|${caret ? 1 : 0}`;
     if (key === this.drawn) return;
@@ -81,7 +78,6 @@ export class TypingEffect extends Effect {
     ctx.textBaseline = "middle";
     ctx.fillText(this.header, x0 + 14, SHADOW_PAD + HEADER_H / 2 + 2.5);
 
-    // A hairline between header and body, in the border color.
     ctx.fillStyle = theme.border;
     ctx.fillRect(SHADOW_PAD + 1, SHADOW_PAD + HEADER_H + 1, this.width - 2, 1);
 

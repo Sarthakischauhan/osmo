@@ -22,7 +22,6 @@ const stage = (reducedMotion = false): Stage => ({
   softDot: new THREE.Texture(),
 });
 
-/** The visible lines and meshes under an effect, and how many line segments show. */
 function shown(effect: TraceEffect): { lines: number; segments: number; meshes: number } {
   let lines = 0;
   let segments = 0;
@@ -56,19 +55,17 @@ describe("traced annotations", () => {
   for (const [name, make] of cases) {
     it(`${name}: draws on, holds, fades and finishes`, () => {
       const e = make(stage());
-      expect(e.update(900)).toBe(true); // not started yet
+      expect(e.update(900)).toBe(true);
       expect(e.object.visible).toBe(false);
       e.update(1000 + 60);
       const early = shown(e).segments;
-      e.update(1000 + 5000 - hold - ANNOTATION_FADE_MS); // well into the draw
+      e.update(1000 + 5000 - hold - ANNOTATION_FADE_MS);
       const later = shown(e).segments;
       expect(later).toBeGreaterThanOrEqual(early);
-      // Fully drawn and holding: everything showing.
       expect(e.update(1000 + 2600)).toBe(true);
       const full = shown(e);
       expect(full.lines).toBeGreaterThan(0);
       if (name === "box" || name === "circle" || name === "window") expect(full.meshes).toBeGreaterThan(0);
-      // Long after: finished.
       expect(e.update(1000 + 2600 + hold + ANNOTATION_FADE_MS + 100)).toBe(false);
       e.dispose();
     });

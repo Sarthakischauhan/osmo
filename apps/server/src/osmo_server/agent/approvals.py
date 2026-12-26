@@ -31,12 +31,10 @@ Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
 class ApprovalPayload(BaseModel):
-    """The `approval_required` run event."""
 
     approval_id: str
     tool: str
     summary: str
-    # Every argument, never cut: what is approved is exactly what runs. The card folds long ones behind their digest.
     arguments: str
     digest: str
 
@@ -50,11 +48,9 @@ APPROVED, DENIED = "approved", "denied"
 
 
 class ApprovalBroker(InteractionPort):
-    """Approvals waiting on the user across every run: one pending answer per approval id, `approved` or `denied`."""
 
     def __init__(self) -> None:
         super().__init__()
-        # The session (run) each open approval belongs to.
         self.sessions: dict[str, str] = {}
 
     def open(self, session_id: str) -> str:
@@ -64,7 +60,6 @@ class ApprovalBroker(InteractionPort):
         return approval_id
 
     async def wait(self, approval_id: str, timeout_s: float) -> bool:
-        """The user's answer; False on timeout or when the run is cancelled first."""
         try:
             async with asyncio.timeout(timeout_s):
                 return await self.expect(approval_id) == APPROVED
@@ -78,30 +73,25 @@ class ApprovalBroker(InteractionPort):
         return self.answer(approval_id, APPROVED if approved else DENIED)
 
     def deny_session(self, session_id: str) -> None:
-        """Deny whatever a run (by its session) is still waiting on, e.g. when it is cancelled."""
         for approval_id, owner in list(self.sessions.items()):
             if owner == session_id:
                 self.answer(approval_id, DENIED)
 
 
 def shown_arguments(arguments: Mapping[str, Any]) -> str:
-    """A step's arguments as the approval card shows them: all of them, as JSON."""
     return json.dumps(dict(arguments), ensure_ascii=False)
 
 
 def arguments_digest(shown: str) -> str:
-    """The SHA-256 of the shown arguments, so two long cards that look alike can be told apart."""
     return hashlib.sha256(shown.encode()).hexdigest()
 
 
 class ApprovalPolicy(Protocol):
     def decide(self, tool_name: str, arguments: Mapping[str, Any]) -> Literal["allow", "ask"] | None:
-        """`allow` runs the step without asking, `ask` always asks, None leaves it to the `risky` list."""
         ...
 
 
 class ApprovalAddon(Addon):
-    """Holds each of `risky` tools until the user approves it (unless `policy` says otherwise for a step)."""
 
     name = "osmo_approvals"
 

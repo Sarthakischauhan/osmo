@@ -20,25 +20,14 @@ from osmo_server.notes.index import Vault, parse_vaults
 
 DEFAULT_CREDENTIALS_FILE = "~/.config/osmo/credentials.enc"
 DEFAULT_DATABASE_FILE = "~/.config/osmo/osmo.db"
-# The vault Osmo uses when OSMO_VAULTS is unset, and where its search index lives (rebuilt from the notes).
 DEFAULT_VAULT_DIR = "~/Osmo/Notes"
 DEFAULT_MUSIC_DIR = "~/Music"
 DEFAULT_VAULT_INDEX_FILE = "~/.config/osmo/vault-index.db"
-# The text model background agents (run_agent) run on: core_ai's default xAI model.
 DEFAULT_AGENT_MODEL = DEFAULT_MODELS["grok"]
-# Agent tools that wait for the user's approval in the web app (OSMO_APPROVAL_TOOLS).
-# Clicking and typing in the agent browser can submit, buy or send, so they wait; opening, reading and
-# scrolling pages do not. Search does not wait unless it is added here. vault_write changes the
-# user's notes, so it waits too, for the agent and for the voice model alike (voice_bridge gates the voice tools on
-# this list). automation_create schedules unattended agent work, so it waits as well; adding a calendar event does not.
-# github_write opens pull requests, issues and comments on the user's GitHub, so it waits; github_read does not.
-# browser_press waits like a click (Enter submits); back, forward, select and wait do not. browser_do clicks and types
-# a whole goal's steps, so it waits once for the goal (the user's site rules can let a site through, as for a click).
 DEFAULT_APPROVAL_TOOLS: tuple[str, ...] = (
     "browser_click", "browser_type", "browser_press", "browser_dialog", "browser_do", "browser_fill_login", "vault_write", "automation_create",
     "github_write",
 )
-# Osmo's own persistent browser profile, when OSMO_BROWSER_PROFILE=1 (a path there picks another folder).
 DEFAULT_BROWSER_PROFILE = "~/.config/osmo/browser-profile"
 
 DEFAULT_INSTRUCTIONS = """You are Osmo, a voice-only assistant. The user can only talk to you; they see an orb and a canvas of widgets.
@@ -81,10 +70,8 @@ DEFAULT_INSTRUCTIONS = """You are Osmo, a voice-only assistant. The user can onl
 """
 
 
-# Tool groups the server can enable (OSMO_TOOLS); see app.osmo_tools.
 ToolCategory = Literal["search", "osmo", "desktop", "browser", "vault", "calendar", "music", "github"]
 DEFAULT_TOOL_CATEGORIES: tuple[ToolCategory, ...] = ("search", "osmo", "vault", "calendar", "music", "github")
-# The OSMO_TOOLS category of each of Osmo's tools, by tool name.
 TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "computer": "desktop",
     "screen_draw": "desktop",
@@ -128,20 +115,17 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
 
 @dataclass(frozen=True)
 class OAuthClient:
-    """An OAuth app registered with a provider (client id, and secret for confidential clients)."""
 
     client_id: str
     client_secret: SecretStr | None = None
 
     def form(self) -> dict[str, str]:
-        """Client authentication for a token request (`client_secret_post`)."""
         form = {"client_id": self.client_id}
         if self.client_secret is not None:
             form["client_secret"] = self.client_secret.get_secret_value()
         return form
 
 
-# The environment variables of each provider's registered OAuth app (id, secret).
 OAUTH_CLIENT_ENV: dict[str, tuple[str, str]] = {
     "vercel": ("OSMO_VERCEL_OAUTH_CLIENT_ID", "OSMO_VERCEL_OAUTH_CLIENT_SECRET"),
 }
@@ -156,7 +140,6 @@ def oauth_clients_from_env() -> dict[str, OAuthClient]:
     return clients
 
 
-# TypeSafe's long-term-support Jev model (docs.typesafe.ai/models).
 DEFAULT_JEV_MODEL = "jev-1.16.0"
 
 @dataclass(frozen=True)
@@ -165,67 +148,39 @@ class Settings:
     instructions: str = DEFAULT_INSTRUCTIONS
     static_dir: Path | None = None
     preview_cache_dir: Path | None = None
-    # Encrypted provider credentials (credentials.py); None keeps them in memory only.
     credentials_file: Path | None = None
     credentials_key: str | None = None
-    # Which SecretStore holds them (OSMO_SECRET_STORE); `infisical` needs `infisical` set.
     secret_store: Literal["file", "infisical"] = "file"
     infisical: InfisicalConfig | None = None
     tool_categories: tuple[ToolCategory, ...] = DEFAULT_TOOL_CATEGORIES
     desktop_vision_model: str | None = None
-    # Computer use (the computer_use package): the drivers that decide each step, tried in order
-    # (OSMO_COMPUTER_DRIVERS, default jev,model); the model the `model` driver asks (OSMO_COMPUTER_MODEL; else
-    # OSMO_DESKTOP_VISION_MODEL, else the run's model); and TypeSafe's key for the
-    # `jev` driver (TYPESAFE_API_KEY; without it Jev is off) with its model (OSMO_JEV_MODEL).
     computer_drivers: tuple[str, ...] = DEFAULT_DRIVERS
     computer_model: str | None = None
     typesafe_api_key: str | None = field(default=None, repr=False)
     jev_model: str = DEFAULT_JEV_MODEL
-    # Seconds the pilot waits, with a countdown on screen, before a confirmed step that sends, buys or deletes
-    # (OSMO_COMPUTER_REVIEW_S, default 3; 0 turns the review window off).
     computer_review_s: float = 3.0
-    # A Chrome or Chromium executable the agent browser launches (OSMO_BROWSER_PATH, else the first one `find_chrome`
-    # finds); the browser tools fail without it.
     browser_path: str | None = None
-    # Osmo's persistent profile (OSMO_BROWSER_PROFILE; None is a throwaway profile per browser), a visible window
-    # (OSMO_BROWSER_VISIBLE=1) and the per-site rules (OSMO_BROWSER_RULES).
     browser_profile: Path | None = None
     browser_visible: bool = False
     browser_rules: DomainRules = field(default_factory=DomainRules)
-    # A running browser to drive instead of launching one (OSMO_BROWSER_CONNECT): `chrome` for the user's own Chrome
-    # (remote debugging on at chrome://inspect/#remote-debugging), or a DevTools ws(s):// or http(s):// address.
     browser_connect: str | None = None
-    # Web Bot Auth request signing (both or neither): an Ed25519 key file and the https:// origin of its key directory.
     web_bot_auth_key: str | None = None
     web_bot_auth_agent: str | None = None
-    # Osmo's secrets in the OS keychain (OSMO_KEYCHAIN=0 keeps them in encrypted files instead), and the list of
-    # the logins the user saved (OSMO_LOGINS_FILE; their passwords are in the keychain).
     keychain: bool = True
     logins_file: Path | None = None
-    # Optional Exa key for web_search; without one Exa answers at a low shared rate limit.
     exa_api_key: str | None = None
-    # SQLite file for threads, messages, agent runs, usage and settings; None keeps them in memory.
     database_file: Path | None = None
     agent_model: str = DEFAULT_AGENT_MODEL
-    # When no explicit model is configured, prefer a connected subscription for agent runs.
     agent_model_auto: bool = False
     approval_tools: tuple[str, ...] = DEFAULT_APPROVAL_TOOLS
     oauth_clients: dict[str, OAuthClient] = field(default_factory=dict)
-    # Listen on localhost:1455 for the ChatGPT sign-in redirect (OSMO_SUBSCRIPTION_LOOPBACK=0 turns it
-    # off, e.g. when the server is not on the user's machine; they paste the redirect URL instead).
     subscription_loopback: bool = True
-    # Markdown note folders (OSMO_VAULTS=name=path,...) and their search index (OSMO_VAULT_INDEX_FILE; None keeps it in memory).
     vaults: tuple[Vault, ...] = ()
     vault_index_file: Path | None = None
-    # The user's IANA zone for calendar tools (OSMO_TIMEZONE; default the machine's).
     timezone: str = "UTC"
-    # Folders of the user's own music (OSMO_MUSIC_DIRS), and their Spotify app (OSMO_SPOTIFY_CLIENT_ID; a public
-    # client: PKCE, no secret) with the redirect registered for it (OSMO_SPOTIFY_REDIRECT_URI; default this server's).
     music_dirs: tuple[MusicRoot, ...] = ()
     spotify_client_id: str | None = None
     spotify_redirect_uri: str | None = None
-    # Hosts the API answers to (local ones plus OSMO_ALLOWED_HOSTS), and the desktop app's secret for this launch
-    # (read by `python -m osmo_server`, never from the environment of the server's children; see local_access).
     allowed_hosts: frozenset[str] = LOCAL_HOSTS
     app_token: str | None = field(default=None, repr=False)
 
@@ -275,21 +230,18 @@ class Settings:
 
 
 def browser_profile(value: str | None) -> Path | None:
-    """OSMO_BROWSER_PROFILE: unset, empty or 0 is off; 1 is Osmo's own profile folder; anything else is a folder to use."""
     if not value or value == "0":
         return None
     return Path(DEFAULT_BROWSER_PROFILE if value == "1" else value).expanduser()
 
 
 def approval_tools(value: str | None) -> tuple[str, ...]:
-    """OSMO_APPROVAL_TOOLS: comma-separated agent tool names; unset means the default; empty means none."""
     if value is None:
         return DEFAULT_APPROVAL_TOOLS
     return tuple(name.strip() for name in value.split(",") if name.strip())
 
 
 def tool_categories(value: str | None) -> tuple[ToolCategory, ...]:
-    """OSMO_TOOLS: comma-separated categories; unset means all of them."""
     if value is None:
         return DEFAULT_TOOL_CATEGORIES
     known: tuple[ToolCategory, ...] = get_args(ToolCategory)

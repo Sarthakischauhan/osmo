@@ -35,7 +35,6 @@ MEDIA_TYPES = {
     ".opus": "audio/ogg",
     ".wav": "audio/wav",
 }
-# A scan stops after this many files (a whole disk named as a music folder must not take the server down).
 LIBRARY_FILES_MAX = 50_000
 SEARCH_LIMIT_MAX = 25
 FILENAME_ARTIST = re.compile(r"^\s*(?P<artist>.+?)\s+-\s+(?P<title>.+?)\s*$")
@@ -44,13 +43,11 @@ TRACK_NUMBER = re.compile(r"^\d{1,3}[\s.\-_]+")
 
 @dataclass(frozen=True)
 class MusicRoot:
-    """A folder of the user's own music (OSMO_MUSIC_DIRS)."""
 
     path: Path
 
 
 def parse_music_dirs(value: str | None, default: Path) -> tuple[MusicRoot, ...]:
-    """OSMO_MUSIC_DIRS: folders separated by the OS path separator (`:` or `;`); unset means `default`; empty means none."""
     if value is None:
         return (MusicRoot(default.expanduser()),)
     return tuple(MusicRoot(Path(part.strip()).expanduser()) for part in value.split(os.pathsep) if part.strip())
@@ -58,19 +55,16 @@ def parse_music_dirs(value: str | None, default: Path) -> tuple[MusicRoot, ...]:
 
 @dataclass(frozen=True)
 class LocalFile:
-    """A scanned audio file: the root it was found under, its path and the track it plays."""
 
     root: Path
     path: Path
     track: Track
 
 
-# ID3 frames for the easy keys, for formats mutagen has no "easy" view of (an ID3 tag in a WAV or AIFF file).
 ID3_FRAMES = {"title": "TIT2", "artist": "TPE1", "album": "TALB"}
 
 
 def first_tag(tags: Any, key: str) -> str | None:
-    """The first value of an easy-tag key, or of its ID3 frame (mutagen gives lists either way), or None."""
     if tags is None:
         return None
     for name in (key, ID3_FRAMES[key]):
@@ -83,7 +77,6 @@ def first_tag(tags: Any, key: str) -> str | None:
 
 
 def tags_of(path: Path) -> tuple[str | None, str | None, str | None, int | None]:
-    """Title, artist, album and duration (ms) from the file's tags; Nones for what it does not say."""
     try:
         audio = mutagen.File(path, easy=True)
     except (mutagen.MutagenError, OSError, ValueError) as exc:
@@ -97,7 +90,6 @@ def tags_of(path: Path) -> tuple[str | None, str | None, str | None, int | None]
 
 
 def names_from_filename(path: Path) -> tuple[str, str]:
-    """`01 Artist - Title.mp3` -> (title, artist); the folder names the artist when the file does not."""
     stem = TRACK_NUMBER.sub("", path.stem)
     named = FILENAME_ARTIST.match(stem)
     if named:
@@ -106,7 +98,6 @@ def names_from_filename(path: Path) -> tuple[str, str]:
 
 
 def art_of(path: Path) -> tuple[bytes, str] | None:
-    """The cover embedded in the file (ID3 APIC, MP4 covr, FLAC picture): its bytes and media type."""
     try:
         audio = mutagen.File(path)
     except (mutagen.MutagenError, OSError, ValueError):
@@ -130,7 +121,6 @@ def art_of(path: Path) -> tuple[bytes, str] | None:
 
 
 def inside(root: Path, path: Path) -> bool:
-    """Whether `path`'s real location (symlinks followed) is inside `root`'s."""
     try:
         return path.resolve(strict=True).is_relative_to(root.resolve(strict=True))
     except OSError:
@@ -138,7 +128,6 @@ def inside(root: Path, path: Path) -> bool:
 
 
 class LocalLibrary:
-    """The audio files under the music folders, from the last `scan`."""
 
     def __init__(self, roots: tuple[MusicRoot, ...]) -> None:
         self.roots = roots
@@ -146,7 +135,6 @@ class LocalLibrary:
         self.ready = asyncio.Event()
 
     def scan(self) -> int:
-        """Walk the folders (symlinked folders are not entered) and read each file's tags; how many tracks there are."""
         found: dict[str, LocalFile] = {}
         for root in self.roots:
             if not root.path.is_dir():
@@ -168,7 +156,6 @@ class LocalLibrary:
 
     @staticmethod
     def describe(track_id: str, path: Path) -> Track:
-        """The track for the file at `path`: its tags, else what its file name says."""
         title, artist, album, duration = tags_of(path)
         named_title, named_artist = names_from_filename(path)
         return Track(
@@ -183,7 +170,6 @@ class LocalLibrary:
         )
 
     def search(self, query: str, limit: int = 10) -> list[Track]:
-        """Tracks whose title, artist, album or file name hold every word of `query`; title hits first."""
         words = [word for word in re.split(r"\W+", query.casefold()) if word]
         scored: list[tuple[int, str, Track]] = []
         for entry in self.files.values():
@@ -197,7 +183,6 @@ class LocalLibrary:
         return [track for _, _, track in scored[: min(limit, SEARCH_LIMIT_MAX)]]
 
     def file(self, track_id: str) -> LocalFile:
-        """The file of a scanned track, still inside its folder; 404 otherwise."""
         entry = self.files.get(track_id)
         if entry is None or not inside(entry.root, entry.path) or entry.path.is_symlink():
             raise HTTPException(404, "no such track")

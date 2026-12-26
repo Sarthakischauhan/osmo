@@ -8,7 +8,6 @@
 import { BOX_MAX_HEIGHT } from './window-state.js';
 
 export const CHANNELS = Object.freeze({
-  // renderer -> main (invoke)
   snapshot: 'session:snapshot',
   start: 'session:start',
   end: 'session:end',
@@ -18,34 +17,25 @@ export const CHANNELS = Object.freeze({
   box: 'orb:box',
   move: 'orb:move',
   openThread: 'workspace:thread',
-  // main -> windows (send)
   event: 'session:event',
   status: 'session:status',
-  // audio renderer -> main (send)
   audioReady: 'audio:ready',
   audioStarted: 'audio:started',
   audioFrame: 'audio:frame',
   audioBargeIn: 'audio:barge-in',
-  // main -> audio renderer (send)
   audioStart: 'audio:start',
   audioStop: 'audio:stop',
   audioPlay: 'audio:play',
   audioFlush: 'audio:flush',
-  // Whether the workspace's music player is playing (its echo guard keeps music from opening turns).
   audioMusic: 'audio:music',
-  // main -> overlay window (send): an action the agent is about to take on the screen, and "the agent stopped".
-  // The overlay only listens; it sends nothing back.
   overlayAction: 'overlay:action',
   overlayClear: 'overlay:clear',
-  // main -> capture window (send): start streaming the primary display (with how), and stop.
   captureStart: 'capture:start',
   captureStop: 'capture:stop',
-  // capture window -> main (invoke): a frame of the screen that changed (or a keyframe), and why capture failed.
   captureFrame: 'capture:frame',
   captureFailed: 'capture:failed',
 });
 
-/** The most a stream frame may weigh (base64 JPEG), as the server accepts it (protocol.DesktopFrame). */
 export const FRAME_MAX_CHARS = 3_000_000;
 
 /**
@@ -76,7 +66,6 @@ const plain = value => value !== null && typeof value === 'object' && !Array.isA
 
 const TRACK_KEYS = ['id', 'source', 'title', 'artist', 'album', 'durationMs', 'art', 'url', 'uri'];
 
-/** A track the music player reports (server protocol.Track); the server validates it again. */
 function validTrack(track) {
   if (!plain(track) || Object.keys(track).some(key => !TRACK_KEYS.includes(key))) return false;
   if (!isText(track.id) || !['local', 'spotify'].includes(track.source) || typeof track.title !== 'string' || typeof track.artist !== 'string') return false;
@@ -147,7 +136,6 @@ export function validateClientEvent(value) {
   return value;
 }
 
-/** A drag of the orb: how far the pointer moved on screen since the last step, px. */
 export function validateOrbMove(value) {
   onlyKeys(value, ['dx', 'dy'], 'orb move');
   for (const key of ['dx', 'dy']) {
@@ -156,13 +144,11 @@ export function validateOrbMove(value) {
   return { dx: value.dx, dy: value.dy };
 }
 
-/** The orb window's hover box: how tall its content is (0 = closed), at most `BOX_MAX_HEIGHT`. */
 export function validateBoxHeight(value) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > BOX_MAX_HEIGHT) throw new Error('Invalid box height');
   return Math.ceil(value);
 }
 
-/** The thread the workspace has open (a session started without one continues it); undefined for a new chat. */
 export function validateOpenThread(value) {
   if (value !== undefined && !isText(value)) throw new Error('Invalid thread');
   return value;
@@ -188,8 +174,6 @@ export function validateCaptureResult(value) {
   return value;
 }
 
-/** A frame the capture window sends: the primary display as base64 JPEG, its size, how much of the screen changed since
- * the last frame (0..1), and whether it is a keyframe of a still screen. Main forwards it as `desktop.frame`. */
 export function validateCaptureFrame(value) {
   onlyKeys(value, ['image', 'width', 'height', 'motion', 'keyframe'], 'screen frame');
   const { image, width, height, motion, keyframe } = value;
@@ -200,7 +184,6 @@ export function validateCaptureFrame(value) {
   return { image, width, height, motion, keyframe: keyframe === true };
 }
 
-/** Why the capture window could not stream (shown in the log; computer support goes on without the stream). */
 export function validateCaptureFailure(value) {
   if (typeof value !== 'string') throw new Error('Invalid capture failure');
   return value.slice(0, 300);

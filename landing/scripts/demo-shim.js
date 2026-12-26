@@ -10,7 +10,6 @@
   var deltaS = nowS - F.recordedAt;
   var DAY = 86400000;
 
-  // Shift every createdAt / updatedAt / modified so threads and runs read as recent.
   function shiftTimes(v) {
     if (Array.isArray(v)) return v.map(shiftTimes);
     if (v && typeof v === "object") {
@@ -24,8 +23,7 @@
     return v;
   }
 
-  // ---- calendar: replay recorded occurrences on the visitor's own week, in their own time zone
-  var recDay = new Date(F.recordedDay + "T00:00:00"); // the day the sample was recorded, as a local date
+  var recDay = new Date(F.recordedDay + "T00:00:00");
   var today = new Date(); today.setHours(0, 0, 0, 0);
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function iso(d) {
@@ -33,7 +31,6 @@
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" +
       pad(d.getMinutes()) + ":00" + s + pad(Math.floor(off / 60)) + ":" + pad(off % 60);
   }
-  // A recorded wall-clock time ("2026-11-28T11:00:00-08:00") -> same day-offset from today, same wall clock, local zone.
   function moveWall(str) {
     var m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(str);
     var dayOff = Math.round((new Date(+m[1], +m[2] - 1, +m[3]) - recDay) / DAY);
@@ -45,13 +42,13 @@
     if (k.indexOf("/api/calendar/events?") !== 0) return;
     var body = JSON.parse(fx[k].body);
     body.occurrences.forEach(function (o) {
-      if (o.rrule) return; // recurring ones are regenerated below
+      if (o.rrule) return;
       var key = o.eventId + o.start; if (seen[key]) return; seen[key] = 1;
       pool.push(o);
     });
     body.events.forEach(function (e) { events[e.id || e.title] = e; });
   });
-  var recurring = []; // weekly events: [eventId, title, weekdays (0=Sun), h, m, minutes]
+  var recurring = [];
   Object.keys(fx).forEach(function (k) {
     if (k.indexOf("/api/calendar/events?") !== 0) return;
     JSON.parse(fx[k].body).occurrences.forEach(function (o) {
@@ -85,7 +82,6 @@
     return { occurrences: out, events: evs, ticks: [] };
   }
 
-  // ---- in-memory edits so the demo feels alive for the session
   var noteEdits = {}, newThreads = [];
 
   function json(body, status) {
@@ -94,7 +90,6 @@
   function lookup(path, search) {
     var exact = fx[path + search];
     if (exact) return JSON.parse(exact.body);
-    // Polling endpoints with a moving query (runs?since=...) fall back to their first recording.
     var first = Object.keys(fx).filter(function (k) { return k.split("?")[0] === path; })[0];
     return first ? JSON.parse(fx[first].body) : undefined;
   }
@@ -127,7 +122,6 @@
       return body !== undefined ? json(shiftTimes(body)) : json({ detail: "not available in the demo" }, 404);
     }
 
-    // Writes: keep them in memory so the session behaves, never leave the page.
     return Promise.resolve(init && init.body).then(function (b) {
       var data = {}; try { data = b ? JSON.parse(b) : {}; } catch (e) {}
       if (p === "/api/vault/note" && method === "PUT") {
@@ -142,7 +136,6 @@
     });
   };
 
-  // The voice socket: say "connected" like the real server, ignore everything sent.
   function DemoSocket(url) {
     var self = this;
     this.url = url; this.readyState = 0; this.binaryType = "blob"; this.protocol = ""; this.bufferedAmount = 0;
@@ -168,7 +161,6 @@
   window.WebSocket = DemoSocket;
   window.__OSMO_DEMO__ = true;
 
-  // Messages from the landing page, for hosts where the frame can't share localStorage with it.
   window.addEventListener("message", function (e) {
     var d = e.data || {};
     if (d.osmoTheme === "light" || d.osmoTheme === "dark") {
@@ -185,7 +177,6 @@
           var n = all[i];
           if (n.children.length === 0 && n.textContent.trim().indexOf(d.osmoOpen) === 0) {
             n.click();
-            // On phones the thread list lives in a sheet: close it again once the thread is open.
             setTimeout(function () {
               if (document.querySelector('[data-mobile="true"]'))
                 window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true, bubbles: true }));
@@ -193,7 +184,6 @@
             return;
           }
         }
-        // Phone layout: the sidebar isn't rendered until it's opened (shadcn's Ctrl/Cmd+B).
         if (tries === 6) window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true, bubbles: true }));
         if (++tries < 50) setTimeout(open, 100);
       })();

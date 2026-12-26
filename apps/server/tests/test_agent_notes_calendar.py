@@ -35,7 +35,6 @@ Results = dict[str, list[dict[str, Any]]]
 
 @dataclass(frozen=True)
 class Turn:
-    """One agent model turn: a tool call (arguments fixed, or built from earlier tool results) or the final answer."""
 
     tool: str = ""
     arguments: dict[str, Any] | Callable[[Results], dict[str, Any]] = field(default_factory=dict)
@@ -50,7 +49,6 @@ def text_of(message: Message) -> str:
 
 
 class TrajectoryAgent(BaseProvider):
-    """The agent's model: plays the turns in order and keeps every tool result it was given, by tool name."""
 
     def __init__(self, turns: list[Turn]) -> None:
         self.turns = list(turns)
@@ -117,7 +115,6 @@ def world(tmp_path: Path, agent: TrajectoryAgent, approval_tools: tuple[str, ...
 
 
 def settle(client: TestClient, run_id: str, approve: Callable[[dict[str, Any]], bool] = lambda _: True, timeout: float = 10) -> tuple[dict[str, Any], list[str]]:
-    """Answer the run's approvals as they come and wait for it to end: its final state and the tools it asked about."""
     asked: list[str] = []
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -169,11 +166,9 @@ def test_the_agent_reads_the_calendar_and_notes_then_writes_a_prep_note(tmp_path
 
     assert {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"} <= agent.offered
     assert not {"set_voice", "music_play"} & agent.offered
-    # It saw the meeting in the calendar and the client note's text.
     [day] = agent.results["calendar_events"]
     assert [(e["title"], e["start"]) for e in day["events"]] == [("Acme renewal", "2030-01-08T10:00:00-08:00")]
     assert agent.results["vault_read"][0]["path"] == "Clients/Acme.md" and "Maya runs procurement" in agent.results["vault_read"][0]["text"]
-    # Only the write asked the user, and once approved the note is on disk exactly as the agent wrote it.
     assert asked == ["vault_write"]
     assert agent.results["vault_write"] == [{"written": "Meetings/Acme renewal prep.md", "vault": "notes", "mode": "create"}]
     assert (w.notes / "Meetings" / "Acme renewal prep.md").read_text() == PREP
@@ -199,7 +194,6 @@ def test_the_agent_schedules_an_event_and_a_reminder_on_it(tmp_path: Path, grok:
         [reminder] = client.get("/api/automations").json()["automations"]
 
     assert agent.results["calendar_events"][0]["events"] == []
-    # Adding an event goes straight in; scheduling the reminder waited for the user.
     assert asked == ["automation_create"]
     assert [(o["title"], o["start"], o["end"]) for o in listed] == [("Dentist", "2030-01-10T15:30:00-08:00", "2030-01-10T16:15:00-08:00")]
     assert (reminder["title"], reminder["trigger"], reminder["offsetMinutes"], reminder["eventId"]) == (
@@ -221,7 +215,6 @@ def test_a_denied_note_write_leaves_the_vault_alone_and_the_agent_says_so(tmp_pa
         answer(grok, "On it.", "r1-ack")
         run, asked = settle(client, run_id, approve=lambda _: False)
 
-    # The agent is told the user declined, and nothing reached the note.
     assert asked == ["vault_write"]
     [declined] = agent.results["vault_write"]
     assert "did not approve vault_write" in declined["text"]

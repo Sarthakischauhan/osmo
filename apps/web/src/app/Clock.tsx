@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-/** The current time in ms, updated every second. */
 export function useNow(): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -10,7 +9,6 @@ export function useNow(): number {
   return now;
 }
 
-/** How long the call has been going, as mm:ss. */
 export function Clock({ since }: { since: number }) {
   const now = useNow();
   const seconds = Math.max(0, Math.floor((now - since) / 1000));

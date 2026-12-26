@@ -116,7 +116,6 @@ WEATHER_CARD = {
 
 
 class Shown(EventSink):
-    """The widget events a tool emitted."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -143,7 +142,6 @@ async def test_a_rendered_widget_gets_a_fresh_id_and_is_shown() -> None:
     assert re.fullmatch(r"w-[0-9a-f]{32}", result["id"])
     assert result == {"shown": 'card "Palo Alto weekend"', "id": result["id"]}
     assert sink.events == [{"type": "widget.render", "widget": {"id": result["id"], "type": "card", "props": WEATHER_CARD["props"]}}]
-    # Ids never repeat, so an update can only reach its own widget (the browser keeps old widgets on screen).
     assert (await render(board, sink, WEATHER_CARD))["id"] != result["id"]
 
 
@@ -160,7 +158,6 @@ async def test_an_update_touches_only_the_targeted_widget() -> None:
     second = (await render(board, sink, {"type": "card", "props": {"title": "TSLA", "body": "Loading"}}))["id"]
     assert await update(board, sink, second, {"title": "TSLA $251"}) == {"shown": 'updated card "TSLA $251"', "id": second}
     assert sink.events[-1] == {"type": "widget.update", "id": second, "patch": {"title": "TSLA $251"}}
-    # An empty patch reports the stored widget as is: the first card kept its own title.
     assert await update(board, sink, first, {}) == {"shown": f'updated card "{WEATHER_CARD["props"]["title"]}"', "id": first}
 
 

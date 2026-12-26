@@ -1,7 +1,6 @@
 import { type UsageRecord, usageRecordSchema } from "@osmo/composer";
 import { z } from "zod";
 
-/** `GET /api/usage`: what voice responses and agent turns used, newest first. */
 const usageListSchema = z.object({ since: z.number(), usage: z.array(usageRecordSchema) });
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
@@ -19,7 +18,6 @@ export interface ModelUsage {
   responses: number;
   inputTokens: number;
   outputTokens: number;
-  /** USD over the priced responses; `unpriced` counts the rest. */
   costUsd: number;
   unpriced: number;
 }
@@ -30,11 +28,8 @@ export interface UsageSummary {
   outputTokens: number;
   reasoningTokens: number;
   costUsd: number;
-  /** Responses with no catalog price (voice today): their tokens count, their cost is n/a. */
   unpriced: number;
-  /** Responses whose tokens the harness estimated because the provider reported none. */
   estimated: number;
-  /** Cached share of input over the responses that reported cache use; null when none did. */
   cachedShare: number | null;
   byModel: ModelUsage[];
 }
@@ -73,7 +68,6 @@ export function summarize(rows: readonly UsageRecord[]): UsageSummary {
   return summary;
 }
 
-/** USD per local calendar day for the last `days` days, oldest first (days with nothing are 0). */
 export function costByDay(rows: readonly UsageRecord[], days: number, now: Date = new Date()): { day: string; costUsd: number }[] {
   const key = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const totals = new Map<string, number>();
@@ -88,7 +82,6 @@ export function costByDay(rows: readonly UsageRecord[], days: number, now: Date 
   return [...totals].map(([day, costUsd]) => ({ day, costUsd }));
 }
 
-/** `$0.04` above a cent, `$0.0042` below, `$0.00` at zero (core_ai `format_cost`). */
 export function formatCost(amount: number): string {
   if (amount <= 0) return "$0.00";
   if (amount >= 0.01) return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -101,7 +94,6 @@ export function formatTokens(count: number): string {
   return String(count);
 }
 
-/** A row's time: the clock time today, with the date on any other day. */
 export function formatWhen(createdAt: number, now: Date = new Date()): string {
   const at = new Date(createdAt * 1000);
   const today = at.toDateString() === now.toDateString();

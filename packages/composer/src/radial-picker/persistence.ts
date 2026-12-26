@@ -3,10 +3,7 @@ import { z } from "zod";
 import { type VoiceModel, type VoiceSelection, effortSchema, voiceSelectionSchema } from "../protocol";
 import { type PickMemory, emptyMemory, onModel, pickModel, remember, selectable, speaks } from "./reducer";
 
-/** v2: picks saved under "osmo.voice-pick" before c47dfbb hold the old first-listed default
- *  ("none" for xAI), saved on the first `voice.configured` as if chosen; they are not read. */
 export const PICK_STORAGE_KEY = "osmo.voice-pick.v2";
-/** The per-provider and per-model memory (`PickMemory`) kept next to the pick. */
 export const MEMORY_STORAGE_KEY = "osmo.voice-memory.v1";
 
 const memorySchema = z.object({
@@ -14,18 +11,11 @@ const memorySchema = z.object({
   models: z.record(z.object({ voice: z.string(), effort: effortSchema.optional() })),
 });
 
-/** The registry's default pick: the first connected model that speaks (else the first that speaks, so the picker still has
- *  a value while nothing is connected), with its default voice. */
 export function defaultPick(registry: readonly VoiceModel[]): VoiceSelection | undefined {
   const first = registry.find(selectable) ?? registry.find(speaks);
   return first ? pickModel(first, { model: first.id, voice: first.defaultVoice }) : undefined;
 }
 
-/**
- * A saved pick, re-validated against the current registry. A missing model
- * falls back to the registry default; a missing voice to the model's default
- * voice; an effort the model no longer offers to its usual level.
- */
 export function restorePick(saved: string | null, registry: readonly VoiceModel[]): VoiceSelection | undefined {
   const fallback = defaultPick(registry);
   if (saved === null) return fallback;
@@ -37,17 +27,13 @@ export function restorePick(saved: string | null, registry: readonly VoiceModel[
   }
   const parsed = voiceSelectionSchema.safeParse(raw);
   if (!parsed.success) return fallback;
-  // A transcription-only model cannot be the pick, so a saved one falls back like a missing one.
   const model = registry.find((m) => m.id === parsed.data.model && speaks(m));
   if (!model) return fallback;
-  // A saved model whose provider is no longer connected would only fail to start: use a connected one while there is
-  // one. Storage keeps the saved pick, so it comes back once the provider is connected again.
   const usable = registry.find((m) => m.id === fallback?.model);
   if (model.locked === true && usable !== undefined && selectable(usable)) return fallback;
   return onModel(model, parsed.data);
 }
 
-/** Saved memory; empty when missing or unreadable. Entries are re-validated when recalled. */
 export function restoreMemory(saved: string | null): PickMemory {
   if (saved === null) return emptyMemory;
   try {
@@ -58,7 +44,6 @@ export function restoreMemory(saved: string | null): PickMemory {
   }
 }
 
-/** The saved pick, or null when storage is unavailable (private mode, blocked, quota). */
 export function readSavedPick(key = PICK_STORAGE_KEY): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -75,11 +60,6 @@ function write(key: string, value: unknown): void {
   }
 }
 
-/**
- * Picker value and memory restored from localStorage (the pick re-validated whenever the
- * registry changes). `save` applies a pick and persists it with the memory, at once: idle there is
- * no server to confirm it, and an unsaved pick would be reverted by the next registry refresh.
- */
 export function usePersistedPick(
   registry: readonly VoiceModel[],
   key = PICK_STORAGE_KEY,

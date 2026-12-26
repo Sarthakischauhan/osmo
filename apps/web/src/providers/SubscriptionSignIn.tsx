@@ -11,23 +11,18 @@ type Phase = { kind: "idle"; error?: string } | { kind: "starting" } | { kind: "
 
 export interface SubscriptionSignInProps {
   provider: ProviderInfo & { subscription: NonNullable<ProviderInfo["subscription"]> };
-  /** The subscription was connected or removed: refresh the registry. */
   onChanged: (provider: ProviderInfo) => void;
 }
 
-/** "Sign in with Grok / ChatGPT / Claude": core_ai's subscription login, run by the server. The token
- *  stays on the server; this only shows the link, code or paste box the provider's flow needs. */
 export function SubscriptionSignIn({ provider, onChanged }: SubscriptionSignInProps) {
   const { subscription } = provider;
   const api = useRef(subscriptionLogin(provider.id)).current;
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [pasted, setPasted] = useState("");
   const pendingId = phase.kind === "pending" ? phase.login.loginId : undefined;
-  // The poll must not restart (and cancel the login) when the parent re-renders with new callbacks.
   const latest = useRef({ provider, onChanged });
   latest.current = { provider, onChanged };
 
-  // Follow a pending login until it finishes; cancel it if the dialog closes first.
   useEffect(() => {
     if (pendingId === undefined) return;
     let done = false;

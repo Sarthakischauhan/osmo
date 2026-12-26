@@ -4,7 +4,6 @@ import { type AudioRuntime, runAudioRenderer } from "../src/desktop/audioRendere
 
 type Callbacks = { start?: () => void; stop?: () => void; play?: (pcm: ArrayBuffer) => void; flush?: () => void; music?: (playing: boolean) => void };
 
-/** A bridge the test drives as main would, recording what the page sends back. */
 function setup() {
   const sent: unknown[] = [];
   const callbacks: Callbacks = {};

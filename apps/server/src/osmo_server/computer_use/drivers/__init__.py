@@ -19,7 +19,6 @@ DEFAULT_DRIVERS = ("jev", "model")
 
 
 def register(name: str, factory: Factory) -> None:
-    """Make a driver available by `name` (OSMO_COMPUTER_DRIVERS). The factory raises ValueError when it cannot run."""
     FACTORIES[name] = factory
 
 

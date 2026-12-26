@@ -18,7 +18,6 @@ function repeat(callback, ms) {
   return handle;
 }
 
-/** How the capture window streams, from the environment: OSMO_SCREEN_STREAM=0 turns it off. */
 export function streamOptions(env = process.env) {
   const number = (value, fallback, low, high) => {
     const parsed = Number(value);
@@ -26,10 +25,8 @@ export function streamOptions(env = process.env) {
   };
   return {
     enabled: env.OSMO_SCREEN_STREAM !== '0',
-    // How often the capture window samples the screen, and how often a still screen is sent anyway.
     fps: number(env.OSMO_SCREEN_STREAM_FPS, 8, 1, 30),
     keyframeMs: number(env.OSMO_SCREEN_STREAM_KEYFRAME_MS, 2000, 500, 10000),
-    // The widest frame sent; the stream is for deciding, not for reading fine print (that is what observe is for).
     maxWidth: number(env.OSMO_SCREEN_STREAM_MAX_WIDTH, 1280, 320, 2560),
     quality: number(env.OSMO_SCREEN_STREAM_QUALITY, 0.6, 0.3, 0.95),
   };
@@ -53,7 +50,6 @@ export function createPointerWatch({
   function tick() {
     const point = read();
     const time = now();
-    // The agent is moving the pointer now, or just did: wherever it is, that is the agent's.
     if (busy() || time < agentUntil || last === undefined) { last = point; return; }
     const moved = Math.hypot(point.x - last.x, point.y - last.y);
     last = point;
@@ -74,7 +70,6 @@ export function createPointerWatch({
       handle = undefined;
       last = undefined;
     },
-    /** An agent input just finished: the pointer may have moved for it; that move is not the user's. */
     agentMoved() { agentUntil = now() + settleMs; last = undefined; },
     get running() { return handle !== undefined; },
     tick,

@@ -10,17 +10,14 @@ export type OsmoConnection = "disconnected" | "connecting" | "connected";
 export interface OsmoSessionOptions {
   url: string;
   voice?: string;
-  /** Voice model and reasoning effort to start with (the picker's value). */
   model?: string;
   effort?: Effort;
-  /** The stored thread to continue when the session starts; a new one when unset. */
   threadId?: string;
   onEvent?: (event: ServerEvent) => void;
 }
 
 export interface OsmoSession {
   connection: OsmoConnection;
-  /** What the orb shows: `speaking` while assistant audio is still playing. */
   state: OsmoState;
   detail: string | undefined;
   error: string | undefined;
@@ -29,28 +26,17 @@ export interface OsmoSession {
   end: () => void;
   interrupt: () => void;
   sendWidgetAction: (id: string, action: string, value?: string) => void;
-  /** The user's click, scroll or key on the agent browser widget `id` (the server plays it into the page). */
   sendBrowserInput: (id: string, input: BrowserInput) => void;
-  /** Close the agent browser widget `id`'s browser. */
   closeBrowser: (id: string) => void;
-  /** Take the agent browser widget `id`'s browser over from the agent (`user`), or hand it back. */
   takeOverBrowser: (id: string, user: boolean) => void;
-  /** Tell the server what the app's music player is doing (no-op while disconnected). */
   reportMusic: (state: MusicState) => void;
-  /** Symphony's voice model registry (`models` event); empty until connected. */
   voiceModels: VoiceModel[];
-  /** The session's model/voice/effort as Symphony last confirmed it (picker commit or `set_voice`). */
   selection: VoiceSelection | undefined;
-  /** Send `session.configure` for a picker commit. */
   configure: (selection: VoiceSelection) => void;
-  /** Ask Symphony for a ~2 s sample of a voice and play it; replaces any preview playing. */
   previewVoice: (pick: { model: string; voice: string }) => void;
   stopPreview: () => void;
-  /** The voice whose preview is playing. */
   previewing: { model: string; voice: string } | undefined;
-  /** Assistant output level 0..1, read straight off the playback analyser; poll it from rAF. */
   outputLevel: () => number;
-  /** Mic level 0..1 while the user is talking; 0 until capture has started. Poll it from rAF. */
   inputLevel: () => number;
 }
 
@@ -70,9 +56,7 @@ export function useOsmoSession({ url, voice, model, effort, threadId, onEvent }:
   const previewRequest = useRef<{ id: string; model: string; voice: string } | undefined>();
   const previewCount = useRef(0);
   const speakingRef = useRef(false);
-  // Whether the music player is playing (it reports through reportMusic): the echo guard keeps it from the server's VAD.
   const musicPlaying = useRef(false);
-  // Previews only while the session is idle or listening (the server enforces the same).
   const previewStateRef = useRef(true);
   const previewingRef = useRef(false);
   const [connection, setConnection] = useState<OsmoConnection>("disconnected");
@@ -141,11 +125,8 @@ export function useOsmoSession({ url, voice, model, effort, threadId, onEvent }:
     const silero = new SileroVad();
     runtime.current = { client, context, mic, silero, player, preview };
     try {
-      // Mic and socket start in parallel, as the xAI latency guide recommends.
       await Promise.all([client.connect(), context.resume()]);
       client.send({ type: "session.start", voice, model, effort, threadId });
-      // A preview plays on the speakers: keep it out of the mic so it is not heard as the user. Osmo's own voice is
-      // held back by the echo guard, which also cuts Osmo off here the moment the user talks over it.
       const guard = new EchoGuard(AUDIO_SAMPLE_RATE);
       const debugAudio = new URLSearchParams(window.location.search).has("debugAudio");
       let captured = 0;
@@ -245,7 +226,6 @@ export function useOsmoSession({ url, voice, model, effort, threadId, onEvent }:
   speakingRef.current = shownState === "speaking";
   previewStateRef.current = shownState === "idle" || shownState === "listening";
   previewingRef.current = previewing !== undefined;
-  // Never talk over the agent: a preview stops as soon as it speaks.
   useEffect(() => {
     if (shownState === "speaking") stopPreview();
   }, [shownState, stopPreview]);

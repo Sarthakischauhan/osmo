@@ -28,13 +28,11 @@ SERVICE = "Osmo"
 
 
 class KeychainError(Exception):
-    """The keychain could not be read or written (the message names the account, never the secret)."""
+    pass
 
 
 class Keychain(Protocol):
-    """Secrets by account name, in one store."""
 
-    # What the store is, for the user ("macOS Keychain", "an encrypted file").
     label: str
 
     def get(self, account: str) -> str | None: ...
@@ -45,7 +43,6 @@ class Keychain(Protocol):
 
 
 class OSKeychain:
-    """The OS keychain, through one of keyring's OS backends."""
 
     def __init__(self, backend: object, service: str = SERVICE) -> None:
         from keyring.errors import KeyringError, PasswordDeleteError
@@ -77,8 +74,6 @@ class OSKeychain:
             raise KeychainError(f"could not delete {account!r} from the {self.label} ({type(exc).__name__})") from None
 
 
-# keyring's OS backends, by module, as the user knows them. Others (a plaintext file from keyrings.alt, the null
-# backend) are not an OS keychain and are never used.
 OS_LABELS = {
     "keyring.backends.macOS": "macOS Keychain",
     "keyring.backends.Windows": "Windows Credential Manager",
@@ -89,14 +84,13 @@ OS_LABELS = {
 
 
 def os_keychain(service: str = SERVICE) -> OSKeychain | None:
-    """The OS keychain when this machine has one keyring can use (None on a server or in a container)."""
     try:
         import keyring
     except ImportError:
         return None
     try:
         chosen = keyring.get_keyring()
-    except Exception:  # a broken keyring configuration: treat it as none
+    except Exception:
         return None
     candidates = getattr(chosen, "backends", None) or [chosen]
     for backend in candidates:
@@ -106,7 +100,6 @@ def os_keychain(service: str = SERVICE) -> OSKeychain | None:
 
 
 class MemoryKeychain:
-    """Secrets in memory only (tests, and nowhere else)."""
 
     label = "memory"
 
@@ -124,8 +117,6 @@ class MemoryKeychain:
 
 
 class FileKeychain:
-    """Secrets in one Fernet-encrypted file (mode 0600), for machines with no OS keychain. Its key comes from `key`,
-    called on first use (so a FileKeychain nobody uses writes nothing)."""
 
     label = "an encrypted file"
 
@@ -172,13 +163,10 @@ class FileKeychain:
                 self.save(items)
 
 
-# The account of the key that locks Osmo's encrypted credentials file.
 CREDENTIALS_KEY_ACCOUNT = "credentials-key"
 
 
 def credentials_key(keychain: Keychain | None, keyfile: Path) -> bytes:
-    """The key of Osmo's credentials file: from the OS keychain when there is one, moved there from the old key file
-    (which is then removed) the first time; otherwise from the key file, made once (mode 0600)."""
     if keychain is not None:
         stored = keychain.get(CREDENTIALS_KEY_ACCOUNT)
         if stored:
@@ -203,8 +191,6 @@ def credentials_key(keychain: Keychain | None, keyfile: Path) -> bytes:
 
 
 def machine_keychain(os_store: Keychain | None, fallback_file: Path) -> Keychain:
-    """Where Osmo keeps its secrets on this machine: the OS keychain, else an encrypted file (`fallback_file`, its
-    key beside it in `<fallback_file>.key`)."""
     if os_store is not None:
         return os_store
     return FileKeychain(fallback_file, lambda: credentials_key(None, fallback_file.with_name(fallback_file.name + ".key")))

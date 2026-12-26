@@ -116,7 +116,6 @@ describe("parseAnnotation", () => {
     expect(label).not.toContain("\u0007");
     expect(Array.from(label)).toHaveLength(ANNOTATION_LIMITS.label);
     expect(parseAnnotation({ kind: "point", x: 0.5, y: Number.NaN })).toBeNull();
-    // No undefined keys: optional fields are left out, not set to undefined.
     expect(Object.keys(parseAnnotation({ kind: "point", x: 0.5, y: 0.5 })!)).toEqual(["kind", "x", "y"]);
   });
 
@@ -137,7 +136,6 @@ describe("parseAnnotation", () => {
     expect(parseAnnotation({ kind: "highlight", rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, shape: "star" })).toBeNull();
     expect(parseAnnotation({ kind: "highlight", rect: { x: 0.1, y: 0.1, w: 0, h: 0.2 } })).toBeNull();
     expect(parseAnnotation({ kind: "highlight", rect: { x: 0.1, y: 0.1, w: 0.2 } })).toBeNull();
-    // An unknown accent is dropped, not fatal.
     expect(parseAnnotation({ kind: "highlight", rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, accent: "plaid" })).not.toHaveProperty("accent");
   });
 

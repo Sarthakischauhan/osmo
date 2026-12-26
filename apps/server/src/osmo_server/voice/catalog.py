@@ -26,26 +26,19 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("symphony.voices")
 
-# Every reasoning effort the core_ai voice catalog's sources publish (xAI: none/high; OpenAI and
-# Gemini via models.dev: minimal..xhigh; AI Gateway Google models: low/high).
 Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
 
 SET_VOICE = "set_voice"
-# Sink event carrying a checked `set_voice` change (SetVoiceArgs) for the voice bridge.
 OSMO_VOICE = "osmo.voice"
 PREVIEW_LINE = "Hi, this is how I sound. Nice to meet you."
 PREVIEW_SAMPLE_RATE = 24000
 PREVIEW_SECONDS = 2.0
 PREVIEW_BYTES = int(PREVIEW_SAMPLE_RATE * PREVIEW_SECONDS) * 2
 PREVIEW_TIMEOUT_S = 8.0
-# After the preview response has ended, stop reading once no audio arrives for this long.
 PREVIEW_DRAIN_S = 0.3
-# Previews kept in memory (LRU); disk copies are not bounded by this.
 PREVIEW_CACHE_MAX = 32
-# Each browser socket / HTTP client may request this many previews per window.
 PREVIEW_RATE_LIMIT = 6
 PREVIEW_RATE_WINDOW_S = 10.0
-# HTTP clients tracked by the /voice-preview limiter (LRU).
 PREVIEW_CLIENTS_MAX = 256
 
 
@@ -58,8 +51,6 @@ class Capabilities(_Wire):
     interrupt: bool
     customVoices: bool
     reasoningEffort: list[Effort] | None = None
-    # False for a transcription-only model (Sarvam's realtime STT): it cannot answer, so the
-    # picker shows it but it cannot be selected.
     speaks: bool = True
 
 
@@ -73,12 +64,10 @@ class VoiceModel(_Wire):
     id: str
     provider: str
     label: str
-    # Short, distinct name for the model ring (e.g. "Latest" / "3.0"); the full id is shown on hover/focus.
     shortLabel: str | None = None
     capabilities: Capabilities
     voices: list[Voice]
     defaultVoice: str
-    # True while the provider has no credential on the server; the picker offers to connect it.
     locked: bool = False
 
 
@@ -98,19 +87,11 @@ LATEST = "latest"
 
 
 def voice_models() -> tuple[VoiceModel, ...]:
-    """The picker's models: every realtime model in the core_ai voice catalog that has voices to
-    pick from (a selection always names one), plus transcription-only models (no audio output,
-    shown with `speaks: false`), latest first, then in catalog order. Voices and reasoning
-    efforts come from each model's VoiceModelSpec."""
     specs = [m for m in VOICE_MODELS if m.voices or not m.audio_output]
     return tuple(voice_model(m) for m in sorted(specs, key=lambda m: not m.id.endswith(LATEST)))
 
 
 def model_labels(model_id: str) -> tuple[str, str | None]:
-    """(label, ring label) from a catalog id: the leading words name the family and the rest
-    (from the first token with a digit, or "latest") the version, e.g. "grok-voice-3.0" ->
-    ("Grok Voice 3.0", "3.0"), "google/gemini-3.8-live" -> ("Gemini 3.8 Live", "3.8 Live"),
-    "gpt-realtime" -> ("Gpt Realtime", None). An AI Gateway id's owner prefix is dropped."""
     tokens = model_id.rsplit("/", 1)[-1].split("-")
     start = next(
         (i for i, token in enumerate(tokens) if token == LATEST or any(c.isdigit() for c in token)), len(tokens)
@@ -140,8 +121,6 @@ def voice_model(info: VoiceModelSpec) -> VoiceModel:
             }
         ),
         voices=[Voice(id=v.id, label=v.label, traits=list(v.traits)) for v in info.voices],
-        # Google publishes no default voice; its catalog entries leave it empty. A transcription-only
-        # model has no voice at all.
         defaultVoice=info.default_voice or (info.voices[0].id if info.voices else ""),
     )
 
@@ -158,8 +137,6 @@ SET_VOICE_PARAMETERS: dict[str, Any] = {
 
 
 class SetVoiceTool(Tool):
-    """Checks a voice change against the catalog and hands it to the voice bridge as an
-    `osmo.voice` sink event; the bridge applies it to the live session."""
 
     def __init__(self, access: ModelAccess) -> None:
         super().__init__(
@@ -180,12 +157,10 @@ class SetVoiceTool(Tool):
 
 
 def voice_entry(voice: Voice) -> str:
-    """`id (traits)`, or just the id for a voice the catalog publishes no traits for."""
     return f"{voice.id} ({', '.join(voice.traits)})" if voice.traits else voice.id
 
 
 def set_voice_description(models: tuple[VoiceModel, ...]) -> str:
-    """Tool description carrying the catalog (voice ids and labels, plus traits where published)."""
     lines = []
     for model in (m for m in models if m.capabilities.speaks):
         voices = "; ".join(voice_entry(v) for v in model.voices)
@@ -202,14 +177,11 @@ def find_model(models: tuple[VoiceModel, ...], model_id: str) -> VoiceModel | No
 
 
 def find_voice(model: VoiceModel, voice_id: str) -> Voice | None:
-    """`voice_id` among the model's voices, ignoring case (xAI ids are lowercase, Gemini's are
-    capitalized names; the catalog id is what gets sent)."""
     wanted = voice_id.lower()
     return next((v for v in model.voices if v.id.lower() == wanted), None)
 
 
 def preview_error(models: tuple[VoiceModel, ...], model_id: str, voice_id: str) -> str | None:
-    """Why (model, voice) cannot be previewed, or None when both are in the registry."""
     model = find_model(models, model_id)
     if model is None:
         return f"unknown model {model_id!r}"
@@ -219,7 +191,6 @@ def preview_error(models: tuple[VoiceModel, ...], model_id: str, voice_id: str) 
 
 
 class RateLimiter:
-    """At most `limit` hits per `window` seconds (sliding window)."""
 
     def __init__(self, limit: int, window: float, clock: Callable[[], float] = time.monotonic) -> None:
         self.limit = limit
@@ -238,7 +209,6 @@ class RateLimiter:
 
 
 class KeyedRateLimiter:
-    """One `RateLimiter` per key, keeping only the `max_keys` most recently seen keys."""
 
     def __init__(self, limit: int, window: float, max_keys: int, clock: Callable[[], float] = time.monotonic) -> None:
         self.limit, self.window, self.max_keys, self.clock = limit, window, max_keys, clock
@@ -253,7 +223,6 @@ class KeyedRateLimiter:
 
 
 def parse_voice_change(args: Mapping[str, Any]) -> SetVoiceArgs | str:
-    """A `set_voice` call's raw arguments as a typed change, or why they are invalid."""
     try:
         return SetVoiceArgs.model_validate(dict(args))
     except ValidationError as exc:
@@ -261,7 +230,6 @@ def parse_voice_change(args: Mapping[str, Any]) -> SetVoiceArgs | str:
 
 
 def resolve_selection(models: tuple[VoiceModel, ...], change: SetVoiceArgs, current: Selection) -> Selection | str:
-    """Apply a partial change to `current`; returns the new selection or an error for the model."""
     model_id = change.model or current.model
     model = find_model(models, model_id)
     if model is None:
@@ -285,8 +253,6 @@ def resolve_selection(models: tuple[VoiceModel, ...], change: SetVoiceArgs, curr
 
 
 def voice_change_error(models: tuple[VoiceModel, ...], change: SetVoiceArgs) -> str | None:
-    """Why a `set_voice` change could not apply on any model's defaults, or None. The tool has no
-    session in hand, so it checks here and the bridge resolves the change against its selection."""
     outcomes = [
         resolve_selection(models, change, Selection(model=m.id, voice=m.defaultVoice, effort=None))
         for m in models
@@ -298,15 +264,12 @@ def voice_change_error(models: tuple[VoiceModel, ...], change: SetVoiceArgs) -> 
 
 
 def default_effort(allowed: list[Effort]) -> Effort:
-    """Medium where offered, else the highest effort (efforts are listed lowest first; xAI defaults to high)."""
     return "medium" if "medium" in allowed else allowed[-1]
 
 
 def default_selection(models: tuple[VoiceModel, ...], voice: str) -> Selection:
-    """The first model with `voice` if it has one (else its default voice) and its default effort."""
     model = models[0]
     allowed = model.capabilities.reasoningEffort or []
-    # Computed here too, so a locked first model (which `resolve_selection` refuses) still gets a valid effort.
     effort = default_effort(allowed) if allowed else None
     base = Selection(model=model.id, voice=model.defaultVoice, effort=effort)
     change = SetVoiceArgs(voice=voice) if find_voice(model, voice) is not None else SetVoiceArgs()
@@ -315,7 +278,6 @@ def default_selection(models: tuple[VoiceModel, ...], voice: str) -> Selection:
 
 
 class PreviewCache:
-    """2 s PCM16 samples per (model, voice), generated once, kept in memory and optionally on disk."""
 
     def __init__(
         self,
@@ -326,7 +288,6 @@ class PreviewCache:
         self.access = access
         self.directory = directory
         self.max_entries = max_entries
-        # LRU of generated audio; locks only live while a key is being fetched.
         self.memory: OrderedDict[tuple[str, str], bytes] = OrderedDict()
         self.locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.waiters: dict[tuple[str, str], int] = {}
@@ -376,7 +337,6 @@ class PreviewCache:
         return audio
 
     async def generate(self, model: str, voice: str) -> bytes:
-        """Open a short-lived voice session and keep the first ~2 s it speaks."""
         entry = find_model(self.models(), model)
         if entry is None or not self.access.voice_ready(entry.provider):
             raise RuntimeError(f"{entry.provider if entry else model} is not connected on the server")
@@ -396,8 +356,6 @@ class PreviewCache:
 
 
 async def preview_audio(session: VoiceSession) -> bytearray:
-    """Audio of the session's one response, up to PREVIEW_BYTES. Audio is queued before the
-    response ends, so once it has ended a short quiet gap means everything has been read."""
     finished = asyncio.Event()
 
     async def watch() -> None:

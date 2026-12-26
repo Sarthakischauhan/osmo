@@ -9,14 +9,11 @@ import type { Point } from "./types";
 
 export interface Subpath {
   points: Point[];
-  /** Ended with Z: the last point joins the first. */
   closed: boolean;
 }
 
 export interface SvgPathOptions {
-  /** Points per Bézier curve segment (C, S, Q, T). */
   curveSegments?: number;
-  /** Points per quarter turn of an arc. */
   arcSegmentsPerQuarter?: number;
 }
 
@@ -46,7 +43,6 @@ class Scanner {
     return null;
   }
 
-  /** Whether a number starts here (after separators). */
   numberAhead(): boolean {
     this.skip();
     return /[0-9.+-]/.test(this.s[this.i] ?? "");
@@ -61,7 +57,6 @@ class Scanner {
     return Number.isFinite(v) ? v : null;
   }
 
-  /** An arc flag: a single 0 or 1, which may run straight into the next number. */
   flag(): number | null {
     this.skip();
     const c = this.s[this.i];
@@ -93,7 +88,6 @@ function bezierCubic(p0: Point, p1: Point, p2: Point, p3: Point, n: number, out:
   }
 }
 
-/** The angle from vector u to vector v, signed, -π..π. */
 function vectorAngle(ux: number, uy: number, vx: number, vy: number): number {
   return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
 }
@@ -103,14 +97,11 @@ export interface ArcCenter {
   cy: number;
   rx: number;
   ry: number;
-  /** Start angle and signed sweep, radians, in the ellipse's own (unrotated) frame. */
   theta: number;
   delta: number;
   phi: number;
 }
 
-/** The SVG spec's endpoint-to-center conversion (implementation notes F.6.5 and F.6.6): radii too small to reach are
- * scaled up. Null when the arc is a straight line (a zero radius, or the same start and end). */
 export function arcToCenter(
   x1: number,
   y1: number,
@@ -157,7 +148,6 @@ export function arcToCenter(
   return { cx, cy, rx, ry, theta, delta, phi };
 }
 
-/** A point on an arc at angle `t` (in its own frame). */
 export function arcPoint(a: ArcCenter, t: number): Point {
   const cos = Math.cos(a.phi);
   const sin = Math.sin(a.phi);
@@ -166,8 +156,6 @@ export function arcPoint(a: ArcCenter, t: number): Point {
   return { x: cos * ex - sin * ey + a.cx, y: sin * ex + cos * ey + a.cy };
 }
 
-/** Parses SVG path data into polylines, one per subpath. Never throws: malformed data ends the parse where it goes
- * wrong, keeping what came before. */
 export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
   const curveN = Math.max(2, Math.round(opts.curveSegments ?? 16));
   const quarterN = Math.max(1, Math.round(opts.arcSegmentsPerQuarter ?? 6));
@@ -176,7 +164,6 @@ export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
   let current: Subpath | null = null;
   let cur: Point = { x: 0, y: 0 };
   let start: Point = { x: 0, y: 0 };
-  /** The last curve's second control point (for S) or control point (for T), with the kind of curve it came from. */
   let lastControl: { p: Point; kind: "cubic" | "quad" } | null = null;
 
   const ensure = (): Subpath => {
@@ -192,7 +179,7 @@ export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
     while (!sc.done()) {
       const next = sc.command();
       if (next) cmd = next;
-      else if (!cmd || cmd === "Z" || cmd === "z" || !sc.numberAhead()) break; // garbage, or numbers with no command
+      else if (!cmd || cmd === "Z" || cmd === "z" || !sc.numberAhead()) break;
       const c: string = cmd!;
       const upper = c.toUpperCase();
       const rel: boolean = c !== upper;
@@ -211,7 +198,6 @@ export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
         continue;
       }
 
-      // Read this command's parameters (arcs read their flags specially).
       const n = PARAMS[upper]!;
       const v: number[] = [];
       for (let k = 0; k < n; k++) {
@@ -229,7 +215,6 @@ export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
           current = { points: [{ ...cur }], closed: false };
           subpaths.push(current);
           lastControl = null;
-          // Further coordinate pairs are implicit line-tos.
           cmd = rel ? "l" : "L";
           continue;
         }
@@ -291,7 +276,7 @@ export function parseSvgPath(d: string, opts: SvgPathOptions = {}): Subpath[] {
           } else {
             const steps = Math.max(2, Math.ceil((Math.abs(arc.delta) / (Math.PI / 2)) * quarterN));
             for (let k = 1; k < steps; k++) pts.push(arcPoint(arc, arc.theta + (arc.delta * k) / steps));
-            pts.push(to); // exactly the endpoint, whatever the rounding
+            pts.push(to);
           }
           cur = to;
           lastControl = null;

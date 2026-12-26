@@ -14,12 +14,10 @@ from osmo_server.browser.sessions import RUN_BROWSER
 from osmo_server.protocol import BrowserClick, BrowserKey, BrowserScroll
 from osmo_server.widgets import BrowserProps, widget_adapter
 
-# A viewport that is not the frames' 800 x 600, to tell which one the places were measured against.
 LAYOUT = {"cssLayoutViewport": {"pageX": 0, "pageY": 0, "clientWidth": 1000, "clientHeight": 500}}
 
 
 def actions(shown: Shown) -> list[dict[str, Any]]:
-    """The agent actions the widget was sent, in order."""
     return [patch["agent"] for patch in shown.updates() if "agent" in patch]
 
 
@@ -33,9 +31,8 @@ async def test_each_agent_step_is_drawn_where_it_happened_and_numbered(chrome: F
     await use(sessions, "browser_click", ref=3, target="Buy now")
     await use(sessions, "browser_scroll", direction="up")
     await use(sessions, "browser_press", key="Escape", target="close the menu")
-    await use(sessions, "browser_read")  # reading draws nothing
+    await use(sessions, "browser_read")
 
-    # The element's box is (10, 20) to (110, 60) in a 1000 x 500 viewport; a click lands on its middle.
     assert actions(shown) == [
         {"kind": "open", "seq": 0, "label": "shop.test"},
         {
@@ -51,10 +48,8 @@ async def test_each_agent_step_is_drawn_where_it_happened_and_numbered(chrome: F
         {"kind": "scroll", "seq": 3, "label": "up"},
         {"kind": "key", "seq": 4, "label": "Escape"},
     ]
-    # Every one of them is a valid patch of the browser widget.
     for action in actions(shown):
         BrowserProps(status="live", agent=action)
-    # The field is drawn before the text goes in, and the click before it is pressed.
     methods = chrome.methods()
     assert methods.index("DOM.focus") < methods.index("Input.insertText")
     await sessions.close_all()
@@ -65,7 +60,6 @@ async def test_without_layout_metrics_the_frame_size_places_the_step(chrome: Fak
     RUN_BROWSER.set("thread-frame")
     await use(sessions, "browser_open", url=PAGE)
     await use(sessions, "browser_click", ref=3, target="Buy now")
-    # The fake answers no layout metrics: the frames' 800 x 600 is the viewport.
     [click] = [action for action in actions(shown) if action["kind"] == "click"]
     assert click == {"kind": "click", "seq": 1, "x": 60 / 800, "y": 40 / 600, "label": "Buy now"}
     await sessions.close_all()
@@ -94,7 +88,6 @@ async def test_the_users_own_input_is_never_drawn_as_the_agents(chrome: FakeChro
     await sessions.drive("thread-user", BrowserKey(type="browser.key", id=session.widget_id, key="a", code="KeyA", keyCode=65))
     assert chrome.params("Input.dispatchMouseEvent") and chrome.params("Input.dispatchKeyEvent")
     assert len(actions(shown)) == before
-    # Nor is the agent's last action part of the widget a client gets back when it connects again.
     await use(sessions, "browser_click", ref=3, target="Buy now")
     assert "agent" not in session.render().widget.props
     await sessions.close_all()
@@ -113,7 +106,6 @@ async def test_a_long_label_or_text_is_shortened_and_a_box_cut_to_the_page(chrom
 
 
 def test_page_box_and_shorten() -> None:
-    # Half of it hangs off the right edge: only the part on the page is drawn.
     box = page_box((900, 100, 200, 50), 1000, 500)
     assert box is not None and (box.x, box.y, box.w, box.h) == pytest.approx((0.9, 0.2, 0.1, 0.1))
     assert page_box((1200, 100, 200, 50), 1000, 500) is None

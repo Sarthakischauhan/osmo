@@ -28,7 +28,6 @@ const decide = async () => undefined;
 describe("scroll direction bar metrics", () => {
   it("lights the question being read: the last one above the reading line, or the last once at the bottom", () => {
     const tops = [0, 400, 900, 1500];
-    // A 600px view over 2000px of conversation: the reading line is 210px down the view.
     expect(activeMark(tops, 0, 600, 2000)).toBe(0);
     expect(activeMark(tops, 250, 600, 2000)).toBe(1);
     expect(activeMark(tops, 800, 600, 2000)).toBe(2);
@@ -105,7 +104,6 @@ describe("the floating orb", () => {
     expect(html).toContain("Approve");
     expect(html).toContain("Deny");
     for (const text of ["osmo-answer-bar", "Searching the web"]) expect(html).not.toContain(text);
-    // One radius for the bar, its label and its buttons: never the pill the answer gets.
     expect(html).toContain('data-shape="block"');
     expect(css).toMatch(/\.osmo-floating-box\[data-variant="approval"\] \{[^}]*--radius-button: var\(--radius, 3px\);[^}]*border-color: #f5a524;[^}]*background: var\(--background\);/);
   });

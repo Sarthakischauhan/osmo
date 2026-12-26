@@ -52,7 +52,6 @@ export class HighlightEffect extends TraceEffect {
         region = inflate(r, 6);
     }
 
-    // A frame goes round briskly (it is a precise outline); a hand-drawn shape at a pen's pace.
     const [step] = traceSchedule(
       [polylineLength(path)],
       shape === "window" ? { pxPerMs: 3.2, minMs: 380, maxMs: 760, totalMs: 760 } : { pxPerMs: 1.9, minMs: 300, maxMs: 950, totalMs: 950 },
@@ -84,19 +83,16 @@ export class HighlightEffect extends TraceEffect {
     }
   }
 
-  /** The window's title chip, on the frame's top edge; it pops up out of the edge after the frame is drawn. */
   private addChip(name: string, frame: PxRect, fill: string, accent: Highlight["accent"]): void {
     const stage = this.stage;
     const w = Math.ceil(measureText(name, font(12, 600))) + CHIP_PAD * 2;
     const at = placeWindowChip(frame, { width: w, height: CHIP_H }, stage);
     const surface = createSurface(w + SHADOW_PAD * 2, CHIP_H + SHADOW_PAD * 2, stage.dpr);
-    // The light accents (white chalk on dark, amber) carry dark ink; the rest white.
     const ink = accent === "white" ? stage.theme.background : accent === "amber" ? "#1c1408" : "#ffffff";
     drawChip(surface.ctx, SHADOW_PAD, SHADOW_PAD, w, CHIP_H, fill, name, ink);
     surface.texture.needsUpdate = true;
     const mesh = texturedPlane(surface.texture, surface.width, surface.height, LAYER.bubble - 0.2);
     const material = mesh.material as THREE.MeshBasicMaterial;
-    // Anchored at the chip's bottom edge, so it rises out of the frame.
     const pivot = new THREE.Group();
     pivot.add(mesh);
     mesh.position.set(0, surface.height / 2 - SHADOW_PAD, 0);

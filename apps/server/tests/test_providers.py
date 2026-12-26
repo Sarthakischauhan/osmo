@@ -30,7 +30,6 @@ OAUTH_CODE = "auth-code-123"
 
 
 class FakeProviders:
-    """Answers the providers' validation and OAuth token endpoints; records every request."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
@@ -118,7 +117,6 @@ def test_sarvam_key_goes_in_its_subscription_header_and_unlocks_its_transcriptio
         assert unlocked(client.get("/voice-models").json()["models"]) == {"sarvam"}
         with client.websocket_connect("/ws") as ws:
             event = json.loads(ws.receive_text())
-            # A transcription-only model never becomes the selection, even when it is the only one unlocked.
             assert event["type"] == "models" and event["selection"]["model"] != "saaras:v4"
     assert [str(r.url) for r in fake.requests] == ["https://api.sarvam.ai/v2/models"] * 2
 
@@ -152,7 +150,6 @@ def test_gemini_key_is_checked_in_its_own_header(tmp_path: Path, fake: FakeProvi
 def test_xai_api_key_in_the_environment_is_not_a_credential(
     tmp_path: Path, fake: FakeProviders, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Keys come only from the SecretStore (the provider auth flow), never from the environment."""
     monkeypatch.setenv("XAI_API_KEY", "env-key-secret")
     with make_client(replace(Settings.from_env(), credentials_file=tmp_path / "creds.enc"), fake) as client:
         assert connected(client.get("/providers"))["grok"] is False
@@ -185,7 +182,6 @@ def test_oauth_pkce_round_trip_stores_the_minted_key(tmp_path: Path, fake: FakeP
         )
         assert done.status_code == 303 and done.headers["location"] == "/#connected=openrouter"
         assert connected(client.get("/providers"))["openrouter"] is True
-        # The state is single-use.
         again = client.get("/providers/openrouter/oauth/callback", params={"code": OAUTH_CODE, "state": query["state"]})
         assert again.status_code == 400
 
@@ -328,7 +324,6 @@ def test_credentials_under_the_old_xai_id_move_to_grok(tmp_path: Path, fake: Fak
     store.put(DEFAULT_OWNER, ProviderAuth(provider="xai-subscription", kind="oauth", secret=SecretStr('{"access_token": "t"}')))
     with make_client(settings(tmp_path), fake, secret_store=store) as client:
         assert connected(client.get("/providers"))["grok"] is True
-    # The key moves to its new id; the subscription moves on to the token file shared with Symphony.
     assert store.list_providers(DEFAULT_OWNER) == ["grok"]
     from core_ai.oauth.store import load_token
 

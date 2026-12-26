@@ -46,13 +46,10 @@ def test_a_cross_site_or_untyped_request_cannot_create_an_automation(tmp_path: P
         cross_site = client.post("/api/automations", content=body, headers={"content-type": "text/plain", "origin": "https://evil.example"})
         assert cross_site.status_code == 403
         assert client.post("/api/automations", json=AUTOMATION, headers={"origin": "null"}).status_code == 403
-        # A form or a no-cors fetch without an Origin (an older browser, a stripped header) still is not JSON.
         assert client.post("/api/automations", content=body, headers={"content-type": "text/plain"}).status_code == 415
         assert client.post("/api/automations", content=body, headers={"content-type": "application/x-www-form-urlencoded"}).status_code == 415
-        # An untyped body (a Blob sent no-cors) would otherwise be parsed as JSON.
         assert client.post("/api/automations", content=body).status_code == 415
         assert client.get("/api/automations").json()["automations"] == []
-        # The app itself: same-origin JSON.
         assert client.post("/api/automations", json=AUTOMATION, headers={"origin": "http://127.0.0.1:8787"}).status_code == 201
 
 
@@ -71,7 +68,6 @@ def test_with_a_token_only_its_holder_gets_in(tmp_path: Path) -> None:
         assert client.get("/api/automations", headers={"x-osmo-desktop-token": TOKEN}).status_code == 200
         assert client.get("/api/automations", headers={"cookie": f"osmo_token={TOKEN}"}).status_code == 200
         assert client.post("/api/calendar/import", json={"ics": ICS}, headers={"cookie": f"osmo_token={TOKEN}"}).json() == {"imported": 1}
-        # Open: the app's check of its server, and OAuth redirects that land in the system browser.
         assert client.get("/api/health").status_code == 200
         assert client.get("/api/music/spotify/callback", params={"error": "access_denied"}).status_code == 400
         assert client.get("/providers/grok/oauth/callback").status_code != 401
@@ -96,7 +92,6 @@ def test_a_cross_site_page_cannot_open_the_voice_socket(tmp_path: Path) -> None:
 
 
 def test_spotify_access_tokens_are_never_exposed_to_the_renderer() -> None:
-    # Spotify Connect commands now run on the server. No browser route returns bearer tokens.
     with make_client(Settings()) as client:
         assert client.get("/api/music/spotify/token").status_code == 404
     with make_client(Settings(app_token=TOKEN)) as client:
@@ -105,14 +100,12 @@ def test_spotify_access_tokens_are_never_exposed_to_the_renderer() -> None:
 
 
 def test_the_origin_must_be_the_servers_own_scheme_host_and_port(tmp_path: Path) -> None:
-    # Re-review N2: another port or scheme on a local host is another site.
     with make_client(Settings(database_file=tmp_path / "osmo.db")) as client:
         for origin in ("http://localhost:3000", "http://127.0.0.1:9999", "http://127.0.0.1", "https://127.0.0.1:8787", "http://localhost:8787"):
             assert client.post("/api/automations", json=AUTOMATION, headers={"origin": origin}).status_code == 403, origin
         with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws", headers={"origin": "http://localhost:5173"}):
             pass
         assert client.get("/api/automations").json()["automations"] == []
-        # The page this server served, as it reached it; the web dev server proxies under its own Host, which matches.
         assert client.post("/api/automations", json=AUTOMATION, headers={"origin": "http://127.0.0.1:8787"}).status_code == 201
         proxied = {"host": "localhost:5173", "origin": "http://localhost:5173"}
         assert client.post("/api/automations", json=AUTOMATION, headers=proxied).status_code == 201
@@ -120,15 +113,12 @@ def test_the_origin_must_be_the_servers_own_scheme_host_and_port(tmp_path: Path)
 
 def test_saving_a_note_does_not_skip_the_write_approval(vault: Vault) -> None:
     note = {"path": "secret.md", "text": "pwned", "mode": "replace"}
-    # vault_write needs approval (the default) and there is no app token: anything on the machine could call this.
     with make_client(Settings(vaults=(vault,))) as client:
         assert client.put("/api/vault/note", json=note).status_code == 403
     assert (vault.root / "secret.md").read_text() == "# Secret\nbank pin 1234\n"
-    # The desktop app's window, with the token, saves.
     with make_client(Settings(vaults=(vault,), app_token=TOKEN)) as client:
         assert client.put("/api/vault/note", json=note).status_code == 401
         assert client.put("/api/vault/note", json=note, headers={"cookie": f"osmo_token={TOKEN}"}).status_code == 200
-    # The user turned the approval off for vault_write: the editor saves without the app.
     with make_client(Settings(vaults=(vault,), approval_tools=())) as client:
         assert client.put("/api/vault/note", json={**note, "text": "ok"}).status_code == 200
 

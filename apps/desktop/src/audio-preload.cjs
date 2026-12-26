@@ -1,8 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-// The hidden audio renderer's only way out: it hears when main wants the microphone or playback, and sends frames and
-// results back. Channel names mirror session-contract.js (a sandboxed preload cannot import it); test/preload.test.js
-// keeps the two equal. This page gets no session, window or computer-support calls.
 const listen = (channel, callback) => {
   const listener = (_event, value) => callback(value);
   ipcRenderer.on(channel, listener);

@@ -31,7 +31,6 @@ def settings(tmp_path: Path) -> Settings:
 
 
 class FakeXai:
-    """auth.x.ai's device flow and token refresh."""
 
     def __init__(self, pending: int = 1) -> None:
         self.pending = pending
@@ -87,9 +86,7 @@ def test_grok_device_sign_in_stores_the_token_beside_the_api_key(tmp_path: Path)
         listed = providers(client)["grok"]
         assert listed["connected"] is True and listed["subscription"]["connected"] is True
         assert "xat-1" not in client.get("/providers").text
-        # The API key is untouched: voice still uses it.
         assert store.get(DEFAULT_OWNER, "grok").secret.get_secret_value() == "xai-key"  # type: ignore[union-attr]
-        # The token goes to the file Symphony reads, not to Osmo's own store.
         assert store.get(DEFAULT_OWNER, "grok-subscription") is None
         assert json.loads(token_path("grok").read_text())["refresh_token"] == "xrt-1"
 
@@ -144,9 +141,6 @@ def test_providers_without_a_subscription_refuse_sign_in(tmp_path: Path) -> None
     with make_client(settings(tmp_path)) as client:
         assert providers(client)["gemini"]["subscription"] is None
         assert client.post("/providers/gemini/subscription/login").status_code == 404
-
-
-# ------------------------------------------------------------------ requests and refresh
 
 
 def subscription_store(token: OAuthToken, provider: str = "grok") -> SubscriptionStore:
@@ -258,12 +252,9 @@ async def test_an_expired_subscription_never_falls_back_to_the_api_key() -> None
     access = ModelAccess(ModelRegistry(), credentials, subscriptions=subscriptions)
     subscriptions.store.save("grok", OAuthToken(access_token="expired", expires_at=time.time() - 10))
     assert not await access.prepare("grok") and "grok" in access.signed_out
-    # A key is there, but the user signed in to run on their subscription: they are asked to sign in again.
     credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("key")))
     assert not await access.prepare("grok")
-    # Voice takes the key, as always.
     assert await access.prepare("grok", voice=True)
-    # Signing in again, or signing out, ends it.
     subscriptions.store.save("grok", OAuthToken(access_token="fresh", expires_at=time.time() + 3600))
     assert await access.prepare("grok") and "grok" not in access.signed_out
     subscriptions.store.remove("grok")
@@ -274,16 +265,13 @@ async def test_an_expired_subscription_never_falls_back_to_the_api_key() -> None
 def test_tokens_are_shared_with_symphony_and_an_old_one_moves_to_the_shared_file() -> None:
     credentials = CredentialStore(FileSecretStore(None))
     store = SubscriptionStore(credentials)
-    # Signed in through Symphony: Osmo sees it.
     save_token("openai", OAuthToken(access_token="from-symphony", account_id="account"))
     assert store.token("openai").access_token == "from-symphony"  # type: ignore[union-attr]
     assert store.info("openai").connected is True  # type: ignore[union-attr]
-    # Osmo's old copy moves to the file on first read, and leaves Osmo's store.
     credentials.save_token("grok-subscription", OAuthToken(access_token="old-osmo"))
     assert store.token("grok").access_token == "old-osmo"  # type: ignore[union-attr]
     assert load_token("grok").access_token == "old-osmo"  # type: ignore[union-attr]
     assert credentials.token("grok-subscription") is None
-    # Signing out removes the shared token.
     store.remove("grok")
     assert load_token("grok") is None and store.info("grok").connected is False  # type: ignore[union-attr]
 
@@ -352,11 +340,9 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
         http=httpx.AsyncClient(transport=httpx.MockTransport(xai)),
     )
     runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), access, "grok:grok-4.20-0309-reasoning", BrowserSessions(None, WidgetBoard()), auto_model=True)
-    # The team lists no language models (its key serves voice only): Gemini runs the agent.
     assert await runs.select_model() == DEFAULT_MODELS["gemini"]
-    assert await runs.select_model() == DEFAULT_MODELS["gemini"] and len(calls) == 1  # cached per key
+    assert await runs.select_model() == DEFAULT_MODELS["gemini"] and len(calls) == 1
 
-    # A key that can run the configured model keeps it rather than core_ai's default.
     listed.append({"id": "grok-4.20-0309-reasoning", "aliases": []})
     credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("text-key")))
     assert await runs.select_model() == "grok:grok-4.20-0309-reasoning"
@@ -385,10 +371,8 @@ async def test_a_key_out_of_credits_hands_agents_to_the_next_provider_until_it_c
     assert await runs.select_model() == DEFAULT_MODELS["grok"]
     access.mark_out_of_credits("grok")
     assert await runs.select_model() == DEFAULT_MODELS["gemini"]
-    # A new key is tried again.
     credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("topped-up-key")))
     assert await runs.select_model() == DEFAULT_MODELS["grok"]
-    # A model the user chose is kept: they see why it fails.
     access.mark_out_of_credits("grok")
     runs.chosen_model = DEFAULT_MODELS["grok"]
     assert await runs.select_model() == DEFAULT_MODELS["grok"]

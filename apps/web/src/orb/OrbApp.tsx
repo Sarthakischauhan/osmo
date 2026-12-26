@@ -14,12 +14,6 @@ import { useSession } from "../session";
 const CLOSED: BoxPlacement & { placed: number } = { side: "below", orbLeft: 0, placed: 0 };
 const windowTimers = { after: (callback: () => void, ms: number) => window.setTimeout(callback, ms), cancel: (handle: number) => window.clearTimeout(handle) };
 
-/**
- * The always-on-top orb window: the orb, its live caption while a turn is under way (the question as it was heard, then
- * each step Osmo takes), and on hover the latest spoken lines and the agent log. It shares the voice
- * session main owns with the full window and keeps no connection or microphone of its own; the lines are the transcript
- * events it receives, for this thread.
- */
 export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
   const [theme] = useAppearance();
   const [feed, dispatchFeed] = useReducer(reduceOrbFeed, emptyFeed);
@@ -32,13 +26,11 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     dispatchFeed({ kind: "event", event });
     setRuns((previous) => reduceRuns(previous, event, Date.now()));
     if (event.type === "thread") {
-      // Another thread's lines are not this one's.
       if (openThread.current !== event.thread.id) dispatchFeed({ kind: "restart" });
       openThread.current = event.thread.id;
       setThreadId(event.thread.id);
     }
   }, []);
-  // Read again whenever the workspace saves a pick: a tap must start the model, voice and effort chosen there last.
   const picked = useSavedStart();
   const session = useSession({ url: "", ...picked, onEvent });
   const { start, interrupt, state, connection } = session;
@@ -47,7 +39,6 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  // Every thread's runs and waiting approvals, as the workspace polls them: the socket only reports the open thread's.
   useEffect(() => {
     const poll = () =>
       fetchRuns(Date.now() - COMPLETED_LINGER_MS).then(
@@ -63,7 +54,6 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
   }, []);
 
   const activity = useMemo(() => agentActivity(runs, feed.turns, threadId, now), [runs, feed.turns, threadId, now]);
-  // The live caption: up while a turn is under way, and for a moment after it, so the answer can be read.
   const caption = useMemo(() => captionFor(feed.turns), [feed.turns]);
   const live = captionLive(caption, connection, state);
   const [captionShown, setCaptionShown] = useState(false);
@@ -75,7 +65,6 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     else linger.current?.update(live);
   }, [hasCaption, live]);
   useEffect(() => () => linger.current?.dispose(), []);
-  // The mood: what the session is doing, and around it how the background work is going.
   const mode = orbMode(connection, state, false);
   const [errorAt, setErrorAt] = useState<number>();
   useEffect(() => {
@@ -94,7 +83,6 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     else if (state === "speaking") interrupt();
   }, [connection, state, start, interrupt]);
   const onExpand = useCallback(() => void bridge.orb.showFull(), [bridge]);
-  // Only the newest answer places the box: a slower, older one must not undo it.
   const request = useRef(0);
   const onBoxHeight = useCallback(
     (height: number) => {
@@ -108,7 +96,6 @@ export function OrbApp({ bridge }: { bridge: DesktopBridge }) {
     },
     [bridge],
   );
-  // A drag step re-places the open box too (it may flip sides); it answers for the box height already placed.
   const onMove = useCallback(
     (dx: number, dy: number) => {
       const id = ++request.current;

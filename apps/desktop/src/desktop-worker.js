@@ -1,8 +1,6 @@
 import { spawn as spawnProcess } from 'node:child_process';
 
-/** How long one look or input may take before the worker is stopped (a look is bounded at 1.5 s, typing is not). */
 const WORKER_TIMEOUT_MS = 15000;
-/** The most one answer may weigh: a look is at most a few hundred elements. */
 const LINE_MAX = 2_000_000;
 
 /**
@@ -49,7 +47,6 @@ export function createDesktopWorker({ python, script, spawn = spawnProcess, time
     });
     proc.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000); });
     proc.stdin.on('error', () => {});
-    // Only the current process fails what waits: one that `stop` already let go of has failed its own.
     proc.once('error', error => {
       if (child !== proc) return;
       child = undefined;
@@ -75,7 +72,6 @@ export function createDesktopWorker({ python, script, spawn = spawnProcess, time
     else waiting.resolve(message.result ?? { ok: true });
   }
 
-  /** Runs `name` ('input' or 'screen') on `payload` in the worker; its result. */
   function request(name, payload) {
     const proc = child ?? start();
     const id = nextId++;
@@ -83,7 +79,6 @@ export function createDesktopWorker({ python, script, spawn = spawnProcess, time
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error('The desktop did not answer in time'));
-        // A stuck operation (a hung Accessibility read) must not hold every later one: start over.
         stop();
       }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
@@ -91,7 +86,6 @@ export function createDesktopWorker({ python, script, spawn = spawnProcess, time
     });
   }
 
-  /** Kills the worker (computer support stopped): what is in flight fails; the next request starts a new one. */
   function stop(error = new Error('Computer support stopped')) {
     const proc = child;
     child = undefined;
@@ -99,7 +93,6 @@ export function createDesktopWorker({ python, script, spawn = spawnProcess, time
     proc?.kill();
   }
 
-  /** Starts the worker ahead of the first action, so that one does not pay for the imports. */
   function warm() {
     if (!child) start();
   }

@@ -1,17 +1,13 @@
 import { useEffect } from "react";
 
 type Shortcuts = {
-  /** ⌘K / Ctrl+K: a new thread (Home). */
   newThread: () => void;
-  /** Space, while no call is connected: start one. */
   start: () => void;
-  /** Space, while Osmo speaks: cut it off. */
   interrupt: () => void;
   disconnected: boolean;
   speaking: boolean;
 };
 
-/** ⌘K: a new thread; Space: talk, or interrupt while Osmo speaks (not while typing in a field). */
 export function useKeyboardShortcuts({ newThread, start, interrupt, disconnected, speaking }: Shortcuts): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

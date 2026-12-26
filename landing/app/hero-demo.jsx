@@ -29,7 +29,6 @@ export default function HeroDemo({ basePath }) {
 
   useEffect(() => {
     setTheme(document.documentElement.dataset.theme);
-    // The static iframe can finish loading before React hydrates.
     if (frame.current.contentWindow?.__OSMO_DEMO__) syncFrame();
 
     function onStorage(event) {

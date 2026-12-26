@@ -99,7 +99,6 @@ describe("clamp and snap", () => {
     expect(clampOffset(three, 3, -1)).toBe(0);
     expect(slotAngle(ringSpec("providers", 1), 0)).toBe(90);
     expect(ringSpec("providers", 7)).toBe(RINGS.providers);
-    // Neighbouring 44px discs don't touch: chord between slots exceeds the disc size.
     const chord = 2 * RINGS.providers.radius * Math.sin((RINGS.providers.step * Math.PI) / 360);
     expect(chord - 44).toBeGreaterThan(10);
   });
@@ -405,7 +404,6 @@ describe("provider logo fallback chain", () => {
   it("bundles fallbacks only for providers models.dev really has", () => {
     const bundledFor = Object.entries(providerIcons).filter(([, icon]) => icon.fallback !== undefined).map(([id]) => id);
     expect(bundledFor).toEqual(["grok", "openai", "google", "anthropic", "mistral"]);
-    // Every runtime logo is models.dev's, except Sarvam's official logomark (models.dev has none).
     for (const [id, icon] of Object.entries(providerIcons)) {
       if (id !== "sarvam") expect(icon.logo).toMatch(/^https:\/\/models\.dev\/logos\/.+\.svg$/);
     }
@@ -470,8 +468,6 @@ describe("model ring labels", () => {
   });
 });
 
-
-
 describe("a 28-voice ring (xAI's documented roster)", () => {
   it("shows a window with … markers, fades mid-glide and settles on whole slots", () => {
     expect(moreMarkers(RINGS.voices, 28, 0)).toEqual({ before: false, after: true });
@@ -514,7 +510,6 @@ describe("one option primitive", () => {
   });
 });
 
-
 describe("models whose provider is not connected", () => {
   const lockXai = (registry: VoiceModel[]) => registry.map((m) => (m.provider === "xai" ? { ...m, locked: true } : m));
   it("are never the default while a connected model exists", () => {
@@ -525,7 +520,6 @@ describe("models whose provider is not connected", () => {
     const saved = JSON.stringify({ model: "grok-voice-latest", voice: "ara" });
     expect(restorePick(saved, lockXai(REGISTRY))).toEqual({ model: "m0", voice: "a" });
     expect(restorePick(saved, REGISTRY)).toEqual({ model: "grok-voice-latest", voice: "ara" });
-    // Nothing connected at all: keep the saved pick rather than another locked one.
     expect(restorePick(saved, REGISTRY.map((m) => ({ ...m, locked: true })))).toEqual({ model: "grok-voice-latest", voice: "ara" });
   });
 });

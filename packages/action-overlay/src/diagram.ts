@@ -18,7 +18,6 @@ import { cubic, partial, polylineLength, quadratic } from "./vector";
 
 export type NodeShape = "box" | "pill" | "diamond" | "circle";
 
-/** A rectangle in CSS px (x, y is its top left). */
 export interface Box {
   x: number;
   y: number;
@@ -26,12 +25,10 @@ export interface Box {
   h: number;
 }
 
-/** Width of `text` in CSS px at `fontSize` (medium weight). The scene passes canvas measureText; tests a stub. */
 export type Measure = (text: string, fontSize: number) => number;
 
 export interface DiagramLayoutOptions {
   measure: Measure;
-  /** Layers left to right (default) or top to bottom. */
   direction?: "right" | "down";
   reducedMotion?: boolean;
 }
@@ -39,11 +36,9 @@ export interface DiagramLayoutOptions {
 export interface LaidNode {
   id: string;
   label: string;
-  /** The label wrapped to at most three lines. */
   lines: string[];
   shape: NodeShape;
   accent?: Accent;
-  /** Top left and size, px. */
   x: number;
   y: number;
   w: number;
@@ -51,27 +46,19 @@ export interface LaidNode {
   cx: number;
   cy: number;
   layer: number;
-  /** Position within its layer, 0 first. */
   order: number;
-  /** ms after the diagram's content starts drawing at which this node pops in. */
   revealAt: number;
 }
 
 export interface LaidEdge {
-  /** Index into the edges passed in. */
   index: number;
   from: string;
   to: string;
   label?: string;
-  /** From the source's boundary to the target's; the last point is the arrow's tip. */
   points: Point[];
-  /** Closes a cycle: routed round the outside. */
   back: boolean;
-  /** Center of the edge's label pill. */
   labelAt?: Point;
-  /** Size of the label pill, px (already scaled). */
   labelSize?: { w: number; h: number };
-  /** ms after the content starts at which the edge begins tracing, and how long the trace takes. */
   revealAt: number;
   traceMs: number;
 }
@@ -79,21 +66,15 @@ export interface LaidEdge {
 export interface DiagramLayout {
   nodes: LaidNode[];
   edges: LaidEdge[];
-  /** How much the natural layout was scaled down to fit (1 = not at all). */
   scale: number;
-  /** Node label type size and line height, px, after scaling. */
   fontSize: number;
   lineHeight: number;
   edgeFontSize: number;
-  /** What the drawing covers, px. */
   bounds: Box;
-  /** How long one node's pop takes, ms. */
   popMs: number;
-  /** When everything has finished drawing, ms after the content starts. */
   totalMs: number;
 }
 
-// Sizes at scale 1, px.
 const NODE_FONT_SIZE = 13;
 const EDGE_FONT_SIZE = 11;
 const LINE_HEIGHT = 17;
@@ -112,16 +93,11 @@ const LABEL_H = 18;
 const LAYER_GAP = { right: 64, down: 52 } as const;
 const NODE_GAP = { right: 22, down: 30 } as const;
 
-// ------------------------------------------------------------------------------------------------- labels and sizes
-
-/** Greedy word wrap into at most `maxLines` lines no wider than `maxWidth`. A word too long for a line is broken by
- * characters; text left over after the last line is cut with an ellipsis. */
 export function wrapLabel(text: string, maxWidth: number, measure: (s: string) => number, maxLines = MAX_LINES): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = "";
   const pushBroken = (word: string): string => {
-    // Breaks a word wider than a line into line-sized pieces; returns the last piece (the line still open).
     let rest = word;
     while (measure(rest) > maxWidth && rest.length > 1) {
       let n = rest.length - 1;
@@ -150,7 +126,6 @@ export function wrapLabel(text: string, maxWidth: number, measure: (s: string) =
   return kept;
 }
 
-/** A node's natural size (scale 1) for its wrapped label and shape. */
 export function nodeSize(shape: NodeShape, lineWidths: readonly number[]): { w: number; h: number } {
   const tw = Math.max(0, ...lineWidths);
   const th = Math.max(1, lineWidths.length) * LINE_HEIGHT;
@@ -160,7 +135,6 @@ export function nodeSize(shape: NodeShape, lineWidths: readonly number[]): { w: 
       return { w: Math.max(MIN_W + 8, tw + 2 * PAD_X + h * 0.35), h };
     }
     case "diamond": {
-      // The label's box must fit inside the rhombus: w0/W + h0/H <= 1.
       const w0 = tw + 12;
       const h0 = th + 6;
       const H = Math.max(52, h0 * 2.2);
@@ -175,15 +149,12 @@ export function nodeSize(shape: NodeShape, lineWidths: readonly number[]): { w: 
   }
 }
 
-// ------------------------------------------------------------------------------------------------- shape boundaries
-
 interface Shaped {
   shape: NodeShape;
   w: number;
   h: number;
 }
 
-/** How far the node's outline is from its center along x (`alongX`) or y, at lateral offset `o` from the center. */
 export function boundaryExtent(n: Shaped, alongX: boolean, o: number): number {
   const halfMain = alongX ? n.w / 2 : n.h / 2;
   const halfLat = alongX ? n.h / 2 : n.w / 2;
@@ -206,7 +177,6 @@ export function boundaryExtent(n: Shaped, alongX: boolean, o: number): number {
   }
 }
 
-/** How far from the center ports may spread along a side, so edges still meet the outline squarely. */
 function portSpread(n: Shaped, alongX: boolean): number {
   const halfLat = alongX ? n.h / 2 : n.w / 2;
   switch (n.shape) {
@@ -221,9 +191,6 @@ function portSpread(n: Shaped, alongX: boolean): number {
   }
 }
 
-// ------------------------------------------------------------------------------------------------- curves
-
-/** A polyline with each interior corner rounded off by a quadratic of radius up to `radius`. */
 export function roundCorners(points: readonly Point[], radius: number): Point[] {
   if (points.length < 3) return points.map((p) => ({ ...p }));
   const out: Point[] = [{ ...points[0]! }];
@@ -246,7 +213,6 @@ export function roundCorners(points: readonly Point[], radius: number): Point[] 
   return out;
 }
 
-/** The polyline with its last `length` px cut off (the arrowhead covers that part). Never empties it. */
 export function trimEnd(points: readonly Point[], length: number): Point[] {
   const total = polylineLength(points);
   if (points.length < 2 || total <= 0) return points.map((p) => ({ ...p }));
@@ -254,23 +220,17 @@ export function trimEnd(points: readonly Point[], length: number): Point[] {
   return partial(points, keep / total);
 }
 
-/** Point halfway along a polyline, by length. */
 export function midpoint(points: readonly Point[]): Point {
   if (points.length === 0) return { x: 0, y: 0 };
   const half = partial(points, 0.5);
   return { ...half[half.length - 1]! };
 }
 
-// ------------------------------------------------------------------------------------------------- layout
-
 interface Vertex {
-  /** Index into the nodes passed in, or -1 for a dummy. */
   node: number;
   layer: number;
-  /** Size along the layer axis and across it, px at scale 1. */
   main: number;
   cross: number;
-  /** Center across the layer axis. */
   c: number;
   up: number[];
   down: number[];
@@ -281,18 +241,15 @@ interface Route {
   from: number;
   to: number;
   back: boolean;
-  /** Vertex chain: from, dummies..., to (forward edges only). */
   chain: number[];
 }
 
-/** Lays out a diagram in `target` (px). Never throws; edges naming a missing node, or a node itself, are skipped. */
 export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly DiagramEdge[], target: Box, opts: DiagramLayoutOptions): DiagramLayout {
   const dir = opts.direction === "down" ? "down" : "right";
   const alongX = dir === "right";
   const measureLabel = (s: string): number => opts.measure(s, NODE_FONT_SIZE);
   const n = nodes.length;
 
-  // Natural node sizes.
   const sized = nodes.map((node) => {
     const shape: NodeShape = node.shape ?? "box";
     const lines = wrapLabel(node.label, MAX_LABEL_W, measureLabel);
@@ -300,7 +257,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
     return { shape, lines, w: size.w, h: size.h };
   });
 
-  // Valid edges.
   const index = new Map<string, number>();
   nodes.forEach((node, i) => {
     if (!index.has(node.id)) index.set(node.id, i);
@@ -313,7 +269,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
     valid.push({ edge: i, from, to });
   });
 
-  // 1. Back edges by depth-first search, starting from the sources in input order.
   const out: number[][] = Array.from({ length: n }, () => []);
   const indeg = new Array<number>(n).fill(0);
   valid.forEach((e, k) => {
@@ -334,7 +289,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
   for (let v = 0; v < n; v++) if (indeg[v] === 0 && state[v] === 0) visit(v);
   for (let v = 0; v < n; v++) if (state[v] === 0) visit(v);
 
-  // 2. Longest-path layers over the forward edges (Kahn's order).
   const layer = new Array<number>(n).fill(0);
   const fwdIn = new Array<number>(n).fill(0);
   valid.forEach((e, k) => {
@@ -354,7 +308,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
       if (--remaining[w]! === 0) queue.push(w);
     }
   }
-  // A source that only feeds deeper nodes moves up next to the nearest of them.
   for (let v = 0; v < n; v++) {
     if (fwdIn[v] !== 0) continue;
     const next = out[v]!.filter((k) => !back[k]).map((k) => layer[valid[k]!.to]!);
@@ -362,7 +315,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
   }
   const layerCount = n ? Math.max(...layer) + 1 : 0;
 
-  // 3. Vertices, with dummy chains for long edges.
   const verts: Vertex[] = sized.map((s, i) => ({
     node: i,
     layer: layer[i]!,
@@ -387,9 +339,7 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
     return { edge: e.edge, from: e.from, to: e.to, back: false, chain };
   });
 
-  // 4. Order within layers: barycenter sweeps, keeping the ordering with the fewest crossings.
   let layers: number[][] = Array.from({ length: layerCount }, () => []);
-  // Initial order: real nodes in topological (then input) order, dummies as they were made.
   const seen = new Set<number>();
   for (const v of [...topo, ...nodes.map((_, i) => i)]) {
     if (seen.has(v)) continue;
@@ -439,7 +389,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
   layers = best;
   index_(layers);
 
-  // 5. Cross positions: stacked, then pulled level with neighbors (down and up passes) without overlapping.
   const gapBetween = (a: Vertex, b: Vertex): number => (a.node < 0 || b.node < 0 ? 10 : NODE_GAP[dir]);
   for (const ids of layers) {
     let run = 0;
@@ -478,7 +427,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
     }
   }
 
-  // Layer columns along the main axis. A gap that a labeled edge's first stretch crosses is widened for the label.
   const colMain = layers.map((ids) => Math.max(0, ...ids.map((v) => verts[v]!.main)));
   const gaps = Array.from({ length: Math.max(0, layerCount - 1) }, () => LAYER_GAP[dir] as number);
   const edgeLabelSize = (label: string): { w: number; h: number } => ({
@@ -504,7 +452,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
   const colEnd = colStart.map((s, l) => s + colMain[l]!);
   const mainCenter = (v: Vertex): number => colStart[v.layer]! + colMain[v.layer]! / 2;
 
-  // Cross extent of the nodes, for back-edge lanes.
   let crossMin = Infinity;
   let crossMax = -Infinity;
   for (const v of verts) {
@@ -517,7 +464,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
   }
   const crossMid = (crossMin + crossMax) / 2;
 
-  // Back edges: which side of the diagram each loops round, and its lane (shorter spans run on inner lanes).
   const backSide = new Map<number, -1 | 1>();
   const lane = new Map<number, number>();
   const backs = routes.map((r, k) => ({ r, k })).filter((e) => e.r.back);
@@ -529,10 +475,8 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
       .forEach((e, i) => lane.set(e.k, i));
   }
 
-  // Ports: each node's outgoing edges leave its far side and incoming edges enter its near side, spread along it in
-  // the order of where their other end lies, so neighboring edges do not cross at the node.
-  const outPorts = new Map<number, number>(); // route index -> lateral offset at the source
-  const inPorts = new Map<number, number>(); // route index -> lateral offset at the target
+  const outPorts = new Map<number, number>();
+  const inPorts = new Map<number, number>();
   const towards = (k: number, end: "from" | "to"): number => {
     const r = routes[k]!;
     if (r.back) return backSide.get(k)! * 1e6 + (end === "from" ? -1 : 1) * (lane.get(k) ?? 0);
@@ -551,7 +495,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
     assign(routes.map((r, k) => (r.to === v ? k : -1)).filter((k) => k >= 0), "to", inPorts);
   }
 
-  // 6. Edge paths in (main, cross).
   type MC = { m: number; c: number };
   const curveBetween = (a: MC, b: MC): MC[] => {
     const dm = b.m - a.m;
@@ -576,7 +519,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
       const laneC = side < 0 ? crossMin - LANE_CLEAR - ln * LANE_STEP : crossMax + LANE_CLEAR + ln * LANE_STEP;
       const fromLayer = verts[r.from]!.layer;
       const toLayer = verts[r.to]!.layer;
-      // Drop lines run in the gap after the source's column and before the target's, never inside a column.
       const room = (l: number, after: boolean): number => {
         const g = after ? (l < gaps.length ? gaps[l]! : endMargin) : l > 0 ? gaps[l - 1]! : endMargin;
         return Math.max(6, Math.min(12 + ln * 6, g / 2 - 4));
@@ -590,9 +532,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
       ).map((p) => ({ m: p.x, c: p.y }));
       return { pts: rounded, labelAt: { m: (outM + inM) / 2, c: laneC } };
     }
-    // Straight out of the source's column, then through each dummy slot (curving into its column and running straight
-    // across it), and straight into the target from the edge of its column. Curves only ever bend in the gaps between
-    // columns, so they cannot clip a wider neighbor of either end.
     const pts: MC[] = [start];
     let firstStretch: MC[] | undefined;
     let at = start;
@@ -618,7 +557,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
     return { pts, labelAt: { m: mid.x, c: mid.y } };
   });
 
-  // 7. Fit: natural bounds (nodes, edges, labels), scaled down into the target and centered.
   const toXY = (p: MC): Point => (alongX ? { x: p.m, y: p.c } : { x: p.c, y: p.m });
   let minX = Infinity;
   let minY = Infinity;
@@ -657,7 +595,6 @@ export function layoutDiagram(nodes: readonly DiagramNode[], edges: readonly Dia
   const oy = target.y + (th - natH * scale) / 2 - minY * scale;
   const place = (p: Point): Point => ({ x: ox + p.x * scale, y: oy + p.y * scale });
 
-  // Timing: nodes in layer order, then order within the layer; each edge once both its ends are in.
   const reduced = !!opts.reducedMotion;
   const stagger = reduced ? 60 : Math.min(180, Math.max(90, 2600 / Math.max(1, n)));
   const popMs = reduced ? 160 : 380;

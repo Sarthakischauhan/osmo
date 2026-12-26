@@ -22,7 +22,6 @@ export function createWindowSwitch({ full, orb }) {
   const toFull = () => {
     mode = 'full';
     orb.hide();
-    // A window hidden while minimized comes back minimized unless it is restored first.
     if (full.isMinimized()) full.restore();
     full.show();
     full.focus();
@@ -31,7 +30,6 @@ export function createWindowSwitch({ full, orb }) {
     get mode() { return mode; },
     toOrb,
     toFull,
-    /** The global shortcut: whichever window is not showing. */
     toggle() { if (mode === 'full') toOrb(); else toFull(); },
   };
 }

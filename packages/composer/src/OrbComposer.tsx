@@ -15,23 +15,13 @@ const CAPTIONS: Record<OsmoState, string> = {
 
 export interface OrbComposerProps {
   session: OsmoSession;
-  /** An options list or action card is waiting on the user: the orb turns amber. */
   awaitingChoice?: boolean;
   className?: string;
   style?: CSSProperties;
-  /**
-   * Wrap the orb in the radial voice picker: hovering or focusing the orb opens the
-   * dial, a tap still starts or interrupts the conversation.
-   */
   picker?: Omit<RadialPickerProps, "orb" | "orbSize" | "onOrbActivate" | "orbLabel">;
-  /** Why the picker's models could not be loaded (shown while the app retries). */
   pickerError?: string;
 }
 
-/**
- * The orb: the only input surface. Tap to connect, tap while speaking to
- * interrupt. Shaped as a chat SDK composer so it can drop into that slot later.
- */
 export function OrbComposer({ session, awaitingChoice = false, className, style, picker, pickerError }: OrbComposerProps) {
   const { connection, state, detail, error, outputLevel, inputLevel } = session;
   const shown: OsmoState = connection === "connected" ? state : "idle";

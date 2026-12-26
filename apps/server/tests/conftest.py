@@ -31,23 +31,16 @@ from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, Provid
 from osmo_server.providers import TEXT_PROVIDERS
 from osmo_server.settings import Settings
 
-# Hermetic per-model context windows (xAI documents none; the server requires them configured).
-
-
-# A recorded `GET https://api.x.ai/v1/tts/voices` (trimmed). The shipped catalog lists only the
-# realtime spec's example voice unless it was generated with XAI_API_KEY; tests need several.
 XAI_TTS_VOICES = (VoiceInfo("eve", "Eve"), VoiceInfo("ara", "Ara"), VoiceInfo("sal", "Sal"), VoiceInfo("rex", "Rex"))
 
 
 @pytest.fixture(autouse=True)
 def symphony_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Subscription tokens go to core_ai's token files (`$SYMPHONY_HOME/oauth`): a fresh folder per test, never the user's."""
     monkeypatch.setenv("SYMPHONY_HOME", str(tmp_path_factory.mktemp("symphony-home")))
 
 
 @pytest.fixture(autouse=True)
 def grok_voices(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The catalog as generated with XAI_API_KEY: grok models carry the recorded voices."""
 
     def keyed(model: VoiceModelSpec) -> VoiceModelSpec:
         if model.provider != "grok":
@@ -59,12 +52,10 @@ def grok_voices(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class FakeGrok:
-    """A local realtime endpoint. Records what Symphony sends; replays what tests push."""
 
     def __init__(self) -> None:
         self.received: queue.Queue[str | bytes] = queue.Queue()
         self.headers: queue.Queue[str] = queue.Queue()
-        # Request path (with `?model=`) of each upstream connection, and the path of each one that closed.
         self.paths: queue.Queue[str] = queue.Queue()
         self.closed: queue.Queue[str] = queue.Queue()
         self.loop = asyncio.new_event_loop()
@@ -111,7 +102,6 @@ class FakeGrok:
 
     @property
     def base_url(self) -> str:
-        """xAI's REST base on this server; core_ai opens `ws://…/v1/realtime?model=…` from it."""
         return f"http://127.0.0.1:{self.port}/v1"
 
     def send(self, message: dict[str, Any] | bytes) -> None:
@@ -140,24 +130,18 @@ class FakeGrok:
                 return message
 
 
-# How long the fake waits for a pending `response.create` before treating a pushed
-# `response.created` as a server-VAD response (null metadata).
 REQUEST_WAIT_S = 0.2
 LOCAL_BASE_URL = "http://127.0.0.1:8787"
 
 
 class LocalClient(TestClient):
-    """A TestClient that, like the desktop app, calls the server as 127.0.0.1:8787 (WebSockets included: Starlette
-    otherwise sends them as `testserver`, a host LocalAccess refuses)."""
 
     def websocket_connect(self, url: str, subprotocols: Sequence[str] | None = None, **kwargs: Any) -> WebSocketTestSession:
-        """Open `url` with the local Host header unless the test sets its own."""
         headers = {"host": "127.0.0.1:8787", **kwargs.pop("headers", {})}
         return super().websocket_connect(url, subprotocols, headers=headers, **kwargs)
 
 
 def record_request(message: str | bytes, requests: asyncio.Queue[dict[str, Any]]) -> None:
-    """Queue the metadata of each `response.create` the client sends, as xAI does."""
     if isinstance(message, str):
         event = json.loads(message)
         if event["type"] == "response.create":
@@ -165,9 +149,6 @@ def record_request(message: str | bytes, requests: asyncio.Queue[dict[str, Any]]
 
 
 async def echo_metadata(payload: str | bytes, requests: asyncio.Queue[dict[str, Any]]) -> str | bytes:
-    """Echo the oldest pending request's metadata on a test-pushed `response.created`
-    (docs.x.ai: response.create metadata is returned on response.created/done; server-VAD
-    responses carry null metadata)."""
     if isinstance(payload, bytes):
         return payload
     event = json.loads(payload)
@@ -180,12 +161,10 @@ async def echo_metadata(payload: str | bytes, requests: asyncio.Queue[dict[str, 
     return json.dumps(event)
 
 
-# Where core_ai's Grok clients go in tests that start no FakeGrok: nowhere.
 OFFLINE_BASE_URL = "http://127.0.0.1:9/v1"
 
 
 def point_grok_at(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
-    """Send core_ai's Grok text provider and realtime voice client to `base_url` instead of api.x.ai."""
     monkeypatch.setitem(TEXT_PROVIDERS, "grok", partial(GrokProvider, base_url=base_url))
     monkeypatch.setitem(REALTIME_CLIENTS, "grok", (open_grok_realtime, base_url))
 
@@ -214,9 +193,7 @@ def make_client(
     registry: ModelRegistry | None = None,
     keychain: Keychain | None = None,
 ) -> TestClient:
-    """The app with every outbound HTTP call answered by `handler` (by default: fail the test)."""
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    # core_ai's sync OAuth calls (subscription sign-in and refresh) go to the same handler.
     oauth_client = httpx.Client(transport=httpx.MockTransport(handler))
     app = create_app(
         settings,
@@ -227,12 +204,10 @@ def make_client(
         registry=registry,
         keychain=keychain,
     )
-    # The address the desktop app uses: LocalAccess refuses any other Host.
     return LocalClient(app, base_url=LOCAL_BASE_URL)
 
 
 def xai_key_store(key: str = "test-key") -> SecretStore:
-    """An in-memory SecretStore holding an xAI key, as the provider auth flow would leave it."""
     store = FileSecretStore(None)
     store.put(DEFAULT_OWNER, ProviderAuth(provider="grok", kind="api_key", secret=SecretStr(key)))
     return store
@@ -246,7 +221,6 @@ def client(grok: FakeGrok) -> Iterator[TestClient]:
 
 @pytest.fixture(autouse=True)
 def quick_browser_settle(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Browser actions wait a moment for what they set off; the fake Chrome sets nothing off."""
     import osmo_server.browser.session as browser_session
 
     monkeypatch.setattr(browser_session, "SETTLE_SECONDS", 0.0)

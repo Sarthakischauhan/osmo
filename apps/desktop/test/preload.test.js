@@ -4,7 +4,6 @@ import { createRequire } from 'node:module';
 import Module from 'node:module';
 import { CHANNELS } from '../src/session-contract.js';
 
-// Loads preload.cjs against a stand-in for `electron`, and records what a page could call.
 function load(file = 'preload.cjs', name = 'osmoDesktop') {
   const invoked = [];
   const listening = new Map();

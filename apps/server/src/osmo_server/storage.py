@@ -67,9 +67,6 @@ class AgentRunRecord(_Row):
 
 
 class UsageRecord(_Row):
-    """One model response's tokens and price. `cachedTokens` is None when the provider or event did
-    not report it, `costUsd` when the model has no catalog price; neither is ever guessed.
-    `estimated` rows are the harness's token estimate (priced at catalog rates) and say so."""
 
     threadId: str
     runId: str | None = None
@@ -80,13 +77,11 @@ class UsageRecord(_Row):
     outputTokens: int
     reasoningTokens: int = 0
     costUsd: float | None = None
-    # The provider reported no usage, so the harness estimated the tokens from the text.
     estimated: bool = False
     createdAt: float
 
 
 class Storage(Protocol):
-    """What the server persists. Every method is synchronous and quick (a local transaction)."""
 
     def create_thread(self, title: str = DEFAULT_THREAD_TITLE) -> ThreadRecord: ...
 
@@ -209,25 +204,20 @@ def usage_row(row: sqlite3.Row) -> UsageRecord:
     )
 
 
-# How long `close` waits for background jobs to see the stop signal. A job blocked on a slow disk read does not
-# hold the lock then, so after this the connection is closed anyway and the job's next write is refused.
 STOP_WAIT_S = 5.0
 
 
 class DbClosed(Exception):
-    """The database is closed (the server is shutting down): nothing more is read or written."""
+    pass
 
 
 class SharedDb:
-    """An SQLite connection used from several threads: transactions under one lock, background jobs that can be
-    told to stop, and a close that waits for them and never races a statement."""
 
     def __init__(self, path: Path | None) -> None:
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(str(path) if path else ":memory:", check_same_thread=False)
         self.lock = threading.Lock()
-        # Set by `close`: background jobs check it between their steps and return early.
         self.stopping = threading.Event()
         self.closed = False
         self.jobs = 0
@@ -235,7 +225,6 @@ class SharedDb:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        """The connection under the lock, committed on success and rolled back on error; DbClosed once closed."""
         with self.lock:
             if self.closed:
                 raise DbClosed("the database is closed")
@@ -244,7 +233,6 @@ class SharedDb:
 
     @contextmanager
     def job(self) -> Iterator[threading.Event]:
-        """Run a background job (a sync, an import) that `close` waits for; yields the stop signal to check."""
         with self.idle:
             self.jobs += 1
         try:
@@ -255,8 +243,6 @@ class SharedDb:
                 self.idle.notify_all()
 
     def close(self, wait_s: float = STOP_WAIT_S) -> bool:
-        """Tell background jobs to stop, wait up to `wait_s` for them to return, then close the connection under the
-        lock (never during a statement). Safe to call twice. Whether every job had returned in time."""
         self.stopping.set()
         with self.idle:
             stopped = self.idle.wait_for(lambda: self.jobs == 0, timeout=wait_s)
@@ -268,17 +254,13 @@ class SharedDb:
 
 
 class SQLiteStorage(SharedDb):
-    """`Storage` in one SQLite file (or in memory for `None`), on the same shared connection the calendar and the
-    vault index use: calls are short local transactions, made from the event loop and from tool threads alike."""
 
     def __init__(self, path: Path | None) -> None:
         super().__init__(path)
         self.connection.row_factory = sqlite3.Row
-        # Outside any transaction: SQLite ignores this pragma inside one.
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.executescript(SCHEMA)
 
-    # ------------------------------------------------------------ threads
 
     def create_thread(self, title: str = DEFAULT_THREAD_TITLE) -> ThreadRecord:
         with self.transaction() as db:
@@ -310,7 +292,6 @@ class SQLiteStorage(SharedDb):
         return thread_row(row) if row is not None else None
 
     def fork_thread(self, thread_id: str, through_message: int | None = None) -> ThreadRecord | None:
-        """A new thread holding a copy of `thread_id`'s messages (up to `through_message`, if given)."""
         with self.transaction() as db:
             source = db.execute("SELECT * FROM threads WHERE id = ?", (thread_id,)).fetchone()
             if source is None:
@@ -328,10 +309,8 @@ class SQLiteStorage(SharedDb):
         with self.transaction() as db:
             return db.execute("DELETE FROM threads WHERE id = ?", (thread_id,)).rowcount > 0
 
-    # ------------------------------------------------------------ messages
 
     def add_message(self, thread_id: str, role: MessageRole, text: str) -> MessageRecord | None:
-        """Append to a thread; None when the thread is gone (deleted while a session was on it)."""
         now = time.time()
         with self.transaction() as db:
             if db.execute("UPDATE threads SET updated_at = ? WHERE id = ?", (now, thread_id)).rowcount == 0:
@@ -348,7 +327,6 @@ class SQLiteStorage(SharedDb):
             rows = db.execute("SELECT * FROM messages WHERE thread_id = ? ORDER BY id", (thread_id,)).fetchall()
         return [message_row(row) for row in rows]
 
-    # ------------------------------------------------------------ agent runs
 
     def save_run(self, run: AgentRunRecord) -> None:
         with self.transaction() as db:
@@ -371,8 +349,6 @@ class SQLiteStorage(SharedDb):
         return [run_row(row) for row in rows]
 
     def interrupt_unfinished(self, reason: str, keep: frozenset[str] = frozenset()) -> int:
-        """Mark runs that are not executing any more as failed, except `keep`; the stored record must
-        not keep saying that they are running."""
         now = time.time()
         held = tuple(keep)
         excluded = f" AND run_id NOT IN ({', '.join('?' for _ in held)})" if held else ""
@@ -383,7 +359,6 @@ class SQLiteStorage(SharedDb):
             )
         return changed.rowcount
 
-    # ------------------------------------------------------------ usage
 
     def add_usage(self, usage: UsageRecord) -> None:
         with self.transaction() as db:
@@ -406,7 +381,6 @@ class SQLiteStorage(SharedDb):
             )
 
     def usage_since(self, since: float, thread_id: str | None = None, limit: int = 5000) -> list[UsageRecord]:
-        """Usage from `since` on (of one thread, when given), newest first, at most `limit` rows."""
         with self.transaction() as db:
             rows = db.execute(
                 "SELECT * FROM usage WHERE created_at >= ? AND (? IS NULL OR thread_id = ?) ORDER BY created_at DESC, id DESC LIMIT ?",
@@ -414,7 +388,6 @@ class SQLiteStorage(SharedDb):
             ).fetchall()
         return [usage_row(row) for row in rows]
 
-    # ------------------------------------------------------------ settings
 
     def setting(self, key: str) -> str | None:
         with self.transaction() as db:
@@ -422,7 +395,6 @@ class SQLiteStorage(SharedDb):
         return None if row is None else str(row["value"])
 
     def save_setting(self, key: str, value: str | None) -> None:
-        """Store `value` under `key`; None removes it."""
         with self.transaction() as db:
             if value is None:
                 db.execute("DELETE FROM settings WHERE key = ?", (key,))
@@ -433,7 +405,6 @@ class SQLiteStorage(SharedDb):
 
 
 TITLE_MAX = 200
-# A title must have something besides whitespace.
 NON_BLANK = r"\S"
 
 
@@ -452,7 +423,6 @@ class ThreadRename(BaseModel):
 class ThreadFork(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Copy messages up to and including this one; all of them when unset.
     throughMessageId: int | None = None
 
 

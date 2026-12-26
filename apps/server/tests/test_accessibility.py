@@ -47,16 +47,12 @@ def mail(look: str = LOOK, to_focused: bool = False) -> Observation:
     )
 
 
-# What the desktop app is asked to do ------------------------------------------------------------------------------
-
-
 def test_a_click_names_the_control_and_its_look_so_the_desktop_app_can_press_it_through_accessibility() -> None:
     (click,) = requests_for(Decision(op="click", target="e1"), mail())
     assert click == {
         "action": "click", "x": pytest.approx(0.94), "y": pytest.approx(0.05), "label": "the 'Send' button",
         "expect": {"pid": PID}, "ref": "e1", "look": LOOK,
     }
-    # A desktop app that gave no look (an older one) gets the pointer click it always got.
     (plain,) = requests_for(Decision(op="click", target="e1"), mail(look=""))
     assert "ref" not in plain and "look" not in plain
 
@@ -65,10 +61,8 @@ def test_typing_names_its_field_and_an_unfocused_field_is_clicked_first() -> Non
     into_to = requests_for(Decision(op="type", text="ana@example.com", target="e2"), mail())
     assert [request["action"] for request in into_to] == ["click", "type"]
     assert all(request["ref"] == "e2" and request["look"] == LOOK for request in into_to)
-    # Already focused: no click, just the typing, still named for Accessibility.
     focused = requests_for(Decision(op="type", text="hi", target="e2"), mail(to_focused=True))
     assert focused == [{"action": "type", "text": "hi", "expect": {"pid": PID}, "ref": "e2", "look": LOOK}]
-    # No field named: the focused one is named; with none focused, plain typing.
     assert requests_for(Decision(op="type", text="hi"), mail(to_focused=True))[0]["ref"] == "e2"
     assert "ref" not in requests_for(Decision(op="type", text="hi"), mail())[0]
     with pytest.raises(ValueError, match="no field"):
@@ -77,7 +71,6 @@ def test_typing_names_its_field_and_an_unfocused_field_is_clicked_first() -> Non
 
 
 class Desk:
-    """A desktop that answers each look with `screen` and says it did each action through Accessibility."""
 
     def __init__(self, screen: Observation) -> None:
         self.screen = screen
@@ -124,9 +117,6 @@ async def test_the_pilot_reports_which_steps_went_through_accessibility() -> Non
     assert steps[0]["via"] == "accessibility" and "via" not in steps[1]
 
 
-# Jev -------------------------------------------------------------------------------------------------------------
-
-
 def jev(answers: dict[str, Any], seen: list[dict[str, Any]]) -> JevDriver:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
@@ -149,7 +139,6 @@ async def test_jev_types_into_the_field_it_names_in_one_step() -> None:
     decision = await jev({"next": picked("type_text"), "target": picked("e2"), "consequential": {"noul": 0.0}}, seen).decide(goal, mail(), [])
     assert (decision.op, decision.text, decision.target) == ("type", "ana@example.com", "e2")
     assert "typing" in seen[0]["questions"]["target"]["instructions"]
-    # Not sure which field, or a control that is no text field: the focused field gets it.
     for target in (picked("e2", probability=0.3), picked("e1"), picked("none")):
         unsure = await jev({"next": picked("type_text"), "target": target, "consequential": {"noul": 0.0}}, seen).decide(goal, mail(), [])
         assert unsure.target is None
@@ -182,9 +171,6 @@ async def test_on_a_web_page_jev_reads_the_page_text_and_states_and_gets_no_app_
     assert {"new_item", "open_app"}.isdisjoint(questions["next"]["criteria"])
 
 
-# The page's DOM in one call ---------------------------------------------------------------------------------------
-
-
 def test_the_dom_snapshot_gives_every_nodes_secrets_fill_and_box_in_viewport_css_pixels() -> None:
     strings = ["INPUT", "type", "password", "autocomplete", "cc-number", "BUTTON", "typed by the user", "name", "q"]
     snapshot = {
@@ -198,7 +184,6 @@ def test_the_dom_snapshot_gives_every_nodes_secrets_fill_and_box_in_viewport_css
                     "attributes": [[1, 2], [3, 4], [], [7, 8]],
                     "inputValue": {"index": [3], "value": [6]},
                 },
-                # Document coordinates in device pixels (a 2x screen): the page is scrolled 100 CSS px down.
                 "layout": {"nodeIndex": [0, 2, 3], "bounds": [[20, 400, 200, 40], [40, 200, 100, 40], [0, 0, 0, 0]]},
             },
             {"nodes": {"backendNodeId": [99], "nodeName": [5]}},
@@ -212,12 +197,8 @@ def test_the_dom_snapshot_gives_every_nodes_secrets_fill_and_box_in_viewport_css
     assert button is not None and button.sensitive() is None and button.box == (20, 0, 50, 20)
     assert filled is not None and filled.filled and not password.filled
     assert facts.viewport == (1000, 700) and facts.of(99) is None
-    # Without the layout metrics the boxes are left out, never guessed.
     assert parse_snapshot(snapshot).of(10).box is None  # type: ignore[union-attr]
     assert parse_snapshot({}).nodes == {}
-
-
-# Web pages in Osmo's browser (browser_do) -------------------------------------------------------------------------
 
 
 class Rules:
@@ -230,7 +211,6 @@ class Rules:
 
 
 class FakeSession:
-    """The parts of a BrowserSession the page desktop uses: one page whose controls and address a test sets."""
 
     def __init__(self, url: str = "https://shop.example/boots", rules: dict[str, str] | None = None) -> None:
         self.url, self.title, self.text = url, "Boots", "Boots\n$80"
@@ -314,7 +294,7 @@ async def test_a_look_at_a_page_is_its_controls_with_refs_states_and_places_neve
     look = Observation.parse(await page_desktop(FakeSession()).request({"action": "observe"}))
     assert look.kind == "page" and look.window == "Boots · https://shop.example/boots" and look.page == "Boots\n$80" and look.look
     by_id = {element.id: element for element in look.elements}
-    assert set(by_id) == {"r7", "r8", "r9", "r10", "r12"}  # the hidden button has no box: nothing to click
+    assert set(by_id) == {"r7", "r8", "r9", "r10", "r12"}
     assert by_id["r8"].focused and by_id["r8"].state == "has text" and by_id["r8"].value == ""
     assert by_id["r9"].state == "password field, the user's to fill"
     assert by_id["r10"].state == "off screen"
@@ -343,7 +323,6 @@ async def test_a_run_acts_only_where_it_was_approved_and_stops_at_checks_dialogs
     moved = FakeSession(url="https://elsewhere.example/")
     with pytest.raises(BrowserError, match="not approved"):
         await page_desktop(moved).request(click)
-    # A site the user's rules allow is fine to land on.
     assert await page_desktop(FakeSession(url="https://ok.example/", rules={"ok.example": "allow"})).request(click) == {"ok": True, "via": "accessibility"}
     with pytest.raises(BrowserError, match="site rules"):
         await page_desktop(FakeSession(rules={"shop.example": "deny"})).request(click)
@@ -359,7 +338,6 @@ async def test_a_run_acts_only_where_it_was_approved_and_stops_at_checks_dialogs
     asked.dialog = object()
     with pytest.raises(BrowserError, match="dialog"):
         await page_desktop(asked).request(click)
-    # A click that leads to a denied site leaves it at once.
     leaving = FakeSession(rules={"bad.example": "deny"})
     leaving.on_click = lambda ref: setattr(leaving, "url", "https://bad.example/")
     with pytest.raises(BrowserError, match="rules block"):

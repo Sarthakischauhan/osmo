@@ -13,16 +13,13 @@ import { LAYER, texturedPlane, toWorld, type Stage } from "./stage";
 const HEIGHT = 28;
 const PAD_X = 11;
 const DOT_SPACE = 16;
-const SHADOW_PAD = 10; // room around the panel for its drop shadow
+const SHADOW_PAD = 10;
 const FONT_SIZE = 13;
 
 export interface PillOptions {
-  /** The pill shows from `start` until `holdUntil`, then fades. */
   holdUntil: number;
-  /** Gap from the anchor, px (to the right and below, flipping near edges). */
   offsetX?: number;
   offsetY?: number;
-  /** Puts the pill's top-left (CSS px) exactly, given its size, instead of beside the anchor (annotation labels). */
   place?: (size: { width: number; height: number }) => Point;
 }
 
@@ -56,7 +53,6 @@ export class PillEffect extends Effect {
     const place = opts.place
       ? { ...opts.place(size), flippedX: false }
       : placeBox(anchor, size, stage, { offsetX: opts.offsetX ?? 24, offsetY: opts.offsetY ?? 22 });
-    // Plane is centered; the panel's center is the placement's center.
     toWorld(stage, place.x + w / 2, place.y + HEIGHT / 2, 4, this.base);
     this.tiltSign = place.flippedX ? -1 : 1;
   }
@@ -70,7 +66,6 @@ export class PillEffect extends Effect {
     m.visible = alpha > 0.001;
     (m.material as THREE.MeshBasicMaterial).opacity = alpha;
     m.position.set(this.base.x, this.base.y - f.lift, this.base.z);
-    // Swings in about its vertical axis from the side nearest the cursor, and tips back a little.
     m.rotation.set(-f.tilt * 0.5, -this.tiltSign * f.tilt, 0);
     const done = elapsed > this.holdUntil - this.start + PILL_FADE_OUT_MS;
     return !done && !this.isCutDone(time);

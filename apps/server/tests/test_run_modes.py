@@ -25,7 +25,6 @@ from osmo_server.protocol import DesktopRequest
 
 
 class RecordingAgent(SeeingAgent):
-    """A SeeingAgent that also keeps the system prompt and the tool names of every agent call."""
 
     def __init__(self, steps: list[Step]) -> None:
         super().__init__(steps)
@@ -38,9 +37,6 @@ class RecordingAgent(SeeingAgent):
             self.tools.append(sorted(str(tool.get("name") or tool.get("function", {}).get("name")) for tool in tools))
         async for event in super().stream(model_name, messages, tools, *args, **kwargs):
             yield event
-
-
-# ------------------------------------------------------------------ the parts
 
 
 def test_a_run_without_a_mode_is_a_default_run() -> None:
@@ -84,9 +80,6 @@ async def test_the_computer_tool_refuses_a_run_that_does_not_hold_the_screen() -
     assert not sent
 
 
-# ------------------------------------------------------------------ through the app
-
-
 def test_a_computer_run_gets_the_screen_preset(grok: FakeGrok) -> None:
     agent = RecordingAgent([Step(tool="computer", arguments=json.dumps({"action": "observe"})), Step(text="Finder is in front.")])
     with desktop_client(agent, tool_categories=("search", "desktop"), exa_api_key="exa-key") as client, client.websocket_connect("/ws") as ws:
@@ -110,7 +103,6 @@ def test_a_default_run_hands_the_screen_to_a_subagent(grok: FakeGrok) -> None:
         call(grok, "run_agent", {"task": "Look up the weather"}, "delegate")
         assert tool_output(grok)["status"] == "running"
         assert finished(ws)["result"] == "Done."
-    # It draws on the screen (screen_draw) but does not operate it.
     assert {"spawn_agent", "web_search", "screen_draw"} <= set(agent.tools[0]) and "computer" not in agent.tools[0]
     assert agent.prompts[0].startswith("You are Osmo's background agent.")
 
@@ -148,7 +140,6 @@ def test_a_second_computer_run_waits_for_the_screen(grok: FakeGrok) -> None:
 
         agent.gate.set()
         assert finished(ws)["result"] == "Notes is open."
-        # The first run let go of the screen when it finished: the next computer run starts.
         say(grok, "Now open Safari")
         call(grok, "run_agent", {"task": "Open Safari", "mode": "computer"}, "third")
         assert tool_output(grok)["status"] == "running"
@@ -156,10 +147,8 @@ def test_a_second_computer_run_waits_for_the_screen(grok: FakeGrok) -> None:
 
 
 def test_a_finished_run_lets_go_of_the_screen_for_the_next(grok: FakeGrok) -> None:
-    """A default run that used the computer holds the screen only while it runs."""
     look = Step(tool="computer", arguments=json.dumps({"action": "observe"}))
     spawn = Step(tool="spawn_agent", arguments=json.dumps({"prompt": "Say which app is in front"}))
-    # Each run hands the look to its computer subagent, which holds the screen as its run.
     agent = RecordingAgent([spawn, look, Step(text="Finder."), Step(text="Finder."), spawn, look, Step(text="Safari."), Step(text="Safari.")])
     with desktop_client(agent) as client, client.websocket_connect("/ws") as ws:
         start(ws, grok)
@@ -176,14 +165,11 @@ def test_a_finished_run_lets_go_of_the_screen_for_the_next(grok: FakeGrok) -> No
                     looked = True
                 elif event["type"] == "agent.update" and event["status"] != "running":
                     break
-            # Refused with SCREEN_BUSY, the run would end without asking the desktop for a look.
             assert looked, asked
             assert event["result"] == seen
 
 
 def test_the_computer_subagent_asks_for_approval_like_its_run(grok: FakeGrok) -> None:
-    """A child would get none of its parent's add-ons: the subagent is given the run's approvals, so a gated computer
-    step still waits for the user (and runs nothing when denied)."""
     agent = RecordingAgent([
         Step(tool="spawn_agent", arguments=json.dumps({"prompt": "Click Settings"})),
         Step(tool="computer", arguments=json.dumps({"action": "click", "x": 0.5, "y": 0.5, "target": "Settings"})),
@@ -206,8 +192,6 @@ def test_the_computer_subagent_asks_for_approval_like_its_run(grok: FakeGrok) ->
                 break
         assert event["status"] == "completed" and event["result"] == "You denied the click."
 
-
-# ------------------------------------------------------------------ a picture beside the answer
 
 PICTURE = {"kind": "svg", "code": '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="#c33"/></svg>', "at": {"x": 0.8, "y": 0.45}, "height": 0.4, "label": "The heart"}
 HEART = {"task": "A heart cut open, with its four chambers named", "mode": "draw"}

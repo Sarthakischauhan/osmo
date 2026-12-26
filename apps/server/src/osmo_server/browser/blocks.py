@@ -21,7 +21,6 @@ BlockKind = Literal["challenge", "captcha", "blocked"]
 
 
 class Probe(BaseModel):
-    """What `PROBE_EXPRESSION` sees on the page."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -29,13 +28,11 @@ class Probe(BaseModel):
     title: str = ""
     text: str = ""
     status: int | None = None
-    # Visible frames' addresses (a check is usually a cross-origin frame) and the check markers found on the page.
     frames: list[str] = []
     markers: list[str] = []
 
 
 class Block(BaseModel):
-    """A bot check or block on the page: what it is, whose it is, and what the user (or agent) can do about it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -62,8 +59,6 @@ NEXT: dict[BlockKind, str] = {
     ),
 }
 
-# Frames that are a check widget, by address, and who runs them. An invisible reCAPTCHA (only its badge shows) is not
-# one: the page works without the user.
 FRAME_VENDORS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"challenges\.cloudflare\.com"), "Cloudflare Turnstile"),
     (re.compile(r"(google\.com|recaptcha\.net)/recaptcha/(api2|enterprise)/(anchor|bframe)(?!.*size=invisible)"), "reCAPTCHA"),
@@ -73,7 +68,6 @@ FRAME_VENDORS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"captcha\.awswaf\.com|awswaf\.com/.*captcha"), "AWS WAF"),
 )
 
-# Markers the probe looks for (selector -> name), and who each belongs to.
 MARKER_VENDORS: dict[str, str] = {
     "cf-challenge": "Cloudflare",
     "cf-turnstile": "Cloudflare Turnstile",
@@ -83,7 +77,6 @@ MARKER_VENDORS: dict[str, str] = {
     "awswaf-captcha": "AWS WAF",
 }
 
-# Whole-page interstitials, by title or by the opening text of the page. Each is (pattern, vendor, kind).
 PAGE_PATTERNS: tuple[tuple[re.Pattern[str], str, BlockKind], ...] = (
     (re.compile(r"^just a moment\.*$|^un instant\.*$|^einen moment\.*$", re.IGNORECASE), "Cloudflare", "challenge"),
     (re.compile(r"attention required! \| cloudflare", re.IGNORECASE), "Cloudflare", "blocked"),
@@ -96,14 +89,11 @@ PAGE_PATTERNS: tuple[tuple[re.Pattern[str], str, BlockKind], ...] = (
     (re.compile(r"(access (to this page has been )?denied|request blocked|you have been blocked|too many requests)", re.IGNORECASE), "the site", "blocked"),
 )
 
-# Statuses a block page comes with. A page that only says "access denied" but loaded fine is not taken for one.
 BLOCK_STATUSES = frozenset({401, 403, 405, 429, 503})
-# Only the start of the text is read: a challenge page is short, and an article that mentions CAPTCHAs is not one.
 HEAD_CHARS = 600
 
 
 def classify(probe: Probe) -> Block | None:
-    """The bot check or block `probe` shows, or None for an ordinary page."""
     if not probe.url.startswith(("http://", "https://")):
         return None
     head = probe.text[:HEAD_CHARS]
@@ -133,7 +123,6 @@ def classify(probe: Probe) -> Block | None:
 
 
 def reason_for(kind: BlockKind, vendor: str, status: int | None) -> str:
-    """One plain sentence on what stopped the browser, for the agent's report and the user."""
     code = f" (HTTP {status})" if status is not None and status >= 400 else ""
     if kind == "challenge":
         return f"{vendor} wants to check that a person is using the browser{code}"
@@ -142,7 +131,6 @@ def reason_for(kind: BlockKind, vendor: str, status: int | None) -> str:
     return f"{vendor} refused this browser{code}"
 
 
-# Runs in the page: what classify needs, kept small (titles, the first 2000 characters, visible frames, markers).
 PROBE_EXPRESSION = r"""
 (() => {
   const visible = (el) => {

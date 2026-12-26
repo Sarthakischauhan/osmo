@@ -39,9 +39,6 @@ PASSWORD = "correct horse battery staple"
 SITE = "https://shop.example/login"
 
 
-# ------------------------------------------------------------ the keychain
-
-
 def test_the_credentials_key_moves_from_its_plain_file_into_the_keychain(tmp_path: Path) -> None:
     keyfile = tmp_path / "credentials.enc.key"
     old = Fernet.generate_key()
@@ -51,21 +48,17 @@ def test_the_credentials_key_moves_from_its_plain_file_into_the_keychain(tmp_pat
     assert not keyfile.exists() and chain.get(CREDENTIALS_KEY_ACCOUNT) == old.decode()
     assert credentials_key(chain, keyfile) == old
 
-    # The file store keeps working across a restart, its key now only in the keychain.
     store = FileSecretStore(tmp_path / "credentials.enc", keychain=chain)
     store.put("default", ProviderAuth(provider="xai", kind="api_key", secret=SecretStr("xai-123")))
     reopened = FileSecretStore(tmp_path / "credentials.enc", keychain=chain)
     assert reopened.get("default", "xai") is not None and not (tmp_path / "credentials.enc.key").exists()
 
-    # With no keychain, the key is a file only its owner can read, as before.
     lonely = tmp_path / "other.key"
     assert credentials_key(None, lonely) == lonely.read_bytes().strip()
     assert lonely.stat().st_mode & 0o777 == 0o600
 
 
 class FakeMacKeyring:
-    """Stands in for keyring's macOS backend (the module name is what Osmo goes by). Not a KeyringBackend subclass,
-    so keyring never picks it up as this machine's backend for other tests."""
 
     priority = 5
 
@@ -101,8 +94,7 @@ def test_the_os_keychain_is_used_only_when_it_is_a_real_one(monkeypatch: pytest.
     found.set("login:x", PASSWORD)
     assert mac.items == {("Osmo", "login:x"): PASSWORD} and found.get("login:x") == PASSWORD
     found.delete("login:x")
-    found.delete("login:x")  # gone already: no error
-    # A plaintext file "keyring" (keyrings.alt) is no OS keychain: Osmo will not trust it with secrets.
+    found.delete("login:x")
     monkeypatch.setattr(keyring, "get_keyring", lambda: PlaintextKeyring())
     assert os_keychain() is None
 
@@ -118,9 +110,6 @@ def test_a_file_keychain_writes_nothing_until_used(tmp_path: Path) -> None:
     assert chain.get("x") is None and not made
     chain.set("x", PASSWORD)
     assert chain.get("x") == PASSWORD and PASSWORD.encode() not in (tmp_path / "secrets.enc").read_bytes()
-
-
-# ------------------------------------------------------------ saved logins
 
 
 def test_logins_are_matched_to_their_own_site_only() -> None:
@@ -163,9 +152,6 @@ def test_chromes_csv_export_is_imported(tmp_path: Path) -> None:
     assert [(login.origin, login.source) for login in store.all()] == [("https://shop.example", "chrome_import")]
 
 
-# ------------------------------------------------------------ filling a login in the agent browser
-
-
 def login_page(params: dict[str, Any]) -> dict[str, Any]:
     if "location.href" in params["expression"]:
         return {"result": {"value": {"url": SITE, "title": "Sign in", "text": "Email Password Sign in"}}}
@@ -202,7 +188,6 @@ async def test_a_saved_login_is_filled_without_the_password_reaching_the_agent(c
     assert chrome.params("Page.createIsolatedWorld")[-1] == {"frameId": "F1", "worldName": "osmo-fill"}
     assert store.all()[0].last_used is not None
 
-    # Only the page's own site, and only a saved login.
     assert "you are on shop.example, not bank.example" in (await use(sessions, "browser_fill_login", site="bank.example"))["error"]
     store.save(SITE, "work@example.com", SecretStr("other"))
     assert (await use(sessions, "browser_fill_login", site="shop.example"))["accounts"] == ["sam@example.com", "work@example.com"]
@@ -226,9 +211,6 @@ def test_every_fill_asks_the_user_whatever_the_site_rules() -> None:
     assert BrowserApprovalPolicy(sessions, "thread").decide("browser_fill_login", {"site": "shop.example"}) == "ask"
 
 
-# ------------------------------------------------------------ saving the user's own sign-in
-
-
 def submitted(username: str, password: str, origin: str = "https://shop.example") -> dict[str, Any]:
     return {"name": "osmoLoginSubmitted", "payload": json.dumps({"origin": origin, "username": username, "password": password}), "executionContextId": 3}
 
@@ -240,12 +222,10 @@ async def test_the_users_own_sign_in_is_offered_for_saving_and_saved_on_yes(chro
     RUN_BROWSER.set("thread-save")
     await use(sessions, "browser_open", url=SITE)
     assert chrome.params("Page.addScriptToEvaluateOnNewDocument")[-1]["worldName"] == "osmo-logins"
-    # While the agent browses, the watcher cannot reach Osmo (no binding, no Runtime domain for sites to notice).
     assert chrome.params("Runtime.addBinding") == [] and "Runtime.enable" not in chrome.methods()
     session = sessions.sessions["thread-save"]
     session.tabs[0].url = SITE
 
-    # The agent's own sign-in (nobody took over) is never offered.
     chrome.push("Runtime.bindingCalled", submitted("sam", PASSWORD))
     await asyncio.sleep(0.1)
     assert session.offer is None
@@ -258,8 +238,7 @@ async def test_the_users_own_sign_in_is_offered_for_saving_and_saved_on_yes(chro
     assert chrome.params("Runtime.addBinding") == [{"name": "osmoLoginSubmitted", "executionContextName": "osmo-logins"}]
     chrome.push("Runtime.bindingCalled", submitted("sam", PASSWORD, origin="https://evil.example"))
     await asyncio.sleep(0.1)
-    assert session.offer is None  # not the tab's own site
-    # A two-step sign-in: the user name first, the password on the next page.
+    assert session.offer is None
     chrome.push("Runtime.bindingCalled", submitted("sam@example.com", ""))
     chrome.push("Runtime.bindingCalled", submitted("", PASSWORD))
     await settle(shown, "save_login", 1)
@@ -273,7 +252,6 @@ async def test_the_users_own_sign_in_is_offered_for_saving_and_saved_on_yes(chro
     assert [patch["save_login"] for patch in shown.updates() if "save_login" in patch][-1] is None
     assert await sessions.answer_offer(offer["id"], True) == "gone"
 
-    # The same login again is not offered; a no keeps nothing.
     chrome.push("Runtime.bindingCalled", submitted("sam@example.com", PASSWORD))
     await asyncio.sleep(0.1)
     assert session.offer is None
@@ -308,9 +286,6 @@ def test_the_logins_api_lists_without_passwords_and_answers_offers(tmp_path: Pat
         assert listed["logins"][0]["username"] == "sam" and PASSWORD not in json.dumps(listed)
         assert client.delete(f"/api/logins/{login.id}").status_code == 204
         assert client.get("/api/logins").json()["logins"] == []
-
-
-# ------------------------------------------------------------ the Web Bot Auth key
 
 
 def test_the_web_bot_auth_key_can_live_in_the_keychain() -> None:

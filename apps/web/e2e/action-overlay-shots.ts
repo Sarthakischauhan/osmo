@@ -26,8 +26,6 @@ interface Shot {
   reduced: boolean;
 }
 
-/** Every frame of every scene in dark (the agent's actions and its annotations); a few again in light and with
- * reduced motion. */
 function plan(scenes: Record<string, SceneInfo>): Shot[] {
   const shots: Shot[] = [];
   for (const [scene, info] of Object.entries(scenes)) {
@@ -40,7 +38,6 @@ function plan(scenes: Record<string, SceneInfo>): Shot[] {
     ["sequence", "send", "light", false],
     ["click", "label", "dark", true],
     ["type", "done", "dark", true],
-    // Annotations: the light theme's ink and panels, and reduced motion's straight flight and fade-in strokes.
     ["point", "bubble", "light", false],
     ["highlight", "drawn", "light", false],
     ["window", "framed", "light", false],
@@ -97,7 +94,6 @@ async function main() {
   mkdirSync(`${OUT}/previews`, { recursive: true });
   const browser = await chromium.launch({
     executablePath: CHROME,
-    // WebGL in software, since CI runners have no GPU.
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"],
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
@@ -121,10 +117,8 @@ async function main() {
     await open(page, query, errors);
     const name = fileName(index, shot);
     writeFileSync(`${OUT}/${name}`, await page.screenshot());
-    // A 1x copy for the contact sheet, and the same frame without the overlay canvas: if they match, it drew nothing.
     const small = await page.screenshot({ scale: "css" });
     saved.push({ name, png: small });
-    // A small JPEG of the same frame, for places that can read the job's log but not its artifacts.
     writeFileSync(`${OUT}/previews/${name.replace(/\.png$/, ".jpg")}`, await page.screenshot({ scale: "css", type: "jpeg", quality: 70 }));
     await page.evaluate(() => {
       const canvas = document.getElementById("overlay");

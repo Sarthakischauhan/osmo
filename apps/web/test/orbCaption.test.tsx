@@ -6,7 +6,6 @@ import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive, orbStatus } 
 import type { Scheduler } from "../src/lib/scheduler";
 import type { ServerEvent } from "@osmo/composer";
 
-/** Timers on a clock the test moves; nothing waits. */
 class Clock implements Scheduler<number> {
   now = 0;
   private next = 0;
@@ -33,7 +32,6 @@ class Clock implements Scheduler<number> {
 
 const play = (events: ServerEvent[], from: Feed = emptyFeed): Turn[] => events.reduce((feed, event) => reduceFeed(feed, event, 0), from).turns;
 
-/** A spoken question as the server reports it: the bubble opens when speech stops, and the transcript lands after. */
 const asked = (itemId: string, text: string): ServerEvent[] => [
   { type: "transcript.delta", role: "user", text: "", itemId },
   { type: "state", state: "thinking" },

@@ -36,18 +36,14 @@ from osmo_server.protocol import DesktopFrame, DesktopRequest, DesktopResult
 from osmo_server.providers import TEXT_PROVIDERS, ModelAccess
 from osmo_server.settings import Settings
 
-# How long the desktop app has to answer one request, and how long the vision model has to read a screenshot.
 REQUEST_TIMEOUT_S = 25.0
 VISION_TIMEOUT_S = 45.0
-# Time for the screen to react to an action before the agent's look at it.
 SETTLE_S = 0.6
 SCREENSHOT_MAX = 4_000_000
 NOT_ENABLED = "Computer support is off. Ask the user to turn it on in the Osmo desktop app (Computer support), then try again."
 SCREEN_BUSY = "Another agent run ({holder}) is using the screen. Wait until it is done, or ask the user whether to cancel it."
-# How long a run waits for the screen while another run holds it, before it is told the screen is busy.
 SCREEN_WAIT_S = 30.0
 SCREEN_WAIT_POLL_S = 0.25
-# The most goals one `do` plan may hold.
 PLAN_MAX = 12
 DEFAULT_LOOK = "Describe the screen: the app in front, its window, and the controls that matter, with click targets."
 AFTER_ACTION_LOOK = "Did the last action work? Say what changed and describe the controls that matter now, with click targets."
@@ -60,17 +56,14 @@ VISION_PROMPT = (
 
 
 class DesktopSession:
-    """One desktop app socket's computer support: off until the app enables it, one future per request."""
 
     def __init__(self, emit: Callable[[DesktopRequest], Awaitable[None]]) -> None:
         self.emit = emit
         self.enabled = False
         self.pending: dict[str, asyncio.Future[DesktopResult]] = {}
-        # The screen as the desktop app streams it (desktop.frame) while computer support is on; empty without it.
         self.stream = ScreenStream()
 
     def configure(self, enabled: bool) -> None:
-        """Turn computer support on or off; turning it off fails every request still waiting."""
         self.enabled = enabled
         if not enabled:
             self.stream.clear()
@@ -80,12 +73,10 @@ class DesktopSession:
             self.pending.clear()
 
     def frame(self, event: DesktopFrame) -> None:
-        """A frame of the screen stream; dropped unless computer support is on."""
         if self.enabled:
             self.stream.add(event.image, event.width, event.height, event.motion, event.keyframe)
 
     def user(self) -> None:
-        """The user moved the pointer: a pilot on this desktop gives the screen back."""
         if self.enabled:
             self.stream.user_input()
 
@@ -114,11 +105,9 @@ class DesktopSession:
 
 
 class Desktops:
-    """The desktops each thread's open sockets offer; a run uses the newest one with computer support on."""
 
     def __init__(self) -> None:
         self.by_thread: dict[str, list[DesktopSession]] = {}
-        # The run that holds the screen (there is one screen: the user's), until it releases it.
         self.holder: str | None = None
 
     def attach(self, thread_id: str, desktop: DesktopSession) -> None:
@@ -139,20 +128,16 @@ class Desktops:
         return next((desktop for desktop in reversed(offered) if desktop.enabled), None)
 
     def claim(self, run_id: str) -> str | None:
-        """Hold the screen for `run_id`; the run that holds it instead, if another does."""
         if self.holder is not None and self.holder != run_id:
             return self.holder
         self.holder = run_id
         return None
 
     def release(self, run_id: str) -> None:
-        """`run_id` is over: let go of the screen if it held it."""
         if self.holder == run_id:
             self.holder = None
 
     async def acquire(self, run_id: str, wait: float = SCREEN_WAIT_S, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> str | None:
-        """Hold the screen for `run_id`, waiting up to `wait` seconds for the run that holds it to finish: runs take the
-        screen in turn instead of failing at once. The run that still holds it when the wait runs out, else None."""
         waited = 0.0
         while (holder := self.claim(run_id)) is not None and waited < wait:
             await sleep(SCREEN_WAIT_POLL_S)
@@ -161,7 +146,6 @@ class Desktops:
 
 
 class PlanStep(BaseModel):
-    """One goal of a `do` plan."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -192,15 +176,12 @@ class ComputerArgs(BaseModel):
     observe: bool = Field(default=True, description="Look at the screen after the action. Set false only when you act again at once (type, then press Enter).")
 
 
-# The arguments each action must be given, and what the desktop app is sent for it.
 REQUIRED: dict[str, set[str]] = {"click": {"x", "y"}, "type": {"text"}, "key": {"keys"}, "scroll": {"amount"}}
 SENT: dict[str, set[str]] = {"click": {"action", "x", "y", "button"}, "type": {"action", "text"}, "key": {"action", "keys"}, "scroll": {"action", "amount"}}
-# The longest label the desktop app shows beside its cursor.
 LABEL_MAX = 200
 
 
 def label(target: str) -> str:
-    """`target` as the desktop app's on-screen label: control characters out, whitespace collapsed, at most LABEL_MAX."""
     visible = "".join(" " if unicodedata.category(char) == "Cc" else char for char in target)
     return " ".join(visible.split())[:LABEL_MAX].rstrip()
 
@@ -213,7 +194,6 @@ DESCRIPTION = """Operate the user's real screen (their Mac or PC) through the Os
 
 
 class ComputerTool(Tool):
-    """The agent's tool for the user's screen (see the module docstring)."""
 
     def __init__(self, access: ModelAccess, desktops: Desktops, vision_model: str | None = None, pilot: Pilot | None = None, screen_wait: float = SCREEN_WAIT_S) -> None:
         super().__init__(name="computer", description=DESCRIPTION, parameters=ComputerArgs.model_json_schema())
@@ -237,7 +217,6 @@ class ComputerTool(Tool):
         desktop = self.desktops.get(RUN_THREAD.get())
         if desktop is None:
             return json.dumps({"error": NOT_ENABLED})
-        # Looking is acting too: a look taken while another run moves the mouse is already out of date.
         if (run_id := RUN_ID.get()) is not None and (holder := await self.desktops.acquire(run_id, self.screen_wait)) is not None:
             return json.dumps({"error": SCREEN_BUSY.format(holder=holder)})
         if command.action == "do":
@@ -262,11 +241,9 @@ class ComputerTool(Tool):
         try:
             return json.dumps(done | await self.look(desktop, command.question or AFTER_ACTION_LOOK))
         except RuntimeError as exc:
-            # The action happened; only the look failed. Say both, so the agent does not repeat the action.
             return json.dumps(done | {"observe_error": str(exc)})
 
     async def do(self, desktop: DesktopSession, command: ComputerArgs) -> dict[str, Any]:
-        """The goal, driven by the pilot until it is done or cannot go on; its report."""
         if self.pilot is None:
             return {"error": "Computer use has no driver here (OSMO_COMPUTER_DRIVERS); use observe and the single steps."}
         try:
@@ -275,26 +252,22 @@ class ComputerTool(Tool):
                 return (await self.pilot.run_plan(desktop, goals, confirmed=command.confirmed)).report()
             outcome = await self.pilot.run(desktop, Goal(goal=command.goal, text=command.text, app=command.app, url=command.url), confirmed=command.confirmed)
         except RuntimeError as exc:
-            # Usually the first look: Accessibility not allowed, or a desktop app without `observe`.
             return {"error": str(exc), "hint": "If the screen cannot be read this way, use observe and the single steps."}
         return outcome.report()
 
     def vision(self) -> str:
-        """The model that reads screenshots: OSMO_DESKTOP_VISION_MODEL, else the run's own model."""
         model = self.vision_model or RUN_MODEL.get()
         if not model:
             raise RuntimeError("No vision model: set OSMO_DESKTOP_VISION_MODEL to an image-capable model (provider:model)")
         return model
 
     async def look(self, desktop: DesktopSession, question: str) -> dict[str, Any]:
-        """A screenshot, read by the vision model: its answer and the screen size. The image itself is never kept."""
         model = self.vision()
         provider, separator, _ = model.partition(":")
         if not separator or provider not in TEXT_PROVIDERS:
             raise RuntimeError(f"Unknown vision model {model!r}; use a provider:model identifier")
         if not await self.access.prepare(provider):
             raise RuntimeError(f"Connect {provider} in Providers to read the screen with {model}")
-        # The stream's newest frame is the screen now, with no round trip; a screenshot only without one.
         frame = desktop.stream.now()
         shot: dict[str, Any] = {"image": frame.image, "width": frame.width, "height": frame.height} if frame else await desktop.request({"action": "screenshot"})
         image = shot.get("image")
@@ -316,7 +289,7 @@ class ComputerTool(Tool):
                         answer = ""
         except TimeoutError:
             raise RuntimeError(f"{model} took too long to read the screenshot") from None
-        except Exception as exc:  # a provider error is the agent's to report, not a crash of the run
+        except Exception as exc:
             raise RuntimeError(f"{model} could not read the screenshot: {exc}") from exc
         finally:
             usage.finish()
@@ -326,8 +299,6 @@ class ComputerTool(Tool):
 
 
 def computer_pilot(settings: Settings, http: Any, access: ModelAccess) -> Pilot | None:
-    """The pilot for `do`, with the drivers settings name (OSMO_COMPUTER_DRIVERS); None when none can run here.
-    The `model` driver asks OSMO_COMPUTER_MODEL, else OSMO_DESKTOP_VISION_MODEL, else the run's own model."""
     context = DriverContext(
         http=http,
         registry=access.registry,

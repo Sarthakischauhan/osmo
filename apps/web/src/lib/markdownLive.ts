@@ -1,16 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, type EditorState, type StateCommand, type TransactionSpec } from "@codemirror/state";
 
-/**
- * Live markdown for the notes editor, the way Linear's editor feels: the file stays plain markdown, but
- * marks (`**`, `#`, `` ` ``, `[ ]`, link targets) step out of the way unless the cursor is on them, lists
- * show bullets and checkboxes, and quotes, code blocks and rules look like what they are.
- *
- * Everything here works on an EditorState, so the tests run without a DOM; MarkdownEditor turns the
- * decorations into CodeMirror ones.
- */
 export type LiveDecoration =
-  /** Hide this text (a mark) until the cursor is on it. */
   | { kind: "hide"; from: number; to: number }
   /** A bullet in place of `-`, `*` or `+`. */
   | { kind: "bullet"; from: number; to: number }
@@ -25,7 +16,6 @@ export type LiveDecoration =
 
 type Range = { from: number; to: number };
 
-/** Does any selection range touch [from, to] (ends included, so a cursor right after a mark shows it)? */
 function touches(state: EditorState, from: number, to: number): boolean {
   return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
 }
@@ -35,14 +25,12 @@ function onLine(state: EditorState, pos: number): boolean {
   return touches(state, line.from, line.to);
 }
 
-/** The mark plus the one space after it, when there is one (`# `, `> `). */
 function withSpace(state: EditorState, from: number, to: number): Range {
   return { from, to: state.doc.sliceString(to, to + 1) === " " ? to + 1 : to };
 }
 
 const INLINE_MARKS: Record<string, string> = { Emphasis: "EmphasisMark", StrongEmphasis: "EmphasisMark", Strikethrough: "StrikethroughMark" };
 
-/** What the live preview draws over the visible part of the note (`ranges`, or all of it). */
 export function liveDecorations(state: EditorState, ranges: readonly Range[] = [{ from: 0, to: state.doc.length }]): LiveDecoration[] {
   const out: LiveDecoration[] = [];
   const tree = syntaxTree(state);
@@ -140,14 +128,12 @@ export function liveDecorations(state: EditorState, ranges: readonly Range[] = [
   return out;
 }
 
-/** Tick or untick the task whose `[` is at `marker`. */
 export function toggleTask(state: EditorState, marker: number): TransactionSpec | undefined {
   const box = state.doc.sliceString(marker, marker + 3);
   if (!/^\[[ xX]\]$/.test(box)) return undefined;
   return { changes: { from: marker + 1, to: marker + 2, insert: box[1] === " " ? "x" : " " } };
 }
 
-/** `**bold**`, `*italic*`, `` `code` ``, `~~strike~~` around each selection; again takes them off. */
 export function toggleInline(mark: string): StateCommand {
   return ({ state, dispatch }) => {
     const size = mark.length;
@@ -155,14 +141,12 @@ export function toggleInline(mark: string): StateCommand {
       const before = state.doc.sliceString(range.from - size, range.from);
       const after = state.doc.sliceString(range.to, range.to + size);
       const inner = state.sliceDoc(range.from, range.to);
-      // Already wrapped just outside the selection: unwrap.
       if (before === mark && after === mark && !(mark === "*" && state.doc.sliceString(range.from - 2, range.from) === "**" && state.doc.sliceString(range.to, range.to + 2) === "**" && state.doc.sliceString(range.from - 3, range.from) !== "***")) {
         return {
           changes: [{ from: range.from - size, to: range.from }, { from: range.to, to: range.to + size }],
           range: EditorSelection.range(range.from - size, range.to - size),
         };
       }
-      // The selection includes the marks: unwrap.
       if (inner.length >= size * 2 && inner.startsWith(mark) && inner.endsWith(mark)) {
         return {
           changes: { from: range.from, to: range.to, insert: inner.slice(size, inner.length - size) },
@@ -179,7 +163,6 @@ export function toggleInline(mark: string): StateCommand {
   };
 }
 
-/** `[selection]()` with the cursor where the address goes, or `[]()` with it where the text goes. */
 export const insertLink: StateCommand = ({ state, dispatch }) => {
   const spec = state.changeByRange((range) => {
     const text = state.sliceDoc(range.from, range.to);
@@ -192,7 +175,6 @@ export const insertLink: StateCommand = ({ state, dispatch }) => {
 
 export type BlockKind = "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "quote";
 
-// Whatever block prefix a line has: indentation, then a heading, quote, or list mark with an optional task box.
 const PREFIX = /^(\s*)(#{1,6} |> ?|(?:[-*+]|\d+[.)]) (?:\[[ xX]\] )?)?/;
 
 function kindOf(prefix: string): BlockKind | undefined {
@@ -209,7 +191,6 @@ const PREFIX_FOR: Record<BlockKind, (n: number) => string> = {
   bullet: () => "- ", ordered: (n) => `${n}. `, task: () => "- [ ] ",
 };
 
-/** Turn the selected lines into headings, a list, a checklist or a quote; again turns them back into text. */
 export function setBlock(kind: BlockKind): StateCommand {
   return ({ state, dispatch }) => {
     const seen = new Set<number>();
@@ -223,7 +204,6 @@ export function setBlock(kind: BlockKind): StateCommand {
     const off = lines.every((line) => kindOf(PREFIX.exec(line.text)?.[2] ?? "") === kind);
     const changes = lines.map((line, i) => {
       const [whole = "", indent = ""] = PREFIX.exec(line.text) ?? [];
-      // Headings and quotes start at the margin; lists keep their nesting.
       const keep = kind.startsWith("h") || kind === "quote" ? "" : indent;
       return { from: line.from, to: line.from + whole.length, insert: off ? indent : keep + PREFIX_FOR[kind](i + 1) };
     });
@@ -232,7 +212,6 @@ export function setBlock(kind: BlockKind): StateCommand {
   };
 }
 
-/** Typing a space after `[]` at the start of a line (or a list item) makes a checklist item, as in Linear. */
 export function taskShortcut(state: EditorState, from: number, to: number, text: string): TransactionSpec | undefined {
   if (text !== " " || from !== to) return undefined;
   const line = state.doc.lineAt(from);
@@ -245,7 +224,6 @@ export function taskShortcut(state: EditorState, from: number, to: number, text:
 
 const URL_ONLY = /^https?:\/\/\S+$/;
 
-/** Pasting a web address over selected text links the text, as Linear does. */
 export function linkPaste(state: EditorState, pasted: string): TransactionSpec | undefined {
   const url = pasted.trim();
   if (!URL_ONLY.test(url)) return undefined;
@@ -257,7 +235,6 @@ export function linkPaste(state: EditorState, pasted: string): TransactionSpec |
   });
 }
 
-/** The address of the link at `pos`, if there is one (for ⌘-click). */
 export function linkAt(state: EditorState, pos: number): string | undefined {
   for (let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(pos, 1); node; node = node.parent) {
     if (node.name === "Link") {

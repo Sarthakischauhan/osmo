@@ -13,44 +13,24 @@ const windowTimers: Scheduler<number> = { after: (callback, ms) => window.setTim
 
 export interface FloatingOrbProps {
   mode: OrbMode;
-  /** What the orb shows: `mode`, or how the background work is going when nobody is talking (`orbMood`). */
   mood?: OrbMood;
   outputLevel: () => number;
-  /** Mic level 0..1, so the floating orb reacts while the user talks. */
   inputLevel?: () => number;
-  /** Every run the window knows; kept for callers, the bar reads the waiting one from `activity`. */
   runs: Runs;
   activity: AgentActivity;
-  /** What Osmo is saying (the end of its latest answer) while its turn is under way and briefly after; undefined or
-   * empty hides the bar. */
   answer?: string;
-  /** The tool call or background run under way (`orbStatus`), shown in place of the answer while it runs. */
   status?: string;
   theme: "light" | "dark";
   onDecide: DecideApproval;
-  /** Tap on the orb, once it is clear it was not the first half of a double-click: start talking, or interrupt while Osmo speaks. */
   onTalk: () => void;
-  /** Double-click on the orb: back to the full window. */
   onExpand: () => void;
-  /** The window's room for the bar: `placed` is the bar height it was last given (0 until it has answered). */
   placement: BoxPlacement & { placed: number };
-  /** The bar is now `height` tall (0 when there is none); the window is resized to fit and `placement` updated. */
   onBoxHeight: (height: number) => void;
-  /** A drag of the orb moved the pointer (`dx`, `dy`) screen px: move the window with it. */
   onMove?: (dx: number, dy: number) => void;
 }
 
-/** A bar this tall or less holds one line: it is drawn as a pill, and a taller one with the app's 3px corners. */
 export const ONE_LINE_MAX = 48;
 
-/**
- * The floating window's whole content: the orb, and beside it (below, or above when the window had no room below) one
- * bar, and nothing else: no transcript, steps, reasoning or agent log. The full window has those. The bar shows one of
- * three things: a run waiting for approval (black with a yellow trim, "Needs you", with the app's Approve / Deny buttons,
- * so it never waits unseen), else the tool call under way, else what Osmo is saying. The answer and the status are a
- * pill while they hold one line and square off to the app's corners when they wrap; "Needs you" keeps one radius for
- * the bar, its label and its buttons. It only shows what the session owner passes in; it never opens a connection or a microphone.
- */
 export function FloatingOrb({ mode, mood = mode, outputLevel, inputLevel, activity, answer, status, theme, onDecide, onTalk, onExpand, placement, onBoxHeight, onMove }: FloatingOrbProps) {
   const box = useRef<HTMLDivElement>(null);
   const talk = useRef(onTalk);
@@ -70,7 +50,6 @@ export function FloatingOrb({ mode, mood = mode, outputLevel, inputLevel, activi
   const hasBox = variant !== undefined;
   const [oneLine, setOneLine] = useState(true);
   const line = moodLine(mood, activity.running + activity.elsewhere);
-  // The bar reports its own height, so the window is exactly as tall as it needs.
   useLayoutEffect(() => {
     const element = box.current;
     if (!hasBox || !element) {
@@ -121,7 +100,6 @@ export function FloatingOrb({ mode, mood = mode, outputLevel, inputLevel, activi
           onExpand();
         }}
       >
-        {/* No audio reaches this window (it plays in main's audio renderer), so the orb speaks to a made-up voice. */}
         <GlassOrb mode={mood} outputLevel={outputLevel} inputLevel={inputLevel} simulateVoice />
       </button>
       {hasBox && (

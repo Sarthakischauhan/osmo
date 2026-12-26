@@ -22,7 +22,6 @@ PLAN = {"steps": [{"text": "Find tables for two", "status": "active"}, {"text": 
 
 
 class RecordingAgent(ScriptedAgent):
-    """A scripted agent that keeps the text of every message it was sent, in order."""
 
     def __init__(self, steps: list[Step]) -> None:
         super().__init__(steps)
@@ -62,7 +61,6 @@ def test_a_run_shows_its_plan_asks_the_user_and_gets_the_answer_by_voice(grok: F
         grok.next_of("response.create")
         answer(grok, "Friday or Saturday?", "r2")
 
-        # The home screen lists the question and the plan with the run.
         listed = client.get("/api/runs").json()
         assert [asked["requestId"] for asked in listed["questions"]] == [question["requestId"]]
         assert listed["plans"][run_id][0]["text"] == "Find tables for two"
@@ -107,7 +105,6 @@ def test_a_note_reaches_a_running_run_at_its_next_step(grok: FakeGrok) -> None:
         while done["status"] != "completed":
             done = next_event(ws, "agent.update")
         assert any("A note from the user while you work: Keep it under $100 a night" in text for text in agent.seen)
-        # A finished run takes no more notes.
         assert client.post(f"/api/runs/{run_id}/message", json={"text": "and a pool"}).status_code == 409
 
 
@@ -129,13 +126,10 @@ def test_a_follow_up_task_is_told_what_earlier_runs_did(grok: FakeGrok) -> None:
         assert "find hotels in Lisbon (completed): Two hotels: Alder and Birch." in task
         assert "already finished" in task
         assert task.endswith("The task now, the only one to do:\nbook the second hotel")
-        # The run keeps the user's task as given; only the model is told the earlier runs.
         assert sorted(run["task"] for run in client.get("/api/runs").json()["runs"]) == ["book the second hotel", "find hotels in Lisbon"]
 
 
 def test_a_hand_off_to_the_user_in_the_browser_is_told_and_closes_by_itself(grok: FakeGrok, monkeypatch: pytest.MonkeyPatch) -> None:
-    """browser_handoff's question (kind handoff) is told to the voice assistant as a step for the user, and closed for
-    them once they are through (here a stand-in tool asks it and settles it when the test lets it)."""
     through = threading.Event()
 
     async def hand_off(self: AskUserTool, *, sink: EventSink, args: dict[str, Any]) -> str:

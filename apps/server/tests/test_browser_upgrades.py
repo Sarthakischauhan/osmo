@@ -49,9 +49,6 @@ DESCRIBED = {
 }
 
 
-# ------------------------------------------------------------ finding Chrome
-
-
 def executable(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("#!/bin/sh\n")
@@ -60,15 +57,12 @@ def executable(path: Path) -> Path:
 
 
 def test_find_chrome_prefers_an_installed_mac_app_then_path_then_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Avoid reading the real machine's /Applications while checking browser priority.
     from osmo_server.browser import chrome as chrome_module
 
     monkeypatch.setattr(chrome_module, "browser_candidates", lambda platform, home: [home / "Applications" / name for name in chrome_module.MAC_BROWSERS] if platform == "darwin" else [])
     on_path = {"chromium": "/usr/bin/chromium"}
-    # Linux: the first browser on PATH, in Osmo's order.
     assert find_chrome("linux", tmp_path, on_path.get) == "/usr/bin/chromium"
     assert find_chrome("linux", tmp_path, {}.get) is None
-    # macOS: an app in ~/Applications (Chrome first, over Edge) beats PATH; a file that cannot run does not count.
     edge = executable(tmp_path / "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
     assert find_chrome("darwin", tmp_path, on_path.get) == str(edge)
     chrome_app = executable(tmp_path / "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -84,9 +78,6 @@ def test_the_profile_setting(tmp_path: Path) -> None:
     assert browser_profile(str(tmp_path)) == tmp_path
 
 
-# ------------------------------------------------------------ profile and window
-
-
 async def test_osmos_profile_is_kept_and_serves_one_browser_at_a_time_and_visible_shows_a_window(chrome: FakeChrome, tmp_path: Path) -> None:
     kept = tmp_path / "osmo-profile"
     sessions = BrowserSessions(str(chrome.executable), WidgetBoard(), profile=kept, visible=True)
@@ -96,14 +87,12 @@ async def test_osmos_profile_is_kept_and_serves_one_browser_at_a_time_and_visibl
     assert f"--user-data-dir={kept}" in args and "--headless" not in args
     assert (kept / OWNER_FILE).is_file()
 
-    # A second thread while the first holds the profile: a throwaway one (Chrome locks a profile to one process).
     RUN_BROWSER.set("thread-b")
     await use(sessions, "browser_read")
     second = sessions.sessions["thread-b"]
     assert second.profile != kept and not second.keep_profile
 
     await sessions.close_all()
-    # Logins live on: the kept profile stays (without its owner file), the throwaway one is gone.
     assert kept.is_dir() and not (kept / OWNER_FILE).exists()
     assert not second.profile.exists()
 
@@ -123,12 +112,8 @@ def test_reaping_stops_a_dead_servers_chrome_on_osmos_profile_but_keeps_the_prof
     (kept / OWNER_FILE).write_text(f"{dead_pid()} {dead_pid()}")
     assert reap_stale(kept) == 1
     assert (kept / "Cookies").read_text() == "logins" and not (kept / OWNER_FILE).exists()
-    # A profile of a live server is left alone.
     (kept / OWNER_FILE).write_text(f"{os.getpid()} {os.getpid()}")
     assert reap_stale(kept) == 0
-
-
-# ------------------------------------------------------------ more actions
 
 
 async def test_back_forward_press_select_and_wait(chrome: FakeChrome) -> None:
@@ -158,7 +143,6 @@ async def test_back_forward_press_select_and_wait(chrome: FakeChrome) -> None:
     sessions, _ = sessions_for(chrome)
     RUN_BROWSER.set("thread-act")
 
-    # Back goes to the entry before the current one; forward past the last is an error the agent reads.
     assert await use(sessions, "browser_back") == {"url": PAGE}
     assert chrome.params("Page.navigateToHistoryEntry") == [{"entryId": 10}]
     assert "no page to go forward" in (await use(sessions, "browser_forward"))["error"]
@@ -179,9 +163,6 @@ async def test_back_forward_press_select_and_wait(chrome: FakeChrome) -> None:
     await sessions.close_all()
 
 
-# ------------------------------------------------------------ secret fields
-
-
 async def test_password_and_card_fields_are_marked_and_never_typed_into(chrome: FakeChrome) -> None:
     chrome.answers.update(
         {
@@ -198,19 +179,14 @@ async def test_password_and_card_fields_are_marked_and_never_typed_into(chrome: 
         {"ref": 6, "role": "textbox", "name": "Password", "sensitive": "password"},
         {"ref": 7, "role": "textbox", "name": "Card number", "sensitive": "card"},
     ]
-    # Only fields that hold text are checked, not buttons.
     assert sorted(p["backendNodeId"] for p in chrome.params("DOM.describeNode")) == [2, 6, 7]
 
     for ref, kind in ((6, "password"), (7, "card")):
         refused = await use(sessions, "browser_type", ref=ref, target="the field", text="hunter2")
         assert f"{kind} field" in refused["error"] and "take over" in refused["error"]
-    # Nothing was focused or typed: the secret never reached the page, nor anything sent by the model about it.
     assert chrome.params("Input.insertText") == [] and chrome.params("DOM.focus") == []
     assert await use(sessions, "browser_type", ref=2, target="search", text="boots") == {"typed_into": "search", "url": PAGE, "title": "Shop"}
     await sessions.close_all()
-
-
-# ------------------------------------------------------------ site rules
 
 
 def test_domain_rules_match_sites_and_subdomains_most_specific_first() -> None:
@@ -221,7 +197,6 @@ def test_domain_rules_match_sites_and_subdomains_most_specific_first() -> None:
     assert rules.decide("https://a.pay.example.com/") == "deny"
     assert rules.decide("https://github.com/") == "allow"
     assert rules.decide("https://gist.github.com/") == "ask"
-    # No rule, no host, or a look-alike: the default.
     assert rules.match("https://notexample.com/") is None and rules.decide("https://notexample.com/") == "ask"
     assert rules.match("about:blank") is None and rules.match(None) is None
     assert DomainRules.parse(None).rules == {} and DomainRules.parse("").rules == {}
@@ -236,13 +211,11 @@ async def test_a_denied_site_cannot_be_opened_or_reached_by_a_redirect(chrome: F
     assert "blocked" in (await use(sessions, "browser_open", url="https://www.bank.test/login"))["error"]
     assert [p["url"] for p in chrome.params("Page.navigate")] == []
 
-    # shop.test redirects to the bank: the redirect hop is refused before Chrome requests it.
     chrome.redirects[PAGE] = "https://bank.test/"
     assert "bank.test is blocked by the user's site rules" in (await use(sessions, "browser_open", url=PAGE))["error"]
     assert [p["url"] for p in chrome.params("Page.navigate")] == [PAGE]
     assert len(chrome.params("Fetch.continueRequest")) == 1 and len(chrome.params("Fetch.failRequest")) == 1
 
-    # A page that moves to the bank by itself (a script, a meta refresh) is left at once.
     chrome.redirects.clear()
     chrome.answers["Runtime.evaluate"] = lambda params: {"result": {"value": {"url": "https://bank.test/" if len(chrome.params("Page.navigate")) == 2 else PAGE, "title": "", "text": ""}}}
     assert "bank.test" in (await use(sessions, "browser_open", url=PAGE))["error"]
@@ -254,7 +227,7 @@ async def test_on_a_denied_page_every_tool_refuses(chrome: FakeChrome) -> None:
     sessions = BrowserSessions(str(chrome.executable), WidgetBoard(), rules=DomainRules.parse("shop.test=deny"))
     RUN_BROWSER.set("thread-on-denied")
     session = await sessions.open("thread-on-denied")
-    await session.patch({"url": PAGE})  # the user went there from the widget
+    await session.patch({"url": PAGE})
     assert "not allowed" in (await use(sessions, "browser_read"))["error"]
     assert chrome.params("Accessibility.getFullAXTree") == []
     await sessions.close_all()
@@ -269,7 +242,6 @@ class Emitted:
 
 
 async def approval_for(addon: ApprovalAddon, broker: ApprovalBroker, tool: str, approve: bool | None) -> tuple[str | None, list[str]]:
-    """Run `before_tool` for `tool`, answering a request (if one comes) with `approve`; the result and what was emitted."""
     emitted = Emitted()
     gate = asyncio.create_task(addon.before_tool(tool_name=tool, arguments={"ref": 3, "target": "Buy"}, emit=emitted))
     for _ in range(100):
@@ -290,24 +262,20 @@ async def test_site_rules_let_actions_through_or_make_them_ask(chrome: FakeChrom
     risky = frozenset({"browser_click", "vault_write"})
     addon = ApprovalAddon(broker, "run-1", risky, policy=BrowserApprovalPolicy(sessions, "thread-rules"))
 
-    # An allowed site: the click goes ahead without asking; other tools still follow the list.
     await session.patch({"url": "https://www.shop.test/cart"})
     assert await approval_for(addon, broker, "browser_click", None) == (None, [])
     denied, kinds = await approval_for(addon, broker, "vault_write", False)
     assert "did not approve" in str(denied) and kinds == [APPROVAL_REQUIRED, APPROVAL_RESOLVED]
 
-    # An `ask` site: even a key press (not on the list here) waits for the user.
     await session.patch({"url": "https://news.test/"})
     assert await approval_for(addon, broker, "browser_press", True) == (None, [APPROVAL_REQUIRED, APPROVAL_RESOLVED])
 
-    # A denied site: no prompt (the tool itself refuses). A site without a rule: the list decides.
     await session.patch({"url": "https://bank.test/"})
     assert await approval_for(addon, broker, "browser_click", None) == (None, [])
     await session.patch({"url": "https://other.test/"})
     assert (await approval_for(addon, broker, "browser_press", None))[1] == []
     assert (await approval_for(addon, broker, "browser_click", True))[1] == [APPROVAL_REQUIRED, APPROVAL_RESOLVED]
 
-    # A thread without a browser, and reading tools, are left to the list.
     other = ApprovalAddon(broker, "run-2", risky, policy=BrowserApprovalPolicy(sessions, "thread-none"))
     assert (await approval_for(other, broker, "browser_click", True))[1] == [APPROVAL_REQUIRED, APPROVAL_RESOLVED]
     assert await approval_for(addon, broker, "browser_read", None) == (None, [])
@@ -324,11 +292,7 @@ def test_an_allowed_site_skips_the_approval_prompt_in_a_real_run(grok: FakeGrok,
         assert any(e["type"] == "widget.update" and e["patch"].get("rule") == "allow" for e in events)
 
 
-# ------------------------------------------------------------ taking over
-
-
 def again(grok: FakeGrok, run_id: str, call_id: str, response_id: str) -> str:
-    """The voice model, told run `run_id` is done, starts another agent run on the thread; its id."""
     answer(grok, "Working on it.", f"ack-{call_id}")
     told(grok, f"[agent {run_id}] done")
     say(grok, "Carry on.")
@@ -339,7 +303,6 @@ def again(grok: FakeGrok, run_id: str, call_id: str, response_id: str) -> str:
 
 
 def control_patch(ws: Any, widget_id: str, control: str) -> None:
-    """Read events until the browser widget says who drives it now."""
     while True:
         event = next_event(ws, "widget.update")
         if event["id"] == widget_id and event["patch"].get("control") == control:
@@ -354,16 +317,15 @@ def test_the_user_takes_the_browser_over_and_the_agent_stops_until_they_hand_it_
         widget_id = next_event(ws, "widget.render")["widget"]["id"]
         until_run(ws, "completed")
 
-        user_sends(ws, type="browser.takeover", id="w-other", user=True)  # not this thread's browser: ignored
+        user_sends(ws, type="browser.takeover", id="w-other", user=True)
         user_sends(ws, type="browser.takeover", id=widget_id, user=True)
         control_patch(ws, widget_id, "user")
-        # The user's own input still reaches the page while they drive.
         user_sends(ws, type="browser.key", id=widget_id, key="a", code="KeyA", keyCode=65)
         until(lambda: len(chrome.params("Input.dispatchKeyEvent")) == 2)
 
         second = again(grok, first, "a2", "r2")
         until_run(ws, "completed")
-        assert chrome.params("Accessibility.getFullAXTree") == []  # the agent's read was refused
+        assert chrome.params("Accessibility.getFullAXTree") == []
 
         user_sends(ws, type="browser.takeover", id=widget_id, user=False)
         control_patch(ws, widget_id, "agent")
@@ -383,7 +345,7 @@ async def test_take_over_marks_the_widget_and_refuses_agent_tools(chrome: FakeCh
     await sessions.take_over("thread-take", False)
     assert {"control": "agent"} in shown.updates()
     assert await use(sessions, "browser_click", ref=3, target="Buy now") == {"clicked": "Buy now", "url": PAGE, "title": "Shop"}
-    await sessions.take_over("thread-none", True)  # no browser there: nothing happens
+    await sessions.take_over("thread-none", True)
     await sessions.close_all()
 
 

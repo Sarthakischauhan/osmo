@@ -25,7 +25,6 @@ class FakeEngine implements MusicEngine {
   listen(handlers: { ended: () => void; failed: (message: string) => void }) { this.handlers = handlers; }
 }
 
-/** Timers a test runs by hand: each ramp step is one call of `flush`. */
 class ManualTimers {
   queue: (() => void)[] = [];
   setTimeout = (callback: () => void) => this.queue.push(callback);
@@ -50,7 +49,6 @@ describe("the music player", () => {
     expect(engines.local.loaded).toEqual(["a", "b"]);
     await music.command({ type: "music.command", action: "previous", tracks: [] });
     expect(music.getSnapshot().track?.id).toBe("a");
-    // Past the end of the queue it stops instead of wrapping around.
     await music.skip(1);
     await music.skip(1);
     expect(music.getSnapshot()).toMatchObject({ playing: false, track: { id: "b" } });
@@ -112,7 +110,6 @@ describe("the music player", () => {
     timers.flush();
     expect(engines.local.gains.length).toBe(Math.round(DUCK_UP_MS / RAMP_STEP_MS));
     expect(engines.local.gains.at(-1)).toBeCloseTo(0.8);
-    // The ramp only moves one way at a time.
     expect([...engines.local.gains].sort((x, y) => x - y)).toEqual(engines.local.gains);
   });
 

@@ -1,6 +1,5 @@
 import type { AgendaProps } from "./schema";
 
-/** The Today card from GUI's calendar-widget mockup: a time column, the title, and a done / now tag per row. */
 export function AgendaWidget({ title, subtitle, items, footer }: AgendaProps) {
   return (
     <section className="osmo-agenda" aria-label={title}>

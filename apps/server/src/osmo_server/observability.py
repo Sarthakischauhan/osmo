@@ -45,7 +45,6 @@ RANGE_DAYS_MAX = 90
 
 
 class AgentUsagePayload(BaseModel):
-    """The harness `usage` event's payload (core_harness/loop/stream.py)."""
 
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -57,7 +56,6 @@ class AgentUsagePayload(BaseModel):
 
 
 def agent_usage(thread_id: str, run_id: str, payload: AgentUsagePayload) -> UsageRecord:
-    """An agent turn's usage. The harness prices an unknown model at $0, so cost is None without a catalog price."""
     return UsageRecord(
         threadId=thread_id,
         runId=run_id,
@@ -74,7 +72,6 @@ def agent_usage(thread_id: str, run_id: str, payload: AgentUsagePayload) -> Usag
 
 
 def voice_usage(thread_id: str, model: str, done: ResponseDone) -> UsageRecord | None:
-    """A voice response's tokens, priced when the catalog has the model; None when the provider reported none."""
     if done.input_tokens is None and done.output_tokens is None:
         return None
     inputs, outputs = done.input_tokens or 0, done.output_tokens or 0
@@ -90,7 +87,6 @@ def voice_usage(thread_id: str, model: str, done: ResponseDone) -> UsageRecord |
 
 
 def log_usage(usage: UsageRecord, what: str) -> None:
-    """One model call's line in the server log: what made it, the model, its tokens and its price."""
     cost = format_cost(usage.costUsd) if usage.costUsd is not None else "unpriced"
     cached = f" cached={usage.cachedTokens}" if usage.cachedTokens else ""
     usage_log.info(
@@ -100,7 +96,6 @@ def log_usage(usage: UsageRecord, what: str) -> None:
     )
 
 
-# Who stores a model call that computer use made on its own (AgentRuns.record_call); None in tests.
 UsageHook = Callable[[UsageRecord], None]
 _usage_hook: UsageHook | None = None
 
@@ -111,8 +106,6 @@ def set_usage_hook(hook: UsageHook | None) -> None:
 
 
 class CallUsage:
-    """The usage events of one model call made outside the harness, added up (a retry that resets the stream starts
-    over), then priced, logged and stored for the run whose tool made it."""
 
     def __init__(self, model: str, what: str) -> None:
         self.model, self.what = model, what
@@ -130,7 +123,6 @@ class CallUsage:
             self.prompt = self.completion = self.reasoning = self.cached = 0
 
     def finish(self) -> UsageRecord | None:
-        """Record the call; None when the provider reported no usage (nothing is guessed)."""
         if not self.seen:
             return None
         priced = model_price(self.model) is not None
@@ -151,25 +143,22 @@ class CallUsage:
         if _usage_hook is not None and usage.threadId:
             try:
                 _usage_hook(usage)
-            except Exception:  # storing a usage row must never fail the call it describes
+            except Exception:
                 usage_log.exception("could not store a model call's usage")
         return usage
 
 
 class UsageList(BaseModel):
-    """Usage records since `since` (epoch seconds), for the usage dialog."""
 
     since: float
     usage: list[UsageRecord]
 
 
 def create_usage_router(storage: Storage) -> APIRouter:
-    """`GET /api/usage`: what voice answers and agent turns used."""
     router = APIRouter(prefix="/api/usage")
 
     @router.get("")
     async def list_usage(days: int = Query(default=30, ge=1, le=RANGE_DAYS_MAX), thread: str | None = None) -> UsageList:
-        """Usage of the last `days` days, for one thread or all of them."""
         since = time.time() - days * DAY_S
         return UsageList(since=since, usage=storage.usage_since(since, thread))
 
@@ -184,7 +173,6 @@ _client: Langfuse | None = None
 
 
 def client() -> Langfuse | None:
-    """The process client, created after env is loaded. Missing keys trace nothing."""
     global _client
     if not enabled():
         return None
@@ -199,13 +187,11 @@ def flush() -> None:
 
 
 def model_name(model: Any) -> str:
-    """The provider model id, without Osmo's namespace prefix."""
     full = getattr(model, "full_id", None) or getattr(model, "id", "")
     return str(full).split(":", 1)[-1]
 
 
 def messages(instructions: str, history: list[tuple[Any, str]], user: str) -> list[dict[str, str]]:
-    """Role-labelled messages, so the session view can connect turns."""
     prior = [{"role": "system", "content": instructions}]
     prior.extend({"role": role, "content": text} for role, text in history if text)
     prior.append({"role": "user", "content": user})
@@ -222,7 +208,6 @@ def turn(
     model: str,
     voice: str,
 ) -> Iterator[Any]:
-    """A `voice-turn` span. Yields None when Langfuse is not configured."""
     langfuse = client()
     if langfuse is None:
         yield None
@@ -249,7 +234,6 @@ def turn(
 
 @contextmanager
 def tool_call(name: str, arguments: dict[str, Any]) -> Iterator[Any]:
-    """A tool observation nested under the active turn. No-op without a turn."""
     langfuse = client()
     if langfuse is None:
         yield None

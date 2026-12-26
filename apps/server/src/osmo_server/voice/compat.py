@@ -76,8 +76,6 @@ def install_realtime_compat(session: RealtimeApiSession) -> None:
     session._handle = MethodType(handle, session)  # type: ignore[method-assign]
 
 
-# Gemini Live documents this endpoint as not supporting thinkingLevel:
-# https://aistudio.google.com/docs/models/gemini-3.8-live
 OMIT_THINKING_LEVEL = frozenset({"gemini-3.8-live"})
 
 _LEVELS = {
@@ -91,12 +89,10 @@ _LEVELS = {
 
 
 def thinking_level(effort: str) -> str:
-    """The Live ``ThinkingLevel`` for a catalog effort, or the uppercased word."""
     return _LEVELS.get(effort.strip().lower(), effort.strip().upper())
 
 
 def normalize_setup(payload: dict[str, Any], model_id: str) -> dict[str, Any]:
-    """Return a copy with any unsupported or lowercase setup level corrected."""
     setup = payload.get("setup")
     if not isinstance(setup, dict):
         return payload
@@ -124,7 +120,6 @@ def normalize_setup(payload: dict[str, Any], model_id: str) -> dict[str, Any]:
 
 
 def install_gemini_live(session: GeminiVoiceSession) -> None:
-    """Rewrite setup frames so Live accepts the session instead of closing it."""
     original = session._send
 
     async def send(_session: Any, payload: dict[str, Any]) -> None:
@@ -134,7 +129,6 @@ def install_gemini_live(session: GeminiVoiceSession) -> None:
 
 
 def install_compat(session: VoiceSession) -> VoiceSession:
-    """`session`, with its provider's fixes installed."""
     if isinstance(session, RealtimeApiSession):
         install_realtime_compat(session)
     elif isinstance(session, GeminiVoiceSession):

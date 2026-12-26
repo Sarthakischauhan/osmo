@@ -9,14 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SubscriptionSignIn } from "./SubscriptionSignIn";
 
-/** One entry of the Osmo server's `GET /providers` (never carries a secret). */
 export const providerInfoSchema = z.object({
   id: z.string(),
   label: z.string(),
   authKinds: z.array(z.enum(["api_key", "oauth"])),
   connected: z.boolean(),
   capabilities: z.array(z.string()).default([]),
-  /** Sign in with a subscription (SuperGrok, ChatGPT, Claude): text only, next to the API key. */
   subscription: z
     .object({ label: z.string(), connected: z.boolean(), capabilities: z.array(z.string()) })
     .nullish(),
@@ -24,8 +22,6 @@ export const providerInfoSchema = z.object({
 export type ProviderInfo = z.infer<typeof providerInfoSchema>;
 export const providersResponseSchema = z.object({ providers: z.array(providerInfoSchema) });
 
-/** What tapping a locked provider chip does: connect an unconnected provider, or explain why a
- *  connected one (or one the server does not know) has nothing to pick. */
 export type LockedProviderAction = { kind: "connect"; provider: ProviderInfo } | { kind: "explain"; message: string };
 
 export function lockedProviderAction(providers: readonly ProviderInfo[], id: string): LockedProviderAction {
@@ -42,13 +38,10 @@ const errorSchema = z.object({ detail: z.string() });
 export interface ConnectProviderDialogProps {
   provider: ProviderInfo | undefined;
   onOpenChange: (open: boolean) => void;
-  /** The server stored a validated key: refresh the registry. */
   onConnected: (provider: ProviderInfo) => void;
-  /** Starts the server's OAuth flow; defaults to navigating to it. */
   startOAuth?: (url: string) => void;
 }
 
-/** "Connect provider": an API key (validated by the server before it is stored) or, where offered, OAuth. */
 export function ConnectProviderDialog({ provider, onOpenChange, onConnected, startOAuth = (url) => window.location.assign(url) }: ConnectProviderDialogProps) {
   const form = useForm<KeyForm>({ resolver: zodResolver(keyFormSchema), defaultValues: { key: "" } });
   const oauth = provider?.authKinds.includes("oauth") === true;

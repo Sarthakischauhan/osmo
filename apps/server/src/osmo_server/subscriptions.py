@@ -37,32 +37,23 @@ from osmo_server.providers import CredentialStore, SubscriptionInfo
 
 log = logging.getLogger("symphony.subscriptions")
 
-# A login must finish within this many seconds (core_ai's device codes last about as long).
 LOGIN_TIMEOUT_S = 600.0
-# A subscription token is refreshed when it has less than this many seconds left.
 REFRESH_MARGIN_S = 120.0
-# How long a paste waits for the login to store its token before answering.
 PASTE_SETTLE_S = 5.0
 ERROR_MAX = 200
 
 LoginKind = Literal["browser", "device", "paste"]
 LoginStatus = Literal["pending", "connected", "failed", "cancelled"]
 
-# The sign-in each provider with a core_ai subscription login offers, by provider id. Subscriptions run background agents.
 SUBSCRIPTIONS: dict[str, str] = {"grok": "Sign in with Grok", "openai": "Sign in with ChatGPT", "anthropic": "Sign in with Claude"}
 SUBSCRIPTION_CAPABILITIES = ["Background agents"]
 
 
 def subscription_id(provider: str) -> str:
-    """The SecretStore id of `provider`'s subscription credential."""
     return f"{provider}-subscription"
 
 
 class SubscriptionStore:
-    """Subscription tokens as core_ai `OAuthToken`s in core_ai's token files, shared with Symphony.
-
-    `legacy` is the CredentialStore Osmo kept them in before (under `<provider>-subscription`): a token found only
-    there is moved to the file on first read."""
 
     def __init__(self, legacy: CredentialStore | None = None) -> None:
         self.legacy = legacy
@@ -83,13 +74,11 @@ class SubscriptionStore:
         oauth_store.save_token(provider, token)
 
     def remove(self, provider: str) -> None:
-        """Sign out: in Symphony as well, since the token is shared."""
         oauth_store.delete_token(provider)
         if self.legacy is not None:
             self.legacy.remove(subscription_id(provider))
 
     def info(self, provider: str) -> SubscriptionInfo | None:
-        """What `GET /providers` says about `provider`'s subscription."""
         if provider not in SUBSCRIPTIONS:
             return None
         connected = self.token(provider) is not None
@@ -97,19 +86,12 @@ class SubscriptionStore:
 
 
 class SubscriptionRefresher:
-    """Refreshes subscription tokens, one refresh per provider at a time.
-
-    Refresh tokens rotate, so two runs must never spend the same one: refreshes take the provider's
-    lock and re-read the stored token first. Sync (core_ai's refresh calls and its providers'
-    `credential_refresher` hook are), so async callers run it in a thread."""
 
     def __init__(self, store: SubscriptionStore, client: httpx.Client | None = None) -> None:
         self.store, self.client = store, client
         self.locks: dict[str, threading.Lock] = {p: threading.Lock() for p in SUBSCRIPTIONS}
 
     def current(self, provider: str, *, rejected: str | None = None) -> OAuthToken | None:
-        """The provider's usable token: refreshed when it is about to expire, or when the provider
-        rejected `rejected` (an access token) and no other refresh has replaced it yet."""
         lock = self.locks.get(provider)
         if lock is None:
             return None
@@ -133,9 +115,6 @@ class SubscriptionRefresher:
             return refreshed
 
 
-# ------------------------------------------------------------------ sign-in
-
-
 @dataclass
 class Login:
     id: str
@@ -147,7 +126,6 @@ class Login:
 
 
 class LoginStarted(BaseModel):
-    """What the browser shows while a login is pending. Never carries a token."""
 
     loginId: str
     kind: LoginKind
@@ -170,7 +148,6 @@ class PasteRequest(BaseModel):
 
 
 def safe_error(exc: BaseException) -> str:
-    """A login failure for the user. core_ai's messages are provider error descriptions, never tokens."""
     if isinstance(exc, LoginCancelled):
         return "Sign-in cancelled"
     if isinstance(exc, TimeoutError):
@@ -182,8 +159,6 @@ StartLogin = Callable[..., LoginFlow]
 
 
 class SubscriptionLogins:
-    """Pending logins by id; at most one per provider (a new one cancels the old: OpenAI's redirect
-    port can serve only one)."""
 
     def __init__(
         self,
@@ -205,7 +180,6 @@ class SubscriptionLogins:
         for login in [entry for entry in self.logins.values() if entry.provider == provider]:
             self.cancel(login)
             self.logins.pop(login.id, None)
-        # The Grok device-code request is a blocking HTTP call.
         flow = await asyncio.to_thread(
             self.starter, provider, open_browser=False, bind_loopback=self.bind_loopback, client=self.client
         )
@@ -226,7 +200,6 @@ class SubscriptionLogins:
                 login.error = safe_error(exc)
                 log.info("%s sign-in ended: %s", login.provider, login.status)
             return
-        # Cancellation or replacement may have happened while the worker returned.
         if login.status != "pending" or self.logins.get(login.id) is not login:
             return
         try:

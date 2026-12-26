@@ -29,12 +29,9 @@ from osmo_server.browser.cdp import BrowserError
 from osmo_server.browser.guard import site_of
 from osmo_server.browser.session import PRESSABLE_KEYS, BrowserSession, clamp, shorten, tidy_text
 
-# What the pilot reads as the app in front: there is one, Osmo's browser (a pid is required, never used).
 BROWSER_APP = {"name": "Osmo browser", "bundle": "", "pid": 1}
-# How much of the page's text a look carries, and how many controls.
 PAGE_TEXT_MAX = 3000
 CONTROLS_MAX = 250
-# The desktop app's key names, as the page's keys (browser/session.py PRESSABLE_KEYS).
 KEYS = {
     "enter": "Enter", "escape": "Escape", "tab": "Tab", "backspace": "Backspace", "space": "Space", "up": "ArrowUp",
     "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight", "pageup": "PageUp", "pagedown": "PageDown",
@@ -50,8 +47,6 @@ Address = Callable[[BrowserSession, str], Awaitable[None]]
 
 
 class PageDesktop:
-    """The thread's browser as the pilot's desktop. `sites` are the sites the run was approved on; `check_address`
-    refuses an address the agent may not open (browser/tools.py: not http(s), denied, or on the local network)."""
 
     def __init__(self, session: BrowserSession, sites: set[str | None], check_address: Address) -> None:
         self.session, self.check_address = session, check_address
@@ -66,9 +61,7 @@ class PageDesktop:
             image, _ = await self.session.screenshot(marks=False)
             return {"image": image}
         if kind == "annotate":
-            return {}  # Nothing to draw on: the user follows the page in the browser widget.
-        # Opening the goal's page is checked by its own address (it may start from a blank page); every other step by
-        # the page it acts on.
+            return {}
         before = await self.allowed_page(acting=kind != "open_url")
         if kind == "click":
             ref = self.ref(action)
@@ -104,7 +97,6 @@ class PageDesktop:
         return {"ok": True, "via": "accessibility"}
 
     async def observe(self) -> dict[str, Any]:
-        """The page as the pilot reads it (computer_use.screen.Observation)."""
         page = await self.session.read_page()
         controls, viewport = await self.session.controls(layout=True)
         width, height = viewport or (1.0, 1.0)
@@ -112,7 +104,7 @@ class PageDesktop:
         for control in controls:
             box = control.get("box")
             if box is None or viewport is None or box[2] < 1 or box[3] < 1:
-                continue  # Not laid out (hidden): nothing to click.
+                continue
             left, top, w, h = box
             state = list(control.get("state", []))
             if control.get("filled"):
@@ -146,14 +138,12 @@ class PageDesktop:
         }
 
     def ref(self, action: dict[str, Any]) -> int | None:
-        """The page's ref for the control the action names ("r123"), or None."""
         ref = action.get("ref")
         if not isinstance(ref, str) or not ref.startswith("r") or not ref[1:].isdigit():
             return None
         return int(ref[1:])
 
     async def allowed_page(self, acting: bool = True) -> str:
-        """The page's address, once it is one this run may act on (`acting`); BrowserError (the run stops) otherwise."""
         session = self.session
         if session.taken_over:
             raise BrowserError("the user has taken over the browser")
@@ -173,7 +163,6 @@ class PageDesktop:
         return url
 
     async def act(self, action: Coroutine[Any, Any, Any], before: str) -> None:
-        """Run a page action; a dialog it opens stops the run (the page waits for the agent's answer)."""
         result = await self.session.perform(action, before, report=False)
         if "dialog" in result:
             raise BrowserError(f"the page opened a {result['dialog'].get('kind', 'dialog')}: answer it with browser_dialog")
@@ -190,7 +179,6 @@ class PageDesktop:
         await self.act(self.session.press(" " if key == "Space" else key, code, key_code), before)
 
     async def leave_if_denied(self) -> None:
-        """After a step: a page on a denied site is left at once (as the browser tools do)."""
         landed = (await self.session.read_page()).url
         if self.session.rules.decide(landed) == "deny":
             await self.session.navigate("about:blank")

@@ -10,7 +10,7 @@ W, H = 2400, 1500
 def ridge(seed, base, amp, rough=0.55, n=9):
     r = random.Random(seed)
     pts = [base + r.uniform(-amp, amp), base + r.uniform(-amp, amp)]
-    for _ in range(n):  # midpoint displacement
+    for _ in range(n):
         nxt, a = [], amp
         for i in range(len(pts) - 1):
             nxt += [pts[i], (pts[i] + pts[i + 1]) / 2 + r.uniform(-a, a)]
@@ -19,7 +19,6 @@ def ridge(seed, base, amp, rough=0.55, n=9):
     return f"M-120,{H} " + " ".join(f"L{i*step-120:.1f},{y:.1f}" for i, y in enumerate(pts)) + f" L{W+120},{H} Z"
 
 def shore(seed):
-    # a wooded spit on the left that slopes into the lake, with ragged tree-line noise
     r = random.Random(seed); pts = []
     for i in range(0, 241):
         x = -120 + i * 7

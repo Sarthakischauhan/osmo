@@ -26,7 +26,7 @@ Packages never import apps, and a workspace imports only what its `package.json`
 
 - **Fix root causes:** Trace a failure to the first wrong decision. Never hide an illegal state with a guard, a retry or a swallowed error; fix every instance of the pattern.
 - **Prove it works:** Verify against the real artifact (run the test or the app, read the actual output, inspect the diff), never from proxies or "it compiles". Say plainly what you could not run, such as anything that needs a real Mac.
-- **No new comments or docstrings:** Types, names, tests and docs carry the contract. If a workaround needs a comment to justify it, fix the code. Leave existing comments alone unless the task changes that line. Model-facing tool descriptions are `description=` strings, not docstrings.
+- **Top-of-file comments only:** Only concise top-of-file module headers are allowed in code; no inline or mid-file comments or docstrings. Types, names, tests and docs carry the contract. Model-facing tool descriptions are `description=` strings, not docstrings.
 - **Delete what nothing uses:** no unused exports kept alive by their own tests, no styles for elements nobody renders, no one-off scripts.
 
 ## Progressive disclosure

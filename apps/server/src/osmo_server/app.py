@@ -86,22 +86,9 @@ from osmo_server.widgets import RenderWidgetTool, UpdateWidgetTool, WidgetBoard
 log = logging.getLogger("symphony")
 
 
-# The voice model does the quick things itself: facts from web_search, notes, the calendar and automations, music
-# and its own voice. Anything long, anything to show on screen and anything on the computer goes to run_agent.
 VOICE_TOOLS = frozenset({"web_search", "set_voice", *VAULT_TOOL_NAMES, *CALENDAR_TOOL_NAMES, *MUSIC_TOOL_NAMES})
-# The background agent does the long things: research, operating the user's computer (through the desktop app of
-# the thread's open socket), browsing the web (forms, multi-step pages) and showing results as widgets. Search,
-# notes and the calendar are on both sides, so a task (or an automation's agent task) can look things up and save
-# what it found. vault_write and automation_create wait for the user's approval in a run as they do in a voice turn
-# (OSMO_APPROVAL_TOOLS). Music and the voice stay the voice model's. The agent may draw on the user's screen
-# (screen_draw: a drawing, diagram or chart over the page, which never touches it); pointing at things there takes the screen
-# reading of its computer subagent.
 SHARED_TOOLS = frozenset({"web_search", *VAULT_TOOL_NAMES, *CALENDAR_TOOL_NAMES})
-# ask_user and update_plan let a run work with the user while it goes (agent/collab.py).
 AGENT_TOOLS = frozenset({"render_widget", "update_widget", "screen_draw", *COLLAB_TOOL_NAMES, *BROWSER_TOOL_NAMES, *GITHUB_TOOL_NAMES, *SHARED_TOOLS})
-# The user's screen is operated only by the computer preset (agent/modes.py): a computer-mode run (run_agent
-# mode="computer"), or the computer subagent a default run spawns for the on-screen part of its task. It also draws
-# there, to point at and explain what it sees.
 COMPUTER_RUN_TOOLS = frozenset({"computer", "screen_draw"})
 DRAW_RUN_TOOLS = frozenset({"screen_draw"})
 
@@ -110,9 +97,7 @@ def osmo_tools(
     settings: Settings, client: httpx.AsyncClient, access: ModelAccess, board: WidgetBoard, browsers: BrowserSessions, vaults: VaultIndex,
     calendar: CalendarStore, scheduler: Scheduler, music: list[Tool], desktops: Desktops | None = None,
 ) -> list[Tool]:
-    """The tools of every category enabled in settings (OSMO_TOOLS)."""
     screen = desktops or Desktops()
-    # One pilot (Jev first) for the user's screen and for pages in Osmo's browser (browser_do).
     pilot = computer_pilot(settings, client, access)
     tools: list[Tool] = [
         ComputerTool(access, screen, settings.desktop_vision_model, pilot),
@@ -132,7 +117,6 @@ def osmo_tools(
 
 
 async def scan_music(library: LocalLibrary) -> None:
-    """Read the music folders once at start (in a worker thread); searches wait for it."""
     try:
         count = await asyncio.to_thread(library.scan)
         log.info("music library: %d tracks", count)
@@ -141,7 +125,6 @@ async def scan_music(library: LocalLibrary) -> None:
 
 
 async def keep_vaults(vaults: VaultIndex) -> None:
-    """Create the vault folders, index what changed since the last start, then reindex on every file change."""
     try:
         await asyncio.to_thread(vaults.ensure_roots)
         changed = await asyncio.to_thread(vaults.sync)
@@ -159,20 +142,12 @@ def osmo_core_config(
     browsers: BrowserSessions, *,
     system_prompt: str | None = None, tool_names: frozenset[str] = AGENT_TOOLS, screen_subagent: bool = False,
 ) -> ServerConfig:
-    """core_server config for agent runs: Osmo's agent tools on the shared registry, and an ApprovalAddon
-    holding each risky tool (OSMO_APPROVAL_TOOLS) for the user.
-    `context_limits` holds known model windows by run model id; core_server's
-    KeepSystemRecentCompactor trims a run to its model's window. A mode's preset passes its own `system_prompt`
-    and `tool_names` (agent/modes.py); the default is the full agent. With `screen_subagent`, runs get
-    `spawn_agent` for the computer subagent (when the computer tool is enabled)."""
     risky = frozenset(settings.approval_tools)
 
     def approvals(context: RunContext) -> ApprovalAddon:
-        # The browser's site rules can let an action through (allow) or make it ask, by the site of the page.
         return ApprovalAddon(broker, context.session_id, risky, policy=BrowserApprovalPolicy(browsers, context.metadata.get(THREAD_ID)))
 
     def run_link(context: RunContext) -> RunLink:
-        # The run's thread (its browser and desktop) and model (what reads the screen unless a vision model is set).
         return RunLink(context.metadata.get(THREAD_ID), context.metadata.get(MODEL_ID))
 
     computer = next((tool for tool in tools if tool.name == "computer"), None)
@@ -191,8 +166,6 @@ def osmo_core_config(
         subagent_factory=subagents if screen_subagent and computer is not None else None,
         tool_result_max_chars=None,
     )
-    # Runs are not capped: no turn, tool-call, runtime or token limit, and tool results are not cut. core_server
-    # types max_turns as a positive int, but the harness reads None as no limit.
     config.max_turns = None  # type: ignore[assignment]
     return config
 
@@ -299,8 +272,6 @@ DRAW_INSTRUCTIONS = """You are Osmo's illustrator. The voice assistant is answer
 
 
 def open_secret_store(settings: Settings, keychain: Keychain | None = None) -> SecretStore:
-    """The SecretStore named by OSMO_SECRET_STORE: the Fernet file (the default, its key in the OS `keychain` when
-    there is one) or Infisical."""
     if settings.secret_store == "file":
         return FileSecretStore(settings.credentials_file, settings.credentials_key, keychain)
     if settings.infisical is None:
@@ -318,8 +289,6 @@ def create_app(
     context_limits: Mapping[str, int] | None = None,
     keychain: Keychain | None = None,
 ) -> FastAPI:
-    # The OS keychain (macOS Keychain, Windows Credential Manager, Secret Service) when this machine has one; where
-    # it has none, an encrypted file beside the credentials (or memory, when they are kept in memory).
     os_store = keychain if keychain is not None else (os_keychain() if settings.keychain else None)
     if settings.credentials_file is None:
         secrets_keychain: Keychain = os_store if os_store is not None else MemoryKeychain()
@@ -329,7 +298,6 @@ def create_app(
     credentials = CredentialStore(secret_store or open_secret_store(settings, os_store))
     credentials.migrate()
     refresher = TokenRefresher(credentials, http_client, settings.oauth_clients)
-    # core_ai's OAuth calls are sync: subscription logins and refreshes use this client, in threads.
     oauth_client = oauth_http_client or httpx.Client(timeout=30.0)
     subscription_store = SubscriptionStore(credentials)
     subscriptions = SubscriptionRefresher(subscription_store, oauth_client)
@@ -345,7 +313,6 @@ def create_app(
     )
     vaults = VaultIndex(settings.vaults, settings.vault_index_file)
     calendar = CalendarStore(settings.database_file)
-    # It fires automations on the calendar's clock; their agent tasks are runs of `agents`, set below.
     scheduler = Scheduler(calendar, vaults, settings.timezone)
     library = LocalLibrary(settings.music_dirs)
     spotify = SpotifyAccount(settings.spotify_client_id, credentials, http_client, storage=storage)
@@ -371,7 +338,6 @@ def create_app(
     )
 
     scheduler.agent = agents
-    # The model calls computer use makes on its own are stored and tallied with their run.
     observability.set_usage_hook(agents.record_call)
     agents.finished.append(scheduler.settle)
 
@@ -380,17 +346,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if settings.browser_path is not None:
-            # A server that was killed could not close its browsers: remove what it left behind.
             reap_stale(settings.browser_profile)
         browsing = settings.browser_path is not None or settings.browser_connect is not None
         idle_watch = asyncio.create_task(browsers.watch_idle()) if browsing else None
-        # Runs do not outlive their server: those the previous one left live are interrupted.
         agents.interrupt_leftovers()
-        # Automation tasks that ended (or were given up) while the server was down are settled on their automation.
         scheduler.reconcile()
-        # The vaults: make the folders, bring the index up to date in a worker thread, then follow file changes.
         vault_watch = asyncio.create_task(keep_vaults(vaults))
-        # Automations: the scheduler runs as long as the server does (the desktop keeps it up from the tray).
         schedule = asyncio.create_task(scheduler.run_forever())
         music_scan = asyncio.create_task(scan_music(library))
         yield
@@ -410,7 +371,6 @@ def create_app(
 
     app = FastAPI(title="osmo-server", lifespan=lifespan)
     install_middlewares(app, core_config, prefix="/api")
-    # Added last, so it runs first: nothing (CORS preflights included) reaches a route from another host or site.
     app.add_middleware(LocalAccess, hosts=settings.allowed_hosts, token=settings.app_token)
     app.state.app_token = settings.app_token
     app.include_router(create_router(core_config, run_backend=backend, prefix="/api"))
@@ -428,13 +388,11 @@ def create_app(
 
     @app.get("/voice-models")
     async def voice_models() -> ModelsEvent:
-        """The picker's models before any socket is open (the same payload as the `models` event)."""
         models = access.models()
         return ModelsEvent(models=list(models), selection=default_selection(models, settings.voice))
 
     @app.get("/voice-preview")
     async def voice_preview(request: Request, model: str = "", voice: str = "") -> Response:
-        """A cached ~2 s PCM16 mono sample of `voice` on `model`; same checks as the `voice.preview` event."""
         refused = preview_error(access.models(), model, voice)
         if refused is not None:
             return Response(refused, status_code=400, media_type="text/plain")
@@ -442,14 +400,13 @@ def create_app(
             return Response("too many previews; try again in a few seconds", status_code=429, media_type="text/plain")
         try:
             audio = await previews.get(model, voice)
-        except Exception as exc:  # reported to the caller, never fatal to the server
+        except Exception as exc:
             log.warning("voice preview %s/%s failed: %s", model, voice, exc)
             return Response(f"preview failed: {exc}", status_code=502, media_type="text/plain")
         return Response(audio, media_type=f"audio/L16;rate={PREVIEW_SAMPLE_RATE};channels=1")
 
     @app.websocket("/ws")
     async def osmo_socket(websocket: WebSocket) -> None:
-        # The desktop app offers `osmo` beside the subprotocol carrying its token; a client that offers one must get one back.
         offered = socket_protocols(websocket.headers)
         await websocket.accept(subprotocol=SOCKET_PROTOCOL if SOCKET_PROTOCOL in offered else None)
         bridge = VoiceBridge(

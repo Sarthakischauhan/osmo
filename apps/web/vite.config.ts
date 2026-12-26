@@ -8,12 +8,7 @@ import { defineConfig, type Plugin } from "vite";
 
 const http = process.env.SYMPHONY_HTTP_URL ?? "http://127.0.0.1:8787";
 
-/** Bundle Silero and ONNX WASM locally so packaged Electron works without a CDN.
- * Development serves the same assets from node_modules on the same origin.
- */
 function localVadAssets(): Plugin {
-  // Bun can install dependencies under a workspace's node_modules instead of hoisting.
-  // Resolve from the composer package that actually declares these dependencies.
   const fromComposer = createRequire(fileURLToPath(new URL("../../packages/composer/package.json", import.meta.url)));
   function assetDir(module: string, test: (name: string) => boolean): string {
     let directory = path.dirname(fromComposer.resolve(module));
@@ -54,7 +49,6 @@ function localVadAssets(): Plugin {
   };
 }
 
-// In dev, /ws is proxied to the Osmo server; in production the server serves this build.
 export default defineConfig({
   plugins: [react(), tailwindcss(), localVadAssets()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },

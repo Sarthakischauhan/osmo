@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-/** Whether the user asked for reduced motion; follows the media query live. */
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {

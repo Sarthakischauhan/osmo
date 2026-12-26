@@ -17,14 +17,12 @@ export interface AgentModelDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   providers: readonly ProviderInfo[];
-  /** Refresh provider status after a sign-in or sign-out. */
   onCredentialsChanged: () => void;
   onConnectKey: (provider: ProviderInfo) => void;
   desktop: ReturnType<typeof useDesktopSupport>;
   onChanged?: (state: AgentModelState) => void;
 }
 
-/** Dedicated background-agent settings: credentials and model are configured independently of voice. */
 export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsChanged, onConnectKey, onChanged, desktop }: AgentModelDialogProps) {
   const api = useRef(agentModelApi()).current;
   const [state, setState] = useState<AgentModelState>();
@@ -33,7 +31,6 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
   const [pickerOpen, setPickerOpen] = useState(false);
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
-  // Only the newest request's answer is shown: a load that started before a choice must not put the old model back.
   const latest = useRef(0);
   const refreshModel = useCallback(async () => {
     const id = ++latest.current;
@@ -49,7 +46,6 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
     }
   }, [api]);
 
-  // Re-query after provider state changes as well as when opening the screen.
   useEffect(() => {
     if (open) void refreshModel();
   }, [open, providers, refreshModel]);
@@ -141,7 +137,6 @@ export function AgentModelDialog({ open, onOpenChange, providers, onCredentialsC
   );
 }
 
-/** What Osmo's model calls cost lately: the total, voice and tasks, by model, and the latest tasks. */
 export function SpendSection({ spend }: { spend: Spend }) {
   return (
     <section className="osmo-agent-section" aria-label="Usage and cost">

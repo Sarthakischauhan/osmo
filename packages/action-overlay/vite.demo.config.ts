@@ -9,7 +9,6 @@ const packageDir = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
   root: `${packageDir}demo`,
   base: "./",
-  // The demo imports ../src directly; `three` then resolves from this package's node_modules.
   resolve: { dedupe: ["three"] },
   server: { host: "127.0.0.1", port: 4174, fs: { allow: [packageDir] } },
   preview: { host: "127.0.0.1", port: 4174 },

@@ -16,30 +16,24 @@ export const ORIGIN = 'http://127.0.0.1:8787';
 const DEBUG_PORT = 9333;
 const TIMEOUT_MS = Number(process.env.OSMO_SMOKE_TIMEOUT_MS ?? 180_000);
 
-/** The windows runApp opens, by the URL each loads. */
 export const WINDOWS = { workspace: `${ORIGIN}/`, orb: `${ORIGIN}/#orb`, audio: `${ORIGIN}/#audio`, overlay: `${ORIGIN}/#overlay` };
 
 const loaded = "document.readyState === 'complete'";
 const rendered = "(document.getElementById('root')?.childElementCount ?? 0) > 0";
-/** What each window must show once it is up: an expression evaluated in its page. */
 export const READY = {
   workspace: `${loaded} && window.osmoDesktop !== undefined && ${rendered}`,
   orb: `${loaded} && window.osmoDesktop !== undefined && document.documentElement.classList.contains('osmo-orb-window') && ${rendered}`,
   audio: `${loaded} && window.osmoAudio !== undefined`,
-  // OverlayApp sets data-overlay once its renderer is created: 'webgl', or 'unsupported' with no WebGL.
   overlay: `${loaded} && window.osmoOverlay !== undefined && document.documentElement.classList.contains('osmo-overlay-window') && ['webgl', 'unsupported'].includes(document.documentElement.dataset.overlay)`,
 };
 
-/** What to log of a window once it is up: an expression evaluated in its page. */
 export const REPORT = { overlay: 'document.documentElement.dataset.overlay' };
 
-/** The DevTools page target of each window, or the names of the windows that have none yet. */
 export function findWindows(targets) {
   const pages = targets.filter(target => target.type === 'page');
   const found = {};
   const missing = [];
   for (const [name, url] of Object.entries(WINDOWS)) {
-    // The audio window may carry ?debugAudio=1 before its hash.
     const page = pages.find(target => target.url === url || (name === 'audio' && target.url.startsWith(`${ORIGIN}/?`) && target.url.endsWith('#audio')));
     if (page) found[name] = page; else missing.push(name);
   }
@@ -61,7 +55,6 @@ async function until(what, deadline, check) {
   throw new Error(`Timed out waiting for ${what} (last error: ${last})`);
 }
 
-/** Evaluate an expression in a page over its DevTools WebSocket. */
 function evaluate(webSocketDebuggerUrl, expression) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(webSocketDebuggerUrl);
@@ -81,7 +74,6 @@ function evaluate(webSocketDebuggerUrl, expression) {
 
 async function smoke(executable) {
   const token = randomBytes(32).toString('hex');
-  // No OSMO_DESKTOP_URL: the app starts and trusts its own bundled server, as it does for a user.
   const { OSMO_DESKTOP_URL: _external, ...env } = process.env;
   const app = spawn(executable, [`--remote-debugging-port=${DEBUG_PORT}`, '--remote-allow-origins=*'], {
     env: { ...env, OSMO_DESKTOP_TOKEN: token },

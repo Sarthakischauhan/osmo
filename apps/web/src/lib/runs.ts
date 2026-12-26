@@ -2,27 +2,19 @@ import { type AgentPlanStep, type AgentRunStatus, type ServerEvent, agentPlanSte
 import { z } from "zod";
 import { type AgentRun, agentRunSchema } from "./threads";
 
-/** Background agent runs (Symphony, via `run_agent`) as the home screen's Running list shows them. */
 export interface RunView {
   runId: string;
-  /** The thread that started it; known once `GET /api/runs` lists it. */
   threadId: string | undefined;
   task: string;
   status: AgentRunStatus;
-  /** The latest step the agent started (its tool activity), if any. */
   phase: string | undefined;
-  /** Streamed reasoning tokens from the agent model, if any. */
   reasoning?: string;
-  /** How many steps it has started so far. */
   steps: number;
   result: string | undefined;
   startedAt: number;
-  /** When it finished (completed, failed or cancelled), ms. */
   endedAt: number | undefined;
   approvalId: string | undefined;
-  /** The steps the agent showed with `update_plan`, if any. */
   plan?: AgentPlanStep[];
-  /** The question it waits on the user for (`ask_user`), if any. */
   question?: RunQuestion;
 }
 
@@ -30,13 +22,11 @@ export interface RunQuestion {
   requestId: string;
   question: string;
   choices: string[];
-  /** "handoff" when the task waits for the user to do a step in the browser (a site's bot check, a sign-in). */
   kind?: "question" | "handoff";
 }
 
 export type Runs = Record<string, RunView>;
 
-/** Completed runs stay in Running this long before they move to Recent. */
 export const COMPLETED_LINGER_MS = 120_000;
 
 const FINISHED: ReadonlySet<AgentRunStatus> = new Set(["completed", "failed", "cancelled"]);
@@ -63,20 +53,17 @@ export const runListSchema = z.object({
   runs: z.array(agentRunSchema),
   approvals: z.array(approvalRequestSchema),
   phases: z.record(z.string()).default({}),
-  // Older servers send neither.
   questions: z.array(runQuestionSchema).default([]),
   plans: z.record(z.array(agentPlanStepSchema)).default({}),
 });
 export type RunList = z.infer<typeof runListSchema>;
 
-/** Every thread's live runs, and those finished since `since` (ms), from `GET /api/runs`. */
 export async function fetchRuns(since: number, fetcher: typeof fetch = fetch): Promise<RunList> {
   const response = await fetcher(`/api/runs?since=${since / 1000}`);
   if (!response.ok) throw new Error(`GET /api/runs answered ${response.status}`);
   return runListSchema.parse(await response.json());
 }
 
-/** Start a background task on an existing thread. */
 export async function startTask(threadId: string, task: string, fetcher: typeof fetch = fetch): Promise<AgentRun> {
   const response = await fetcher("/api/runs/start/task", {
     method: "POST",
@@ -91,18 +78,15 @@ export async function startTask(threadId: string, task: string, fetcher: typeof 
   return agentRunSchema.parse(await response.json());
 }
 
-/** Stop a background task. */
 export async function stopTask(runId: string, fetcher: typeof fetch = fetch): Promise<void> {
   const response = await fetcher(`/api/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" });
   if (!response.ok) throw new Error("Could not stop task.");
 }
 
-/** Send a running task a note: it reads it at its next step (a correction, a detail, a new constraint). */
 export async function sendNote(runId: string, text: string, fetcher: typeof fetch = fetch): Promise<void> {
   await postText(`/api/runs/${encodeURIComponent(runId)}/message`, text, "That task is not running any more.", fetcher);
 }
 
-/** Answer the question a task asked. */
 export async function replyToRun(runId: string, text: string, fetcher: typeof fetch = fetch): Promise<void> {
   await postText(`/api/runs/${encodeURIComponent(runId)}/reply`, text, "That question was already answered.", fetcher);
 }
@@ -113,7 +97,6 @@ async function postText(url: string, text: string, gone: string, fetcher: typeof
   if (!response.ok) throw new Error(`Could not send it (${response.status}).`);
 }
 
-/** The server's list folded into what the socket's events built (which know the step count). */
 export function mergeListed(runs: Runs, listed: Pick<RunList, "runs" | "approvals"> & Partial<Pick<RunList, "questions" | "plans">>): Runs {
   const asking = new Map(listed.approvals.map((approval) => [approval.runId, approval.approvalId]));
   const questions = new Map((listed.questions ?? []).map((question) => [question.runId, question]));
@@ -154,7 +137,6 @@ export function reduceRuns(runs: Runs, event: ServerEvent, now: number): Runs {
       const previous = runs[event.runId];
       const phase = event.phase ?? undefined;
       const reasoning = event.reasoning ? (previous?.reasoning ?? "") + event.reasoning : previous?.reasoning;
-      // The server reports each tool the agent starts as a running update with its phase.
       const newStep = phase !== undefined && event.status === "running";
       const next: RunView = {
         runId: event.runId,
@@ -169,7 +151,6 @@ export function reduceRuns(runs: Runs, event: ServerEvent, now: number): Runs {
         endedAt: FINISHED.has(event.status) ? (previous?.endedAt ?? now) : undefined,
         approvalId: event.status === "waiting_approval" ? previous?.approvalId : undefined,
         ...(previous?.plan ? { plan: previous.plan } : {}),
-        // A finished run asks nothing any more.
         ...(previous?.question && !FINISHED.has(event.status) ? { question: previous.question } : {}),
       };
       return { ...runs, [event.runId]: next };
@@ -202,7 +183,6 @@ export function reduceRuns(runs: Runs, event: ServerEvent, now: number): Runs {
   }
 }
 
-/** The Running list: live runs, failures, and completed runs for two minutes after they finish. */
 export function visibleRuns(runs: Runs, now: number): RunView[] {
   return Object.values(runs)
     .filter((run) => {
@@ -213,7 +193,6 @@ export function visibleRuns(runs: Runs, now: number): RunView[] {
     .sort((a, b) => a.startedAt - b.startedAt);
 }
 
-/** mm:ss since `from` (to `to`). */
 export function elapsed(from: number, to: number): string {
   const seconds = Math.max(0, Math.floor((to - from) / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;

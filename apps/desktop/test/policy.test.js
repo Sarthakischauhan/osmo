@@ -43,7 +43,6 @@ test('click, type, key and scroll may name their target with a short label; a sc
     { action: 'scroll', amount: -3, label: 'the results list' }, { action: 'click', x: 0, y: 1, label: 'x'.repeat(200) },
     { action: 'click', x: 0, y: 0, label: 'Réglages — « Envoyer »' },
   ]) assert.deepEqual(validateAction(action), action);
-  // A label is only shown: one the overlay can't show is cleaned or dropped, and never fails the click.
   const cleaned = [['two\nlines', 'two lines'], ['tab\there', 'tab here'], ['bell\u0007', 'bell'], ['del\u007f', 'del'], ['c1\u0085', 'c1'], ['line\u2028sep', 'line sep'],
     ['x'.repeat(201), 'x'.repeat(200)], ['🙂'.repeat(201), '🙂'.repeat(200)], ['x'.repeat(199) + '🙂', 'x'.repeat(199) + '🙂']];
   for (const [label, shown] of cleaned) {
@@ -85,10 +84,8 @@ test('the agent may draw on the screen (annotate): a plain object of a known kin
     { kind: 'arrow', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }, { kind: 'sketch', strokes: [] }, { kind: 'svg', code: '<svg/>' },
     { kind: 'diagram', nodes: [] }, { kind: 'chart', chart: 'bar', series: [] },
   ]) assert.deepEqual(validateAction({ action: 'annotate', annotation }), { action: 'annotate', annotation });
-  // The overlay package's own kinds (main cannot import its TypeScript).
   const source = readFileSync(new URL('../../../packages/action-overlay/src/desktop.ts', import.meta.url), 'utf8');
   assert.deepEqual(ANNOTATION_KINDS, [...source.match(/ANNOTATION_KINDS = \[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map(match => match[1]));
-  // The rest is the overlay's to parse: here only the shape, since nothing it holds reaches input.
   for (const annotation of [undefined, null, 'point', [{ kind: 'point' }], {}, { kind: 'exec' }, { kind: 'Point' }, new Date(), Object.create({ kind: 'point' })]) {
     assert.throws(() => validateAction({ action: 'annotate', annotation }), /Invalid annotation/, String(annotation));
   }

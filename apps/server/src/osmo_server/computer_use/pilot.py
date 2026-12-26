@@ -32,29 +32,20 @@ from osmo_server.computer_use.stream import ScreenStream
 
 Status = Literal["done", "blocked", "unsure", "needs_confirmation", "paused_by_user", "stuck", "limit", "error"]
 
-# How often the screen is read while it settles, and for how long at most after each kind of step.
 POLL_S = 0.15
-# A page opened by its address only waits for the browser to come forward and start drawing it: a page with a video
-# or an animation never goes still.
 SETTLE_S: dict[str, float] = {"open": 5.0, "open_url": 2.5, "click": 1.5, "key": 1.5, "type": 1.0, "scroll": 0.8}
-# What a `wait` step waits (with a stream: at most this, until the screen goes still).
 WAIT_S = 1.0
-# The review window before a confirmed step that sends, buys, deletes or posts.
 REVIEW_S = 3.0
-# The desktop app's refusal when the front app changed (apps/desktop/src/input.py).
 SCREEN_CHANGED = "The screen changed"
 
 
 class Desktop(Protocol):
-    """Where actions run: the desktop app's socket (agent.computer.DesktopSession), or a fake in tests. A desktop that
-    streams the screen also has `stream` (a ScreenStream); the pilot finds it with getattr."""
 
     async def request(self, action: dict[str, Any]) -> dict[str, Any]: ...
 
 
 @dataclass
 class Limits:
-    """Bounds on one run: decisions, actions, seconds, and the same step in a row."""
 
     decisions: int = 60
     actions: int = 40
@@ -69,7 +60,6 @@ class StepReport:
     ms: int
     ok: bool = True
     error: str = ""
-    # How the desktop did it, when it says: "accessibility" (pressed or filled the control itself, no pointer).
     via: str = ""
 
 
@@ -81,11 +71,9 @@ class Outcome:
     window: str = ""
     seconds: float = 0.0
     steps: list[StepReport] = field(default_factory=list)
-    # Whether the screen stream was watched (False: the pilot polled the controls).
     streamed: bool = False
 
     def report(self) -> dict[str, Any]:
-        """What the agent gets back."""
         return {
             "status": self.status,
             "summary": self.summary,
@@ -104,7 +92,6 @@ class Outcome:
 
 @dataclass
 class PlanOutcome:
-    """A plan's run: each goal's outcome in order, up to the first that was not done, and the goals left after it."""
 
     goals: list[tuple[Goal, Outcome]]
     left: list[Goal]
@@ -152,11 +139,9 @@ class Pilot:
 
     @property
     def fast(self) -> bool:
-        """Whether a driver decides steps without a model call (Jev): then a computer run starts on the pilot."""
         return any(getattr(driver, "name", "") == "jev" for driver in self.drivers)
 
     async def run_plan(self, desktop: Desktop, goals: Sequence[Goal], *, confirmed: bool = False) -> PlanOutcome:
-        """Each goal in turn, until one is not done. `confirmed` covers the plan's consequential steps."""
         results: list[tuple[Goal, Outcome]] = []
         for index, goal in enumerate(goals):
             outcome = await self.run(desktop, goal, confirmed=confirmed, earlier=[done.goal for done, _ in results])
@@ -169,7 +154,6 @@ class Pilot:
         started = self.clock()
         stream = watching(desktop)
         steps: list[StepReport] = []
-        # What the drivers read as "done so far": the plan's earlier goals, then this goal's steps.
         history: list[str] = [f"earlier goal done: {text}" for text in list(earlier)[-3:]]
         decisions = actions = 0
         last_move: tuple[Any, ...] | None = None
@@ -177,8 +161,6 @@ class Pilot:
         acted_at = started
         screen = await look(desktop)
         before = screen
-        # The first step needs no decision when the goal names the page or the app: open it straight away (one desktop
-        # request), so a "take me to ..." goal is one step and one check, not a shortcut, typing and Enter.
         opening = first_step(goal, screen)
         if opening is not None:
             did = opening.describe(screen)
@@ -219,7 +201,6 @@ class Pilot:
                 steps.append(StepReport("found no way forward", decision.driver, ms))
                 return outcome("blocked", decision.note or "The goal cannot be reached from this screen")
             did = decision.describe(screen)
-            # The user may have taken the mouse while the step was decided: theirs wins, the step is dropped.
             if stream is not None and stream.user_since(started):
                 return outcome("paused_by_user", f"The user moved the pointer, so the screen is theirs now; this was not done: {did}")
             if decision.consequential:
@@ -253,7 +234,6 @@ class Pilot:
                     if not str(exc).startswith(SCREEN_CHANGED):
                         steps.append(StepReport(did, decision.driver, ms, ok=False, error=str(exc)))
                         return outcome("error", str(exc))
-                    # The user (or the system) brought another app forward: nothing was done; look again.
                     steps.append(StepReport(did, decision.driver, ms, ok=False, error="the screen changed first"))
                     history.append(f"did not {did}: another app came forward")
                     screen = await look(desktop)
@@ -264,8 +244,6 @@ class Pilot:
 
     @staticmethod
     def watch(stream: ScreenStream | None, screen: Observation, before: Observation, acted_at: float, steps: Sequence[StepReport]) -> None:
-        """What the stream says about this look: whether the screen is still moving, and whether the last step changed
-        it (pixels or controls), or only its pixels."""
         if stream is None:
             return
         screen.moving = stream.moving()
@@ -278,13 +256,11 @@ class Pilot:
     async def decide(
         self, desktop: Desktop, goal: Goal, screen: Observation, history: Sequence[str], stream: ScreenStream | None = None, since: float = 0.0
     ) -> Decision:
-        """The first driver's decision that is sure; each unsure driver hands over to the next."""
         reasons = []
         for driver in self.drivers:
             if screen.image is None and driver.wants_image(screen):
                 frame = stream.now() if stream is not None else None
                 if stream is not None and frame is not None:
-                    # The stream already has the screen: no screenshot round trip, and the clip shows the last step.
                     screen.image = frame.image
                     screen.clip = [item.image for item in stream.clip(since)]
                 else:
@@ -296,8 +272,6 @@ class Pilot:
         raise Unsure("; ".join(reasons))
 
     async def review(self, desktop: Desktop, stream: ScreenStream | None, screen: Observation, decision: Decision, did: str) -> bool:
-        """The review window before a confirmed consequential step: a countdown by the target on the overlay, then
-        True; False when the user moved the pointer during it."""
         if self.review_s <= 0:
             return True
         element = screen.element(decision.target) if decision.target else None
@@ -307,7 +281,7 @@ class Pilot:
         try:
             await desktop.request({"action": "annotate", "annotation": {"kind": "point", "x": x, "y": y, "label": label, "holdMs": int(self.review_s * 1000)}})
         except RuntimeError:
-            pass  # No overlay: the window still runs; the user just does not see the countdown.
+            pass
         while (left := self.review_s - (self.clock() - opened)) > 1e-6:
             if stream is not None and stream.user_since(opened):
                 return False
@@ -315,10 +289,8 @@ class Pilot:
         return not (stream is not None and stream.user_since(opened))
 
     async def settle(self, desktop: Desktop, before: Observation, decision: Decision, stream: ScreenStream | None = None, acted_at: float = 0.0) -> Observation:
-        """The screen once it stops changing after `decision`, or as it is when the cap runs out."""
         cap = SETTLE_S.get("open_url" if decision.op == "open" and decision.url else decision.op, 0.0)
         if stream is not None and stream.live:
-            # Watch the pixels go still, then read the controls once.
             await stream.still(cap, acted_at, self.sleep)
             return await look(desktop)
         deadline = self.clock() + cap
@@ -336,7 +308,6 @@ class Pilot:
 
 
 async def carry_out(desktop: Desktop, decision: Decision, screen: Observation) -> str:
-    """Send the desktop the requests for `decision`, in order; how the last one was done (`via`), when it says."""
     via = ""
     for request in requests_for(decision, screen):
         result = await desktop.request(request)
@@ -345,8 +316,6 @@ async def carry_out(desktop: Desktop, decision: Decision, screen: Observation) -
 
 
 def first_step(goal: Goal, screen: Observation) -> Decision | None:
-    """The step a goal starts with whatever is on screen: its page opened, or its app brought forward when another app
-    is in front. None when it names neither, or its app is already in front."""
     if goal.url:
         return Decision(op="open", driver="pilot", url=goal.url)
     if goal.app and goal.app.strip().casefold() != screen.app.name.strip().casefold():
@@ -355,7 +324,6 @@ def first_step(goal: Goal, screen: Observation) -> Decision | None:
 
 
 def watching(desktop: Desktop) -> ScreenStream | None:
-    """The desktop's screen stream when frames are arriving, else None (the pilot polls instead)."""
     stream = getattr(desktop, "stream", None)
     return stream if isinstance(stream, ScreenStream) and stream.live else None
 

@@ -36,7 +36,6 @@ def next_event(ws: WebSocketTestSession, event_type: str) -> dict[str, Any]:
 
 
 def heard(ws: WebSocketTestSession) -> dict[str, Any]:
-    """The user's final transcript, past the empty bubble opened when their speech stopped."""
     while True:
         event = next_event(ws, "transcript.delta")
         if event["role"] == "user" and event.get("final"):
@@ -46,21 +45,16 @@ def heard(ws: WebSocketTestSession) -> dict[str, Any]:
 def start(ws: WebSocketTestSession, grok: FakeGrok) -> dict[str, Any]:
     ws.send_text(json.dumps({"type": "session.start", "voice": "eve"}))
     assert next_event(ws, "state")["state"] == "listening"
-    # session.start reports the pick it applied.
     assert next_event(ws, "voice.configured")["selection"]["voice"] == "eve"
     return grok.next_of("session.update")
 
 
 def say(grok: FakeGrok, text: str) -> None:
-    """The user finishes an utterance; the bridge runs it as a harness turn. With server VAD the
-    session already heard it and is answering, so the turn's model call sends nothing upstream."""
     grok.send({"type": "input_audio_buffer.speech_stopped"})
     grok.send({"type": "conversation.item.input_audio_transcription.completed", "item_id": "u", "transcript": text})
 
 
 def asked(grok: FakeGrok) -> str:
-    """A typed turn's model call (a widget tap, or history replayed on a fresh session): the
-    user message it adds, then the response it asks for."""
     item = grok.next_of("conversation.item.create")["item"]
     grok.next_of("response.create")
     text: str = item["content"][0]["text"]
@@ -82,7 +76,6 @@ def call(grok: FakeGrok, name: str, args: dict[str, Any], call_id: str, response
 
 
 def tool_output(grok: FakeGrok) -> dict[str, Any]:
-    """The harness ran the tool and hands its result back to the voice session for the next response."""
     item = grok.next_of("conversation.item.create")["item"]
     assert item["type"] == "function_call_output"
     grok.next_of("response.create")
@@ -124,7 +117,6 @@ def test_session_start_configures_grok_server_side(client: TestClient, grok: Fak
 
 
 def test_the_first_utterance_names_the_thread(client: TestClient, grok: FakeGrok) -> None:
-    """The chat shell's thread takes its title from the conversation, not the default."""
     with client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "session.start", "voice": "eve"}))
         opened = next_event(ws, "thread")["thread"]
@@ -135,7 +127,6 @@ def test_the_first_utterance_names_the_thread(client: TestClient, grok: FakeGrok
         assert renamed["id"] == opened["id"]
         assert renamed["title"] == "Weather this weekend in Palo Alto"
         say(grok, "And Sunday?")
-        # A later line does not replace a title taken from the conversation.
         assert heard(ws)["text"] == "And Sunday?"
 
 
@@ -166,7 +157,6 @@ def test_grok_string_status_details_does_not_discard_tool_calls(client: TestClie
 
 
 def test_the_voice_model_cannot_draw_widgets(client: TestClient, grok: FakeGrok) -> None:
-    """Widgets are the background agent's: the voice model's render_widget call is an unknown tool."""
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
         say(grok, "show me")
@@ -189,7 +179,6 @@ def test_realtime_reasoning_deltas_are_streamed_to_the_browser(client: TestClien
 
 
 def test_a_model_switch_replays_the_thread(client: TestClient, grok: FakeGrok) -> None:
-    """History lives in the stored thread: a new voice session on another model is seeded from it."""
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
         say(grok, "show me")
@@ -205,7 +194,6 @@ def test_a_model_switch_replays_the_thread(client: TestClient, grok: FakeGrok) -
 
 
 def replayed_entry(item: dict[str, Any]) -> tuple[str, str]:
-    """A replayed item as (role or tool item type, text / tool name / call id)."""
     if item["type"] == "function_call":
         return "function_call", item["name"]
     if item["type"] == "function_call_output":
@@ -226,7 +214,7 @@ def test_barge_in_cancels_the_turn_and_drops_its_late_audio(client: TestClient, 
         grok.send({"type": "input_audio_buffer.speech_started", "item_id": "u1"})
         assert next_event(ws, "state") == {"type": "state", "state": "listening", "detail": "barge-in"}
         grok.next_of("response.cancel")
-        grok.send(b"\x20\x00" * 4)  # late audio of the cancelled response
+        grok.send(b"\x20\x00" * 4)
         grok.send({"type": "response.output_audio_transcript.delta", "response_id": "r1", "delta": "stale"})
         grok.send({"type": "response.done", "response": {"id": "r1", "status": "cancelled"}})
 
@@ -254,7 +242,6 @@ def test_barge_in_recovers_when_cancelled_response_never_finishes(client: TestCl
         grok.send({"type": "input_audio_buffer.speech_started"})
         assert next_event(ws, "state")["detail"] == "barge-in"
         grok.next_of("response.cancel")
-        # Some providers never send response.done for the cancelled response.
         say(grok, "next question")
         answer(grok, "Next answer", "r2")
         assert heard(ws)["text"] == "next question"
@@ -275,8 +262,6 @@ def test_interrupt_cancels_the_active_response(client: TestClient, grok: FakeGro
 
 
 def test_a_transcript_landing_mid_answer_stays_above_it(client: TestClient, grok: FakeGrok) -> None:
-    """Transcription finishes after the answer has started: the utterance's bubble opened when
-    speech stopped holds its place, and the thread stores the utterance before the answer."""
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
         grok.send({"type": "input_audio_buffer.speech_stopped"})
@@ -298,7 +283,6 @@ def test_a_transcript_landing_mid_answer_stays_above_it(client: TestClient, grok
 def test_empty_transcript_cancels_instead_of_running_a_turn(client: TestClient, grok: FakeGrok) -> None:
     with client.websocket_connect("/ws") as ws:
         start(ws, grok)
-        # Server VAD answers the committed noise before its (empty) transcript arrives.
         grok.send({"type": "input_audio_buffer.speech_stopped"})
         grok.send({"type": "response.created", "response": {"id": "r1"}})
         grok.send({"type": "conversation.item.input_audio_transcription.completed", "item_id": "u", "transcript": "   "})
@@ -341,7 +325,6 @@ def test_desktop_token_is_echoed_only_to_its_holder(grok: FakeGrok) -> None:
 def test_a_malformed_client_event_is_logged_without_what_was_typed(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING)
     with client.websocket_connect("/ws") as ws:
-        # A browser.key without its `code`: pydantic's error would carry the whole event, the typed key included.
         ws.send_text(json.dumps({"type": "browser.key", "id": "w1", "key": "hunter2-secret", "keyCode": 65}))
         ws.send_text(json.dumps({"type": "browser.key", "id": "w1", "key": "hunter2-secret", "code": "KeyA", "keyCode": -1}))
     deadline = time.monotonic() + 2

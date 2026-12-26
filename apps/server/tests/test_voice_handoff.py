@@ -38,8 +38,6 @@ from osmo_server.voice.bridge import REPLAY_MAX, REPLAY_WINDOW_S, recent_message
 from osmo_server.voice.turns import announced
 from osmo_server.widgets import WidgetBoard
 
-# ------------------------------------------------------------------ wording
-
 
 def test_the_voice_model_is_never_told_to_announce_an_agent() -> None:
     lowered = DEFAULT_INSTRUCTIONS.lower()
@@ -67,11 +65,7 @@ def test_the_voice_model_decides_by_itself_when_to_draw_and_when_not_to() -> Non
     assert announced(ToolCall(call_id="c", name="run_agent", arguments=json.dumps({"task": "x"})))
 
 
-# ------------------------------------------------------------------ open_on_screen
-
-
 class Desk:
-    """A thread's desktop with computer support on: records what it was asked."""
 
     def __init__(self) -> None:
         self.enabled = True
@@ -129,9 +123,6 @@ def test_only_plain_web_pages_open() -> None:
         requests_for(Decision(op="open", url="file:///etc/passwd"), Observation.parse(NOTES))
 
 
-# ------------------------------------------------------------------ the pilot
-
-
 async def test_a_goal_with_a_page_opens_it_first_without_a_decision() -> None:
     clock = Clock()
     desktop = FakeDesktop(screen("Finder", 5))
@@ -147,7 +138,6 @@ async def test_a_goal_with_a_page_opens_it_first_without_a_decision() -> None:
     outcome = await pilot.run(desktop, Goal(goal="take me to the doomsday trailer", url=url))
     assert outcome.status == "done"
     assert desktop.acts() == [{"action": "open_url", "url": url, "label": url}]
-    # One decision, made on the page once it was open.
     assert len(driver.seen) == 1 and driver.seen[0][0].app.name == "Safari"
     assert outcome.steps[0].did == f"opened {url}"
 
@@ -174,7 +164,6 @@ def fast_pilot(decisions: list[Decision]) -> Pilot:
 
 
 class Backend:
-    """A harness run backend that records what it was given and ends each run at once."""
 
     def __init__(self) -> None:
         self.submitted: list[Any] = []
@@ -225,7 +214,6 @@ async def test_a_computer_run_on_the_pilot_needs_no_run_model() -> None:
     assert backend.submitted == []
     assert "Notes is open" in (done.result or "")
     assert observer.told[-1].tag == "interrupt" and observer.told[-1].text.startswith(f"[agent {started.runId}] done:")
-    # The screen is free again.
     assert runs.desktops.holder is None
 
 
@@ -261,9 +249,6 @@ async def test_cancelling_a_run_on_the_pilot_stops_it() -> None:
     assert runs.desktops.holder is None
 
 
-# ------------------------------------------------------------------ only the current ask
-
-
 def message(id: int, at: float, text: str, role: str = "user") -> MessageRecord:
     return MessageRecord(id=id, threadId="t1", role=cast(Any, role), text=text, createdAt=at)
 
@@ -291,9 +276,6 @@ def test_a_new_run_is_told_only_recent_runs_and_a_computer_run_none() -> None:
     assert told.endswith("The task now, the only one to do:\nbook the second one")
     assert runs.with_context(thread, "click Send", "computer") == "click Send"
     assert runs.with_context(thread, "a heat pump, cut open", "draw") == "a heat pump, cut open"
-
-
-# ------------------------------------------------------------------ cost
 
 
 async def test_a_model_call_made_by_computer_use_is_priced_logged_and_tallied(caplog: pytest.LogCaptureFixture) -> None:
@@ -340,7 +322,6 @@ def test_the_settings_show_what_models_and_tasks_cost() -> None:
     storage.add_usage(UsageRecord(threadId=thread, runId="r1", source="agent", model="openai:gpt-5.4-mini", inputTokens=1000, outputTokens=100, costUsd=0.0012, createdAt=now - 20))
     storage.add_usage(UsageRecord(threadId=thread, runId="r1", source="agent", model="openai:gpt-5.4-mini", inputTokens=500, outputTokens=50, costUsd=0.0006, createdAt=now - 19))
     storage.add_usage(UsageRecord(threadId=thread, source="voice", model="grok:grok-voice", inputTokens=10, outputTokens=10, createdAt=now - 10))
-    # Older than the window: not counted.
     storage.add_usage(UsageRecord(threadId=thread, source="agent", model="grok:grok-4.7", inputTokens=1, outputTokens=1, costUsd=5.0, createdAt=now - 40 * 86_400))
     summary = spend(storage, now=now)
     assert summary.totalUsd == pytest.approx(0.0018) and summary.agentUsd == pytest.approx(0.0018) and summary.voiceUsd == 0

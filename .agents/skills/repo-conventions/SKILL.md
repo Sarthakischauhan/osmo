@@ -36,4 +36,4 @@ description: Follow Osmo's folder layout, module boundaries, wire contracts and 
 
 ## Comments
 
-Do not add comments or docstrings. Names, types, tests and docs carry the contract. Model-facing tool text is a `description=` string, not a docstring. Leave existing comments alone unless the change touches that line, and delete one that has become false.
+Only concise top-of-file module header comments are allowed. Do not add inline or mid-file comments or docstrings. Names, types, tests and docs carry the contract. Model-facing tool text is a `description=` string, not a docstring.

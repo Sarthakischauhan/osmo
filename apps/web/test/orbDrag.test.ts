@@ -23,7 +23,6 @@ describe("OrbDrag", () => {
     drag.up();
     expect(moves).toEqual([[DRAG_THRESHOLD, 0], [10 - DRAG_THRESHOLD, -10]]);
     expect(drag.takeClick()).toBe(false);
-    // Only that click: the next press is a tap again.
     drag.down(0, 0);
     drag.up();
     expect(drag.takeClick()).toBe(true);

@@ -12,13 +12,10 @@ const RECENT_ROWS = 20;
 export interface UsageDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The open thread; "This thread" needs one. */
   threadId: string | undefined;
-  /** The newest `usage` event from the session, added while the dialog is open. */
   live: UsageRecord | undefined;
 }
 
-/** Cost and usage: per-response rows, totals, cached share, a per-model split and cost per day. */
 export function UsageDialog({ open, onOpenChange, threadId, live }: UsageDialogProps) {
   const [chosenScope, setScope] = useState<Scope>("thread");
   const scope: Scope = threadId === undefined ? "all" : chosenScope;

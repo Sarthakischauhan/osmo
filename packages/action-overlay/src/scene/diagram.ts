@@ -19,19 +19,16 @@ import { Stroke, type StrokeOptions } from "./stroke";
 
 type Ctx2D = Surface["ctx"];
 
-const SHADOW_PAD = 18; // room round the board's panel for its drop shadow
+const SHADOW_PAD = 18;
 const BOARD_RADIUS = 14;
 
-/** Relative luminance of a hex color (0 black .. 1 white). */
 function luminance(hex: string): number {
-  const c = new THREE.Color(hex); // linear components
+  const c = new THREE.Color(hex);
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
-/** Text that reads on a fill of `hex`. */
 const inkOn = (hex: string): string => (luminance(hex) > 0.3 ? "#111111" : "#ffffff");
 
-/** A THREE.Shape from a y-down px outline centered on the origin (world y is up). */
 function shapeFrom(points: readonly Point[]): THREE.Shape {
   const s = new THREE.Shape();
   points.forEach((p, i) => (i === 0 ? s.moveTo(p.x, -p.y) : s.lineTo(p.x, -p.y)));
@@ -39,7 +36,6 @@ function shapeFrom(points: readonly Point[]): THREE.Shape {
   return s;
 }
 
-/** A rounded rectangle centered on the origin. */
 function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   const x = -w / 2;
@@ -57,7 +53,6 @@ function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
   return s;
 }
 
-/** A rhombus centered on the origin with its corners rounded by `r`. */
 function diamondShape(w: number, h: number, r: number): THREE.Shape {
   const pts: Point[] = [
     { x: 0, y: -h / 2 },
@@ -82,7 +77,6 @@ function diamondShape(w: number, h: number, r: number): THREE.Shape {
   return s;
 }
 
-/** The outline of a node tile of `w` x `h` px, centered on the origin. */
 function nodeShape(shape: LaidNode["shape"], w: number, h: number): THREE.Shape {
   switch (shape) {
     case "pill":
@@ -99,7 +93,6 @@ function nodeShape(shape: LaidNode["shape"], w: number, h: number): THREE.Shape 
   }
 }
 
-/** A filled arrowhead pointing along +x with its tip at the origin. */
 function arrowGeometry(length: number): THREE.ShapeGeometry {
   const w = length * 0.58;
   return new THREE.ShapeGeometry(
@@ -118,21 +111,11 @@ interface TrackedStroke {
   alpha: number;
 }
 
-/**
- * The board under a diagram or chart: Osmo's panel (rounded, ~92% opaque theme background, 1px border, soft shadow)
- * with a title and an optional legend, floating in with a slight lift and tilt. Subclasses add their parts to
- * `content` (positioned with `put`, so a part at height z lands on the right screen pixel), set each part's opacity
- * with `fade` and each traced line's progress with `trace`, all from `draw(t)`, a pure function of the time since the
- * content started drawing. The board then holds `holdMs` after `drawnMs` and fades out.
- */
 export abstract class BoardEffect extends Effect {
   protected readonly content = new THREE.Group();
   protected readonly board: Box;
-  /** Where the subclass draws: the board inside its padding, below the title and legend. */
   protected readonly area: Box;
-  /** ms after the effect starts at which the content starts drawing. */
   protected readonly contentDelay: number;
-  /** How long the content takes to draw; set by the subclass once it has laid itself out. */
   protected drawnMs = 0;
 
   private readonly root: THREE.Group;
@@ -163,7 +146,6 @@ export abstract class BoardEffect extends Effect {
     const frame = boardFrame(board, !!opts.title, legend.height);
     this.area = frame.content;
 
-    // The board is one texture: panel, title and legend.
     const surface = createSurface(board.w + SHADOW_PAD * 2, board.h + SHADOW_PAD * 2, stage.dpr);
     this.textures.push(surface.texture);
     const { ctx } = surface;
@@ -197,29 +179,24 @@ export abstract class BoardEffect extends Effect {
     this.boardMesh = texturedPlane(surface.texture, surface.width, surface.height, LAYER.board);
     toWorld(stage, board.x + board.w / 2, board.y + board.h / 2, 0, this.boardMesh.position);
 
-    // root sits at the board's center (it tilts about it); content undoes that offset, so parts use world positions.
     toWorld(stage, board.x + board.w / 2, board.y + board.h / 2, 0, this.base);
     this.content.position.copy(this.base).negate();
     this.content.add(this.boardMesh);
     root.add(this.content);
   }
 
-  /** Draw the content `t` ms after it started (negative before it has). */
   protected abstract draw(t: number): void;
 
-  /** Adds a part to the content, hidden until `fade` shows it. */
   protected add<T extends THREE.Object3D>(obj: T, alpha = 0): T {
     this.content.add(obj);
     this.alphas.set(obj, alpha);
     return obj;
   }
 
-  /** Sets a part's opacity, 0..1 (times the board's own). */
   protected fade(obj: THREE.Object3D, alpha: number): void {
     this.alphas.set(obj, alpha);
   }
 
-  /** A traced line on the board. */
   protected addStroke(points: readonly Point[], opts: StrokeOptions): Stroke {
     const stroke = new Stroke(this.stage, points, opts);
     this.content.add(stroke.line);
@@ -227,7 +204,6 @@ export abstract class BoardEffect extends Effect {
     return stroke;
   }
 
-  /** How much of a stroke shows (0..1) and its opacity. */
   protected trace(stroke: Stroke, progress: number, alpha = 1): void {
     const s = this.strokes.find((x) => x.stroke === stroke);
     if (!s) return;
@@ -235,14 +211,12 @@ export abstract class BoardEffect extends Effect {
     s.alpha = alpha;
   }
 
-  /** Places `obj` at screen pixel (px, py) at height z, scaled so its size in px stays true at that height. */
   protected put(obj: THREE.Object3D, px: number, py: number, z: number): void {
     toWorld(this.stage, px, py, z, obj.position);
     const k = (this.stage.distance - z) / this.stage.distance;
     obj.scale.set(k, k, k);
   }
 
-  /** A flat text (or any 2D) part of `w` x `h` CSS px drawn at the device pixel ratio by `paint`. */
   protected flat(w: number, h: number, renderOrder: number, paint: (ctx: Ctx2D, w: number, h: number) => void): THREE.Mesh {
     const s = createSurface(w, h, this.stage.dpr);
     paint(s.ctx, s.width, s.height);
@@ -251,7 +225,6 @@ export abstract class BoardEffect extends Effect {
     return texturedPlane(s.texture, s.width, s.height, renderOrder);
   }
 
-  /** A small label pill in Osmo's panel style (as on edges and chart callouts), `h` tall. */
   protected labelPill(text: string, fontSize: number, h: number, renderOrder: number, dot?: string): { mesh: THREE.Mesh; w: number } {
     const pad = 4;
     const textW = Math.ceil(measureText(text, font(fontSize)));
@@ -284,7 +257,6 @@ export abstract class BoardEffect extends Effect {
     const root = this.root;
     root.visible = alpha > 0.001;
     if (root.visible) {
-      // A big board lifts and tips less than a pill.
       root.position.set(this.base.x, this.base.y - f.lift * 1.5, this.base.z);
       root.rotation.set(-f.tilt * 0.3, 0, 0);
       const s = reduced ? 1 : 0.97 + 0.03 * clamp01(elapsed / 280);
@@ -322,7 +294,6 @@ export abstract class BoardEffect extends Effect {
   }
 }
 
-/** Sets every material under `root` to `alpha` times the opacity it was built with. */
 function setMaterialOpacity(root: THREE.Object3D, alpha: number): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -335,7 +306,6 @@ function setMaterialOpacity(root: THREE.Object3D, alpha: number): void {
   });
 }
 
-/** `text` drawn at (x, y), cut with an ellipsis to fit `maxWidth`. */
 export function fillFitted(ctx: Ctx2D, text: string, x: number, y: number, maxWidth: number): void {
   let t = text;
   if (ctx.measureText(t).width > maxWidth) {
@@ -345,7 +315,6 @@ export function fillFitted(ctx: Ctx2D, text: string, x: number, y: number, maxWi
   ctx.fillText(t, x, y);
 }
 
-/** A small panel (label pills on the board): theme background, 1px border, a gentle shadow. */
 function softPanel(ctx: Ctx2D, pad: number, w: number, h: number, stage: Stage, radius: number): void {
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.22)";
@@ -361,14 +330,10 @@ function softPanel(ctx: Ctx2D, pad: number, w: number, h: number, stage: Stage, 
   ctx.stroke();
 }
 
-/** True when the theme is dark (its background is). */
 const isDark = (stage: Stage): boolean => luminance(stage.theme.background) < 0.4;
-
-// ------------------------------------------------------------------------------------------------- the diagram
 
 const TILE_DEPTH = 6;
 const TILE_BEVEL = 1.3;
-/** Height of a tile's top face off the board, px. */
 const TILE_TOP = TILE_DEPTH + TILE_BEVEL * 2 + 0.5;
 
 interface NodePart {
@@ -386,7 +351,6 @@ interface EdgePart {
 }
 
 export class DiagramEffect extends BoardEffect {
-  /** The board as a rect for BoardEffect: the agent's, or the default fitted to the drawing's height. */
   private static fitRect(stage: Stage, a: Extract<Annotation, { kind: "diagram" }>): Rect | undefined {
     if (a.rect) return a.rect;
     const opts = DiagramEffect.layoutOptions(stage, a);
@@ -410,7 +374,6 @@ export class DiagramEffect extends BoardEffect {
     this.drawnMs = layout.totalMs;
     const dark = isDark(stage);
 
-    // Edges first (under the tiles).
     const edgeColor = dark ? INDIGO[3] : INDIGO[0];
     const width = Math.max(1.5, 2 * Math.sqrt(layout.scale));
     const arrowLen = Math.max(6, 9 * layout.scale);
@@ -432,7 +395,6 @@ export class DiagramEffect extends BoardEffect {
       );
       arrow.renderOrder = LAYER.boardContent - 0.04;
       this.put(arrow, tip.x, tip.y, 1.2);
-      // World y is up, screen y is down.
       arrow.rotation.z = Math.atan2(-(tip.y - back.y), tip.x - back.x);
       const part: EdgePart = { revealAt: e.revealAt, traceMs: e.traceMs, stroke, arrow };
       if (e.label && e.labelAt) {
@@ -445,7 +407,6 @@ export class DiagramEffect extends BoardEffect {
       this.edgeParts.push(part);
     }
 
-    // Nodes: a contact shadow on the board and a group holding the raised tile and its label.
     for (const node of layout.nodes) {
       const fill = accentColors(node.accent, stage.theme).stroke;
       const material = new THREE.MeshPhysicalMaterial({
@@ -458,7 +419,6 @@ export class DiagramEffect extends BoardEffect {
         sheenColor: new THREE.Color(0xffffff),
         transparent: true,
       });
-      // The bevel grows the outline, so extrude an inset shape: the tile is then the laid-out size.
       const inset = TILE_BEVEL;
       const geometry = new THREE.ExtrudeGeometry(nodeShape(node.shape, Math.max(4, node.w - inset * 2), Math.max(4, node.h - inset * 2)), {
         depth: TILE_DEPTH,
@@ -470,7 +430,6 @@ export class DiagramEffect extends BoardEffect {
       });
       const tile = new THREE.Mesh(geometry, material);
       tile.renderOrder = LAYER.boardContent;
-      // The group sits at the tile's top face so the label lands on the exact pixels; the tile hangs below it.
       tile.position.z = -(TILE_DEPTH + TILE_BEVEL);
       const ink = inkOn(fill);
       const fs = layout.fontSize;
@@ -514,7 +473,6 @@ export class DiagramEffect extends BoardEffect {
       const base = (this.stage.distance - TILE_TOP) / this.stage.distance;
       const s = base * (reduced ? 0.92 + 0.08 * pop : 0.35 + 0.65 * pop);
       group.scale.set(s, s, base * (reduced ? 1 : Math.max(0.05, pop)));
-      // Dropped onto the board from a little above it.
       group.position.z = TILE_TOP + (reduced ? 0 : (1 - easeOutCubic(k)) * 18);
     }
     for (const e of this.edgeParts) {
@@ -531,7 +489,6 @@ export class DiagramEffect extends BoardEffect {
   }
 }
 
-/** The point `length` px back along the polyline from its end (for the arrowhead's direction). */
 function backFrom(points: readonly Point[], length: number): Point {
   const tip = points[points.length - 1]!;
   let run = 0;

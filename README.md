@@ -4,80 +4,51 @@
 
 <h1 align="center">Osmo</h1>
 
-<p align="center"><strong>Think out loud. Put ideas to work.</strong></p>
-
-<p align="center">A voice-first AI assistant for your conversations, research, notes, and everyday tasks.<br />Talk naturally, see results on an interactive canvas, and keep going while Osmo works in the background.</p>
+<p align="center">Voice-first AI workspace built on <a href="https://github.com/Sarthakischauhan/symphony">Symphony</a> and <a href="https://github.com/Sarthakischauhan/chat-sdk">Chat SDK</a>.</p>
 
 <p align="center">
-  <a href="docs/getting-started.md"><strong>Get started</strong></a> ·
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
   <a href="apps/desktop/README.md">Desktop app</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-## An assistant to think with—and work alongside
+## Capabilities
 
-Osmo is building toward a **Muse**: an assistant that feels like part of your workspace, not another prompt box. Start with a conversation. Turn it into research, a note, a scheduled task, or a change to your code. Hear the answer when that is enough; open the canvas when you need to see and interact with the work.
+- **Live voice + canvas:** Duplex voice sessions with interruption/barge-in, transcripts, and structured interactive widgets (`@osmo/composer`, `@osmo/widgets`).
+- **Background agent runs:** Delegate research, browser automation, GitHub, and screen tasks to Symphony `core_server` runs while continuing the voice conversation. Approval-gated tools pause for user confirmation; runs cut off by a server restart are marked interrupted.
+- **Workspace tools:** Local Markdown note vaults (FTS5 search + file watcher), calendar with RRULE recurrence and `.ics` import/export, scheduled automations, and local/Spotify Connect music playback.
+- **Desktop app (`@osmo/desktop`):** Electron host with an always-on-top orb window, consent-gated primary-display computer support, screen streaming, and a WebGL action/annotation overlay (`@osmo/action-overlay`).
 
-### Speak naturally. Keep your train of thought.
+## Quick start
 
-Have a live voice conversation and interrupt when you want to change direction. Osmo pairs spoken answers with transcripts and interactive widgets, so useful results do not disappear when the audio ends.
+Prerequisites: [Bun](https://bun.sh/), [uv](https://docs.astral.sh/uv/) (installs Python 3.12 via `make install`), and an xAI API key for default live voice. Tests require no provider keys or network access.
 
-### Delegate the work, not the conversation.
-
-Send research and browser tasks to a background agent while you keep talking. Follow progress in Tasks, review actions that need approval, or take over the browser yourself. A run cut off by a server restart is marked interrupted, never silently lost.
-
-### Bring your day into the same workspace.
-
-Search and edit local Markdown notes. Keep events in a calendar and schedule automations that start a task, send a notification, or append to a note. Play local music—or connect Spotify in the desktop app—with playback that quiets down while Osmo speaks.
-
-### Stay close, without taking over your screen.
-
-Use Osmo in the browser or as a desktop app with a compact, always-on-top orb. When you explicitly enable computer support, it can inspect your primary screen and help with mouse and keyboard actions. You stay in control of when that access starts and stops.
-
-## Try a conversation
-
-> “Research this topic while we talk through the options.”
->
-> “Find my notes about the launch and help me draft the next steps.”
->
-> “Open a PR on owner/repo that fixes the typo in the README.”
->
-> “Look at my screen and help me find the browser settings.”
-
-Available actions depend on the providers and optional tools you connect. Computer support requires native consent and a vision model. Spotify playback requires Premium and desktop setup.
-
-## One workspace, several ways to work
-
-```mermaid
-flowchart LR
-  You[Your voice] --> Osmo[Osmo]
-  Osmo <--> Canvas[Conversation and interactive canvas]
-  Osmo <--> Tasks[Research and browser tasks]
-  Osmo <--> Day[Notes, calendar and automations]
-  Osmo <--> Desktop[Opt-in computer support]
+```sh
+git clone https://github.com/Sarthakischauhan/osmo.git
+cd osmo
+make install
 ```
 
-## Get started
+Start the server and web client in separate terminals:
 
-Osmo currently runs from source. You will need **Bun**, **uv**, and a provider connection; an **xAI API key** is the default path for live voice.
+```sh
+make dev-server   # FastAPI server on 127.0.0.1:8787
+make dev-web      # Vite client on http://localhost:5173
+```
 
-**[Run Osmo locally →](docs/getting-started.md)**
+Open `http://localhost:5173`, connect xAI in **Providers**, and start a session from the orb.
 
-Install dependencies, start the web app and server, and connect your provider.
+- Provider keys are stored server-side only; `XAI_API_KEY` in the environment is not read.
+- Vite proxies `/ws`, `/api`, `/voice-models`, `/agent-model`, and `/providers` to `127.0.0.1:8787` (override with `SYMPHONY_URL` and `SYMPHONY_HTTP_URL`).
+- Threads, runs, calendar, and automations persist in `~/.config/osmo/osmo.db` (override with `OSMO_DATABASE_FILE`).
 
-**[Set up the desktop app →](apps/desktop/README.md)**
+## Documentation
 
-Launch the orb, configure computer support, and review OS permissions and packaging limits.
+- [Architecture](docs/architecture.md) — workspace layout, voice/audio pipeline, background run modes, and wire boundaries.
+- [Configuration](docs/configuration.md) — secret stores, provider sign-in, tools, browser/computer-use controls, approvals, vaults, calendar, and music.
+- [Desktop app](apps/desktop/README.md) — Electron windows, IPC/token security, computer support, OS permissions, and packaging.
+- [Contributing](CONTRIBUTING.md) — checks, commit conventions, and coding standards.
 
-## Built on Symphony and Chat SDK
-
-[Symphony](https://github.com/Sarthakischauhan/symphony) powers agent execution and tools. [Chat SDK](https://github.com/Sarthakischauhan/chat-sdk) brings the conversation and interactive UI together. Osmo makes them a voice-first workspace.
-
-For the implementation rather than the tour:
-
-- [Architecture](docs/architecture.md) — packages, session flow, and execution boundaries.
-- [Configuration](docs/configuration.md) — providers, storage, tools, approvals, and integrations.
-- [Contributing](CONTRIBUTING.md) — development setup and checks.
-
-**Before enabling tools:** browser actions and computer support can affect real websites and your desktop. Review [approvals and browser controls](docs/configuration.md#approvals-and-status) and [desktop controls and limits](apps/desktop/README.md#use). Approval prompts do not undo actions already taken.
+**Security note:** Browser automation and desktop computer support act on live websites and your primary display. Review [approvals and browser controls](docs/configuration.md#approvals-and-status) and [desktop controls](apps/desktop/README.md#use) before enabling them; approvals do not roll back completed actions.

@@ -33,24 +33,17 @@ import { groupThreads } from "@/lib/threads";
 export interface ThreadSidebarProps {
   threads: readonly Thread[];
   activeId: string | undefined;
-  /** Open a thread, or Home when `undefined`. */
   onSelect: (id: string | undefined) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
-  /** Fork a thread; resolves to the copy, which the sidebar then offers to rename. */
   onFork: (id: string) => Promise<Thread | undefined>;
   onDelete: (id: string) => void;
-  /** How many messages a thread holds, for the delete confirmation. */
   countMessages: (id: string) => Promise<number>;
-  /** Start a thread in rename mode (screenshots and tests). */
   initialRenaming?: string;
   now?: number;
   footer?: ReactNode;
-  /** Open the settings screen. */
   onOpenSettings?: () => void;
-  /** Open the usage and cost dialog. */
   onOpenUsage?: () => void;
-  /** Osmo's other screens (Tasks, then Calendar right below it, then Notes), listed under New thread. */
   places?: readonly SidebarPlace[];
 }
 
@@ -62,7 +55,6 @@ export interface SidebarPlace {
   onOpen: () => void;
 }
 
-/** Osmo's thread list: date groups, inline rename, fork, delete with confirmation. */
 export function ThreadSidebar({ threads, activeId, onSelect, onNew, onRename, onFork, onDelete, countMessages, initialRenaming, now, footer, onOpenSettings, onOpenUsage, places = [] }: ThreadSidebarProps) {
   const [renaming, setRenaming] = useState<string | undefined>(initialRenaming);
   const [deleting, setDeleting] = useState<{ thread: Thread; messages: number }>();
@@ -231,7 +223,6 @@ interface ThreadRowProps {
   renaming: boolean;
   onSelect: () => void;
   onStartRename: () => void;
-  /** The new title, or `undefined` when the rename was cancelled or left empty. */
   onRename: (title: string | undefined) => void;
   onFork: () => void;
   onDelete: () => void;
@@ -285,7 +276,6 @@ function RenameInput({ title, onDone }: { title: string; onDone: (title: string 
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
-    // After the menu closes and returns focus, so the input keeps it.
     const timer = window.setTimeout(() => {
       input.current?.focus();
       input.current?.select();

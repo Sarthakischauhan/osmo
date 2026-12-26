@@ -20,7 +20,7 @@ describe("the week grid", () => {
 
   it("turns a drag down a day column into a quarter-hour window, whichever way it goes", () => {
     expect(gridMinutes(0, 36)).toBe(0);
-    expect(gridMinutes(53, 36)).toBe(75); // 1h28m down snaps to 1h15m, 9:15
+    expect(gridMinutes(53, 36)).toBe(75);
     expect(gridMinutes(-20, 36)).toBe(0);
     expect(gridMinutes(10_000, 36)).toBe(14 * 60 - 15);
     expect(gridMinutes(72, 72, 30)).toBe(60);

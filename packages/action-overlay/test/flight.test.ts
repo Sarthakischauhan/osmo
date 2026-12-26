@@ -93,14 +93,12 @@ describe("heading and spin", () => {
     expect(flightSpin(m, 0)).toBe(0);
     expect(flightSpin(m, m.duration)).toBe(0);
     const mid = m.duration * 0.45;
-    // At the middle the pointer's own heading plus its spin is the heading of travel.
     const facing = POINTER_HEADING + flightSpin(m, mid);
     const travel = headingAt(m, 0.5);
     expect(Math.abs(wrapAngle(facing - travel))).toBeLessThan(0.6);
   });
 
   it("never jumps, even when the turn is near half a circle", () => {
-    // Heading down and right: almost opposite the resting pointer.
     const m = planFlight({ x: 100, y: 100 }, { x: 900, y: 800 }, 0);
     let prev = flightSpin(m, 0);
     for (let t = 5; t <= m.duration; t += 5) {
@@ -179,14 +177,12 @@ describe("cursor shapes", () => {
   });
 
   it("the buddy's rounded tip is on the target pixel and it points the arrow's way", () => {
-    // (0, 0) is on the outline, and nothing reaches further in the pointing direction (to float rounding).
     expect(BUDDY.some((p) => p.x === 0 && p.y === 0)).toBe(true);
     const tip = extremePoint(BUDDY, ARROW_HEADING);
     expect(tip.x * Math.cos(ARROW_HEADING) + tip.y * Math.sin(ARROW_HEADING)).toBeLessThan(0.01);
     const b = polygonBounds(BUDDY);
     expect(b.maxY - b.minY).toBeGreaterThan(22);
     expect(b.maxY - b.minY).toBeLessThan(34);
-    // Like the arrow, the body hangs down and to the right of the tip.
     expect(b.minX).toBeGreaterThan(-12);
     expect(b.minY).toBeGreaterThan(-1);
     expect(Math.abs(polygonArea(BUDDY))).toBeGreaterThan(Math.abs(polygonArea(ARROW)) * 0.5);
@@ -212,7 +208,7 @@ describe("speech bubble", () => {
   it("sits right of the cursor, centered on its body, with the tail pointing back", () => {
     const p = placeBubble({ x: 500, y: 400 }, size, viewport);
     expect(p.tailSide).toBe("left");
-    expect(p.x).toBeGreaterThan(500 + 19); // clear of the cursor's body
+    expect(p.x).toBeGreaterThan(500 + 19);
     expect(p.y + p.tailY).toBeCloseTo(413);
   });
 

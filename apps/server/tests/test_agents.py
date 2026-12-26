@@ -23,7 +23,6 @@ from osmo_server.settings import Settings
 
 @dataclass(frozen=True)
 class Step:
-    """One scripted agent model turn: a tool call, or a final text answer."""
 
     text: str = ""
     tool: str = ""
@@ -31,7 +30,6 @@ class Step:
 
 
 class ScriptedAgent(BaseProvider):
-    """The agent's text model: plays `steps` in order, one per model call, each after `gate` opens."""
 
     def __init__(self, steps: list[Step]) -> None:
         self.steps = list(steps)
@@ -61,13 +59,11 @@ def agent_client(grok: FakeGrok, agent: ScriptedAgent, approval_tools: tuple[str
     registry = ModelRegistry()
     settings = Settings(approval_tools=approval_tools)
     client = make_client(settings, secret_store=xai_key_store(), registry=registry)
-    # The agent model's namespace streams from the script instead of xAI.
     registry.register("grok", agent)
     return client
 
 
 def done_after(client: TestClient, thread_runs: int) -> float:
-    """A time just after the latest of the first thread's `thread_runs` runs last changed."""
     thread_id = client.get("/api/threads").json()["threads"][0]["id"]
     runs = client.get(f"/api/threads/{thread_id}").json()["runs"]
     assert len(runs) == thread_runs
@@ -75,7 +71,6 @@ def done_after(client: TestClient, thread_runs: int) -> float:
 
 
 def told(grok: FakeGrok, prefix: str) -> str:
-    """The next message the bridge adds to the voice conversation that starts with `prefix`."""
     while True:
         item = grok.next_of("conversation.item.create")["item"]
         if item["type"] == "message" and item["content"][0]["text"].startswith(prefix):
@@ -109,13 +104,10 @@ def test_an_agent_run_asks_for_approval_and_reports_back(grok: FakeGrok, denied_
         assert next_event(ws, "agent.update")["status"] == "waiting_approval"
         asked = next_event(ws, "approval.request")
         assert asked["runId"] == run_id and asked["tool"] == "render_widget"
-        # Approval is queued until the voice model completes its current acknowledgement.
         answer(grok, "I'm working on it.", "r1-ack")
-        # Needing approval is announced once idle, without interrupting speech.
         assert "needs approval" in told(grok, f"[agent {run_id}]")
         grok.next_of("response.create")
         answer(grok, "Please review the approval.", "r2-ack")
-        # The home screen lists the waiting run with what it asks for.
         listed = client.get("/api/runs").json()
         assert [(run["runId"], run["status"]) for run in listed["runs"]] == [(run_id, "waiting_approval")]
         assert [approval["approvalId"] for approval in listed["approvals"]] == [asked["approvalId"]]
@@ -131,7 +123,6 @@ def test_an_agent_run_asks_for_approval_and_reports_back(grok: FakeGrok, denied_
             done = next_event(ws, "agent.update")
         assert done["result"] == "Skipped the card."
         assert client.get("/api/runs").json()["approvals"] == []
-        # Finished runs are listed only when asked for since before they finished.
         assert client.get("/api/runs", params={"since": done_after(client, thread_runs=1)}).json()["runs"] == []
         assert [run["status"] for run in client.get("/api/runs").json()["runs"]] == ["completed"]
         assert told(grok, f"[agent {run_id}]") == f"[agent {run_id}] done: Skipped the card."
@@ -142,7 +133,6 @@ def test_an_agent_run_asks_for_approval_and_reports_back(grok: FakeGrok, denied_
         assert [(run["runId"], run["status"]) for run in detail["runs"]] == [(run_id, "completed")]
         assert [m["role"] for m in detail["messages"]][:1] == ["user"]
         assert f"[agent {run_id}] done: Skipped the card." in [m["text"] for m in detail["messages"]]
-        # An answered approval cannot be answered again.
         assert client.post(f"/api/approvals/{asked['approvalId']}", json={"approved": True}).status_code == 404
 
 
@@ -161,7 +151,6 @@ def test_an_agent_shows_widgets_and_a_tap_on_one_reaches_the_voice_model_once(gr
         ws.send_text(json.dumps({"type": "widget.action", "id": widget_id, "action": "select", "value": "ramen"}))
         assert asked(grok) == f"[Tapped on screen] options widget {widget_id}: select -> option 2, Ramen counter"
         answer(grok, "Ramen it is.", "r3")
-        # A widget takes one answer: a repeated (or frame-forged) tap is not another user turn.
         ws.send_text(json.dumps({"type": "widget.action", "id": widget_id, "action": "select", "value": "italian"}))
         ws.send_text(json.dumps({"type": "widget.action", "id": second, "action": "select", "value": "ramen"}))
         assert asked(grok) == f"[Tapped on screen] options widget {second}: select -> option 2, Ramen counter"
@@ -205,7 +194,7 @@ def test_cancel_agent_stops_the_run(grok: FakeGrok, slow_answer: ScriptedAgent) 
         while update["status"] != "cancelled":
             update = next_event(ws, "agent.update")
         assert told(grok, f"[agent {run_id}]") == f"[agent {run_id}] was cancelled"
-        slow_answer.gate.set()  # let the abandoned model call return before the server shuts down
+        slow_answer.gate.set()
 
 
 def test_agent_tools_only_reach_runs_of_the_open_thread(client: TestClient, grok: FakeGrok) -> None:

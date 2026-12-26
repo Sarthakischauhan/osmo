@@ -2,7 +2,6 @@ import type { Track } from "@osmo/composer";
 import { z } from "zod";
 import type { EngineFactory, MusicEngine } from "./store";
 
-/** Local files: an audio element on the server's range-streaming route (`/api/music/local/{id}`). */
 class LocalEngine implements MusicEngine {
   private readonly audio: HTMLAudioElement;
 
@@ -40,10 +39,6 @@ class LocalEngine implements MusicEngine {
   }
 }
 
-/**
- * Spotify Connect controls a user's existing Spotify client.
- * No Widevine/CDM, Spotify playback SDK, or access tokens in the web renderer.
- */
 async function spotifyControl(action: "play" | "pause" | "resume" | "next" | "previous" | "volume", uri?: string, volume?: number): Promise<void> {
   const response = await fetch("/api/music/spotify/playback", {
     method: "POST",
@@ -79,8 +74,6 @@ class SpotifyEngine implements MusicEngine {
   async play(): Promise<void> { await spotifyControl("resume"); }
   async pause(): Promise<void> { await spotifyControl("pause"); }
 
-  // External Spotify audio cannot be ducked from the Osmo renderer. Do not spam
-  // Connect with 16 ms volume requests whenever the assistant speaks.
   setGain(_gain: number): void {}
 
   setVolume(volume: number): void {

@@ -79,7 +79,6 @@ describe("osmo widget registry on chat-sdk", () => {
       </WidgetProvider>,
     );
     const frame = container.querySelector("iframe");
-    // The user clicked in the frame: it took focus, and activation is active (jsdom has none of its own).
     act(() => frame?.focus());
     Object.defineProperty(navigator, "userActivation", { value: { isActive: true, hasBeenActive: true }, configurable: true });
     await act(async () => {

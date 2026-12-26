@@ -12,7 +12,6 @@ const LABELS: Record<OrbMode, string> = {
 };
 const OPACITY: Record<OrbMode, number> = { connecting: 0.4, idle: 0.6, listening: 1, awaiting: 1, thinking: 0.8, speaking: 1 };
 
-/** The tab's title and favicon follow the orb, so a background tab shows what Osmo is doing. */
 export function useTabStatus(mode: OrbMode, theme: Theme): void {
   useEffect(() => {
     const fill = theme === "light" ? "#171717" : "#ededed";

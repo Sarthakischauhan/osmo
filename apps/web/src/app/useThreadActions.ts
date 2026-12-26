@@ -5,7 +5,6 @@ import { insertAfter, threadApi } from "@/lib/threads";
 
 const api = threadApi();
 
-/** The sidebar's rename, fork and delete of a thread, kept in step with the listed threads. */
 export function useThreadActions(threadId: string | undefined, setThreads: Dispatch<SetStateAction<Thread[]>>, openThread: (id: string | undefined) => Promise<void>) {
   const renameThread = useCallback(
     async (id: string, title: string) => {

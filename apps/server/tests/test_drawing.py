@@ -33,7 +33,6 @@ SUN = '<svg viewBox="0 0 100 100"><title>A sun</title><circle cx="50" cy="50" r=
 
 
 def drawn(annotation: dict[str, Any]) -> dict[str, Any]:
-    """`annotation` as the desktop app would be sent it."""
     return annotation_payload(annotation_adapter.validate_python(annotation))
 
 
@@ -41,9 +40,6 @@ def refused(annotation: dict[str, Any]) -> str:
     with pytest.raises(ValidationError) as caught:
         annotation_adapter.validate_python(annotation)
     return str(caught.value)
-
-
-# ------------------------------------------------------------------ the contract
 
 
 def test_every_kind_goes_to_the_desktop_with_the_overlays_field_names() -> None:
@@ -57,7 +53,6 @@ def test_every_kind_goes_to_the_desktop_with_the_overlays_field_names() -> None:
     assert drawn({"kind": "diagram", "nodes": [{"id": "a", "label": "Start", "shape": "pill"}, {"id": "b", "label": "Pay"}], "edges": [{"from": "a", "to": "b", "label": "then"}], "direction": "down"}) == {
         "kind": "diagram", "nodes": [{"id": "a", "label": "Start", "shape": "pill"}, {"id": "b", "label": "Pay"}], "edges": [{"from": "a", "to": "b", "label": "then"}], "direction": "down",
     }
-    # A chart's x may come as a number (a year); it is drawn as text.
     assert drawn({"kind": "chart", "chart": "bar", "series": [{"name": "Sales", "points": [{"x": 2024, "y": 3}, {"x": 2025.5, "y": 4}, {"y": 5}]}], "unit": "$"}) == {
         "kind": "chart", "chart": "bar", "series": [{"name": "Sales", "points": [{"x": "2024", "y": 3.0}, {"x": "2025.5", "y": 4.0}, {"x": "", "y": 5.0}]}], "unit": "$",
     }
@@ -67,11 +62,9 @@ def test_every_kind_goes_to_the_desktop_with_the_overlays_field_names() -> None:
 def test_coordinates_are_held_to_the_screen_and_text_and_times_to_their_limits() -> None:
     assert drawn({"kind": "point", "x": -0.5, "y": 1.7}) == {"kind": "point", "x": 0.0, "y": 1.0}
     assert drawn({"kind": "point", "x": 0.123456789, "y": 0.5})["x"] == 0.1235
-    # A rect that runs off the screen is cut at its edge.
     assert drawn({"kind": "highlight", "rect": {"x": 0.8, "y": -0.1, "w": 0.5, "h": 0.3}})["rect"] == {"x": 0.8, "y": 0.0, "w": 0.2, "h": 0.3}
     assert drawn({"kind": "point", "x": 0, "y": 0, "label": "  the\x00 Wi-Fi\n icon  "})["label"] == "the  Wi-Fi  icon"
     assert len(drawn({"kind": "point", "x": 0, "y": 0, "label": "x" * 500})["label"]) == LABEL_MAX
-    # A label with nothing left to show is dropped, never fatal.
     assert "label" not in drawn({"kind": "point", "x": 0, "y": 0, "label": " \t\x01 "})
     assert len(drawn({"kind": "diagram", "nodes": [{"id": "a", "label": "y" * 100}]})["nodes"][0]["label"]) == NODE_LABEL_MAX
     assert drawn({"kind": "point", "x": 0, "y": 0, "holdMs": 10})["holdMs"] == HOLD_MIN_MS
@@ -124,11 +117,7 @@ def test_what_the_overlay_cannot_draw_is_refused_with_a_reason(annotation: dict[
     assert problem in refused(annotation)
 
 
-# ------------------------------------------------------------------ the tool
-
-
 class Desktop:
-    """A desktop app that answers each request with `answer` (or `error`) and keeps what it was asked."""
 
     def __init__(self, answer: dict[str, Any] | None = None, error: str | None = None) -> None:
         self.answer, self.error = answer if answer is not None else {"shown": True}, error
@@ -170,7 +159,6 @@ async def test_a_drawing_is_one_request_with_no_look_after_it_and_a_short_result
 
     assert [asked["action"] for asked in desktop.asked] == ["annotate"] * 6
     assert desktop.asked[0] == {"action": "annotate", "annotation": {"kind": "point", "x": 0.62, "y": 0.02, "label": "Wi-Fi"}}
-    # Drawing never takes the screen: the run that next operates it is not held up by a run that only drew.
     assert desktops.holder is None
 
 
@@ -216,7 +204,6 @@ async def test_bad_drawings_and_desktop_failures_come_back_as_errors_the_agent_c
     assert (await draw(tool, kind="arrow", to={"x": 1, "y": 1}))["error"].startswith("nothing drawn: arrow.from: Field required")
     sketch = [[{"x": i / 997, "y": j / 991} for i in range(100)] for j in range(24)]
     assert (await draw(tool, kind="sketch", strokes=sketch))["drawn"] == "sketched 24 strokes"
-    # Past what the desktop app takes in one drawing (the limits keep every valid one under it; see below).
     monkeypatch.setattr("osmo_server.agent.drawing.ANNOTATION_MAX_BYTES", 10_000)
     assert "too large" in (await draw(tool, kind="sketch", strokes=sketch))["error"]
     assert [asked["action"] for asked in desktop.asked] == ["annotate"]
@@ -249,9 +236,6 @@ def test_the_activity_line_says_what_is_drawn() -> None:
     assert activity_label("screen_draw", {"kind": "arrow"}) == "Drawing on your screen"
 
 
-# ------------------------------------------------------------------ voice to screen
-
-
 def draw_step(**annotation: Any) -> Step:
     return Step(tool="screen_draw", arguments=json.dumps(annotation))
 
@@ -277,9 +261,6 @@ DIAGRAM = {
 
 
 def test_the_demo_voice_asks_where_wifi_is_and_the_agent_looks_then_points_and_explains(grok: FakeGrok) -> None:
-    """The user asks by voice; the voice model hands it to a computer run, which looks at the screen once, then points
-    at Wi-Fi, rings the menus and lays a diagram of the steps over the page. The desktop app gets each drawing in
-    order and no look after any of them, and the explanation is spoken back."""
     agent = SeeingAgent([
         Step(tool="computer", arguments=json.dumps({"action": "observe", "question": "Where is the Wi-Fi menu?"})),
         draw_step(**POINT),
@@ -289,7 +270,6 @@ def test_the_demo_voice_asks_where_wifi_is_and_the_agent_looks_then_points_and_e
     ], screen=WIFI)
     with desktop_client(agent) as client, client.websocket_connect("/ws") as ws:
         update = start(ws, grok)
-        # The voice model neither operates nor draws on the screen itself.
         assert not {"computer", "screen_draw"} & {tool["name"] for tool in update["session"]["tools"]}
         ws.send_json({"type": "desktop.configure", "enabled": True})
         say(grok, "Where do I find the Wi-Fi settings? Show me")
@@ -318,7 +298,6 @@ def test_the_demo_voice_asks_where_wifi_is_and_the_agent_looks_then_points_and_e
         assert [action["annotation"] for action in asked[1:]] == [drawn(POINT), drawn(HIGHLIGHT), drawn(DIAGRAM)]
         assert asked[1]["annotation"] == POINT and asked[3]["annotation"]["nodes"][2] == {"id": "lock", "label": "Locked?", "shape": "diamond"}
         assert agent.looks == ["Where is the Wi-Fi menu?"]
-        # The run's model saw each short result, and nothing of the drawings' pixels.
         assert '"drawn": "drew a diagram with 5 nodes and 5 edges"' in agent.seen[-1]
         assert '"drawn": "pointed at Wi-Fi"' in agent.seen[-1] and '"drawn": "circled your network menus"' in agent.seen[-1]
         assert {"Looking at your screen", "Pointing · Wi-Fi", "Drawing on your screen · your network menus", "Drawing on your screen · Joining a network"} <= set(phases)
@@ -327,8 +306,6 @@ def test_the_demo_voice_asks_where_wifi_is_and_the_agent_looks_then_points_and_e
 
 
 def test_a_default_run_draws_a_chart_itself_and_points_through_its_computer_subagent(grok: FakeGrok) -> None:
-    """A mixed task: the default run lays a chart over the page itself (it needs no look), and hands pointing to its
-    computer subagent, which has screen_draw beside the computer tool."""
     chart = {"kind": "chart", "chart": "bar", "title": "Battery by app", "unit": "%", "series": [{"name": "Battery", "points": [{"x": "Safari", "y": 41}, {"x": "Zoom", "y": 27}]}]}
     agent = SeeingAgent([
         draw_step(**chart),

@@ -15,7 +15,6 @@ def record(*call):
 
 
 class Element:
-    """One Accessibility element of the fake tree."""
 
     def __init__(self, spec):
         self.spec = spec

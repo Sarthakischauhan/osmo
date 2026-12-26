@@ -23,8 +23,6 @@ class RunFailedPayload(BaseModel):
 
 
 def action_text(action: WidgetAction, widget: Widget) -> str | None:
-    """A widget tap, phrased as the user turn it stands in for; None for an html action the widget
-    did not declare (the frame's script is model-written, so only declared ids count)."""
     if isinstance(widget, HtmlWidget):
         declared = next((button for button in widget.props.actions or [] if button.id == action.action), None)
         if declared is None:
@@ -121,7 +119,6 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
     if name == "github_write":
         verb = {"create_pull": "Opening a pull request", "create_issue": "Opening an issue", "comment": "Commenting"}.get(str(args.get("action")), "Writing on GitHub")
         return f"{verb} · {args.get('repo', '')}".rstrip(" ·")
-    # The voice model's hand-offs read as Osmo getting on with it, never as starting an agent or a task.
     if name == "run_agent":
         return "Sketching it" if args.get("mode") == "draw" else "Getting started"
     if name == "open_on_screen":

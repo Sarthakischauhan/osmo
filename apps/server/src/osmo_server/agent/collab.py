@@ -16,11 +16,8 @@ from core_harness import EventSink, Tool, UserInput
 from core_server import InProcessRunBackend
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-# Sink event carrying a run's plan (`PlanPayload`), and one saying a question was settled without the user's answer
-# (browser_handoff: the user got past the check, so its question is closed for them).
 OSMO_PLAN = "osmo.plan"
 OSMO_SETTLED = "osmo.settled"
-# How long a question waits for the user before the agent goes on without them.
 ASK_TIMEOUT_SECONDS = 600.0
 NOTE_MAX = 2000
 
@@ -46,7 +43,6 @@ class AskArgs(BaseModel):
 
 
 class QuestionPayload(BaseModel):
-    """`question_asked` as core_harness's HumanInteraction emits it."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -57,7 +53,6 @@ class QuestionPayload(BaseModel):
 
 
 class AskUserTool(Tool):
-    """ask_user: ask the user one short question and wait for the answer."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -88,7 +83,6 @@ class AskUserTool(Tool):
 
 
 class PlanTool(Tool):
-    """update_plan: show the run's steps and where it is."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -118,7 +112,6 @@ COLLAB_TOOL_NAMES = frozenset({"ask_user", "update_plan"})
 
 
 class SteerableRunBackend(InProcessRunBackend):
-    """The in-process run backend, plus notes from the user into a live run (read at its next turn)."""
 
     async def steer(self, run_id: str, text: str) -> bool:
         harness = self._harnesses.get(run_id)

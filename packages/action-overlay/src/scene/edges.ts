@@ -66,7 +66,6 @@ export class EdgeGlowEffect extends Effect {
       depthTest: false,
       depthWrite: false,
     });
-    // A unit plane scaled to the screen every frame, so a resize mid-effect still fits.
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
     mesh.renderOrder = LAYER.edges;
     super(mesh, start);

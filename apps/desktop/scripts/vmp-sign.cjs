@@ -12,14 +12,12 @@
 
 const { spawnSync } = require('node:child_process');
 
-/** The command that VMP-signs `appOutDir` for `platform` (an electron-builder platform name), or why it is skipped. */
 function vmpCommand(platform, appOutDir, env) {
   if (platform === 'linux') return { skip: 'Linux has no VMP signing' };
   if (env.OSMO_VMP_SIGN === 'skip') return { skip: 'OSMO_VMP_SIGN=skip: packing without a VMP signature, Widevine may refuse protected streams' };
   return { command: env.OSMO_VMP_PYTHON || 'python3', args: ['-m', 'castlabs_evs.vmp', 'sign-pkg', appOutDir] };
 }
 
-/** Run a VMP signing command, failing the build (so no unsigned app ships by accident) if it does not succeed. */
 function signWith(step, run = spawnSync, log = console.log) {
   if ('skip' in step) {
     log(`VMP signing skipped: ${step.skip}`);

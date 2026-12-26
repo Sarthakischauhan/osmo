@@ -24,12 +24,10 @@ class SessionStart(_Event):
     voice: str | None = None
     model: str | None = None
     effort: Effort | None = None
-    # Continue a stored thread (its messages are replayed into the voice session); a new one when unset.
     threadId: str | None = None
 
 
 class SessionConfigure(_Event):
-    """The picker's commit: switch model, voice and reasoning effort."""
 
     type: Literal["session.configure"]
     model: str = Field(min_length=1)
@@ -60,7 +58,6 @@ class WidgetAction(_Event):
 
 
 class BrowserClick(_Event):
-    """The user clicked the browser widget's page. `x` and `y` are where, as fractions (0 to 1) of the displayed page."""
 
     type: Literal["browser.click"]
     id: str = Field(min_length=1)
@@ -69,7 +66,6 @@ class BrowserClick(_Event):
 
 
 class BrowserScroll(_Event):
-    """The user scrolled the browser widget's page by `deltaX` and `deltaY` (a WheelEvent's, in pixels) at `x`, `y` (as in `browser.click`)."""
 
     type: Literal["browser.scroll"]
     id: str = Field(min_length=1)
@@ -80,7 +76,6 @@ class BrowserScroll(_Event):
 
 
 class BrowserKey(_Event):
-    """The user pressed a key with the browser widget's page focused; `key`, `code` and `keyCode` are a KeyboardEvent's."""
 
     type: Literal["browser.key"]
     id: str = Field(min_length=1)
@@ -90,7 +85,6 @@ class BrowserKey(_Event):
 
 
 class BrowserTakeover(_Event):
-    """The user takes the thread's browser over (`user`) from the agent, or hands it back."""
 
     type: Literal["browser.takeover"]
     id: str = Field(min_length=1)
@@ -98,7 +92,6 @@ class BrowserTakeover(_Event):
 
 
 class BrowserClose(_Event):
-    """The user closed the thread's browser."""
 
     type: Literal["browser.close"]
     id: str = Field(min_length=1)
@@ -117,8 +110,6 @@ class DesktopResult(_Event):
 
 
 class DesktopFrame(_Event):
-    """A frame of the screen stream (computer_use.stream): the primary display, base64 JPEG, sent while computer support
-    is on whenever it changed (`motion`: how much of the screen, 0..1) or as a keyframe of a still screen."""
 
     type: Literal["desktop.frame"]
     image: str = Field(min_length=1, max_length=3_000_000)
@@ -129,7 +120,6 @@ class DesktopFrame(_Event):
 
 
 class DesktopUser(_Event):
-    """The user moved the pointer while computer support was on (not the agent): the screen is theirs first."""
 
     type: Literal["desktop.user"]
     kind: Literal["pointer"] = "pointer"
@@ -142,7 +132,6 @@ class DesktopRequest(_Event):
 
 
 class Track(_Event):
-    """Something the app can play: a local file (`url`) or a Spotify track (`uri`)."""
 
     id: str
     source: Literal["local", "spotify"]
@@ -158,9 +147,7 @@ class Track(_Event):
         return f"{self.title} by {self.artist}" if self.artist else self.title
 
 
-
 class MusicCommand(_Event):
-    """`music.command`: what the app's player should do. `play` plays `tracks[0]` and queues the rest."""
 
     type: Literal["music.command"] = "music.command"
     action: Literal["play", "pause", "resume", "next", "previous", "volume", "handoff"]
@@ -170,7 +157,6 @@ class MusicCommand(_Event):
 
 
 class MusicState(_Event):
-    """`music.state` from the app: what its player is doing."""
 
     type: Literal["music.state"]
     playing: bool
@@ -211,7 +197,6 @@ class StateEvent(_Event):
 
 
 class VoiceErrorEvent(_Event):
-    """A recoverable voice/transcription failure, surfaced to the client instead of hidden in server logs."""
 
     type: Literal["voice.error"] = "voice.error"
     code: Literal["transcript_timeout", "provider_error"]
@@ -222,9 +207,6 @@ class TranscriptDelta(_Event):
     type: Literal["transcript.delta"] = "transcript.delta"
     role: Literal["user", "assistant"]
     text: str
-    # Each utterance and each answer carries an id, one bubble per id (like a chat SDK's text part):
-    # deltas append, and the `final` one carries the whole text (empty when nothing was said). An
-    # utterance's empty delta opens its bubble when speech stops.
     itemId: str | None = None
     final: bool | None = None
     reasoning: str | None = None
@@ -237,7 +219,6 @@ class RenderedWidget(_Event):
 
 
 class WidgetRender(_Event):
-    """Spec payload (id, type, props), nested because `type` is the discriminator."""
 
     type: Literal["widget.render"] = "widget.render"
     widget: RenderedWidget
@@ -250,7 +231,6 @@ class WidgetUpdate(_Event):
 
 
 class ModelsEvent(_Event):
-    """The voice model registry the picker shows, plus the server's current selection."""
 
     type: Literal["models"] = "models"
     models: list[VoiceModel]
@@ -258,17 +238,14 @@ class ModelsEvent(_Event):
 
 
 class VoiceConfigured(_Event):
-    """The session's model/voice/effort changed (picker commit or the `set_voice` tool)."""
 
     type: Literal["voice.configured"] = "voice.configured"
     selection: Selection
     source: Literal["client", "tool"]
-    # Set when the change was rejected or failed; `selection` is then what is still in effect.
     error: str | None = None
 
 
 class VoicePreviewResult(_Event):
-    """Answer to a `voice.preview` request: base64 PCM16 24 kHz mono, about 2 s, or an error."""
 
     type: Literal["voice.preview"] = "voice.preview"
     requestId: str
@@ -279,18 +256,15 @@ class VoicePreviewResult(_Event):
 
 
 WidgetEvent = Annotated[Union[WidgetRender, WidgetUpdate], Field(discriminator="type")]
-# The payload of an `osmo.widget` run event (see widgets.py).
 widget_event_adapter: TypeAdapter[WidgetEvent] = TypeAdapter(WidgetEvent)
 
 class ThreadEvent(_Event):
-    """The stored thread this session reads and writes (sent on start and when its title changes)."""
 
     type: Literal["thread"] = "thread"
     thread: ThreadRecord
 
 
 class AgentUpdate(_Event):
-    """A background agent run started by `run_agent` changed status or phase."""
 
     type: Literal["agent.update"] = "agent.update"
     runId: str
@@ -307,7 +281,6 @@ class AgentPlanStep(BaseModel):
 
 
 class AgentPlan(_Event):
-    """A background run showed (or updated) its plan: the steps it means to take and where it is."""
 
     type: Literal["agent.plan"] = "agent.plan"
     runId: str
@@ -315,8 +288,6 @@ class AgentPlan(_Event):
 
 
 class AgentQuestion(_Event):
-    """A background run asks the user something and waits (`POST /api/runs/{runId}/reply`, or `answer_agent`).
-    `kind` is "handoff" when it waits for the user to do a step in the browser (a bot check, a sign-in)."""
 
     type: Literal["agent.question"] = "agent.question"
     runId: str
@@ -327,7 +298,6 @@ class AgentQuestion(_Event):
 
 
 class AgentAnswered(_Event):
-    """A run's question was answered (here or on another screen): its prompt goes away."""
 
     type: Literal["agent.answered"] = "agent.answered"
     runId: str
@@ -336,14 +306,12 @@ class AgentAnswered(_Event):
 
 
 class ApprovalRequest(_Event):
-    """An agent run waits for the user to approve a risky step (`POST /api/approvals/{approvalId}`)."""
 
     type: Literal["approval.request"] = "approval.request"
     approvalId: str
     runId: str
     tool: str
     summary: str
-    # All of the step's arguments (JSON) and their SHA-256.
     arguments: str
     digest: str
 
@@ -356,7 +324,6 @@ class ApprovalResolved(_Event):
 
 
 class UsageEvent(_Event):
-    """A voice response or agent turn on this thread used tokens (observability.py); the usage dialog ticks."""
 
     type: Literal["usage"] = "usage"
     usage: UsageRecord

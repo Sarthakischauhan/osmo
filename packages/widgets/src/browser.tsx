@@ -14,10 +14,6 @@ interface Box extends Size {
   top: number;
 }
 
-/**
- * Where the page is in a `box` that shows its `frame` with `object-fit: contain`: the largest centred rectangle of
- * the frame's aspect ratio that fits there (the bars around it are not the page), relative to the box's corner.
- */
 export function containRect(box: Size, frame: Size): Box | undefined {
   if (frame.width === 0 || frame.height === 0) return undefined;
   const scale = Math.min(box.width / frame.width, box.height / frame.height);
@@ -26,10 +22,6 @@ export function containRect(box: Size, frame: Size): Box | undefined {
   return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
 }
 
-/**
- * Where a pointer is on the page a frame shows, as fractions (0 to 1) across and down it; undefined when it is
- * outside the page (on a bar `object-fit: contain` leaves beside or above it, see `containRect`).
- */
 export function pagePoint(box: Box, frame: Size, clientX: number, clientY: number): { x: number; y: number } | undefined {
   const page = containRect(box, frame);
   if (!page) return undefined;
@@ -38,30 +30,12 @@ export function pagePoint(box: Box, frame: Size, clientX: number, clientY: numbe
   return x < 0 || x > 1 || y < 0 || y > 1 ? undefined : { x, y };
 }
 
-
 function pointOn(image: HTMLImageElement | null, clientX: number, clientY: number) {
   return image ? pagePoint(image.getBoundingClientRect(), { width: image.naturalWidth, height: image.naturalHeight }, clientX, clientY) : undefined;
 }
 
-/** How long the agent's last action stays drawn over the page before it fades. */
 export const AGENT_LINGER_MS = 2500;
 
-/**
- * The agent browser: the latest frame of the browser a background run is driving. It is its own widget
- * (own type, props and lifecycle) that wears the shared `.osmo-frame*` look of the html widget. The header reads
- * like a browser's: the page's address (its host, its path, a lock or a warning for http) and a readout that says
- * whether the browser is still up. The server streams CDP screencast frames into `frame`; when the browser is
- * closed `status` becomes "ended" and the last frame stays.
- *
- * What the agent does on the page (`agent`: a click, typing, a scroll, a key, opening a page) is drawn over the
- * frame by `AgentLayer`: its cursor glides to the place, a click ripples, the field typed into is outlined with
- * the text. Not while the user drives, and not once the browser has ended.
- *
- * Fullscreen of a live browser is also the user's hands on it: clicks, scrolls and keys on the page go to
- * `onInput` (the app sends them to the server, which plays them into the page; no approval, they are the user's own).
- * Take over (`onTakeOver(true)`) also stops the agent's browser tools until Hand back, and opens fullscreen to drive;
- * use it to log in or pay. The readout names an allowed or blocked site (`rule`), and "You" while the user drives.
- */
 export function BrowserWidget({
   status,
   url,
@@ -90,9 +64,7 @@ export function BrowserWidget({
   const driving = fullscreen && status === "live" && onInput !== undefined;
   const page = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
-  // The frame's size in pixels, to lay the agent's layer over the page and not over the bars beside it.
   const [frameSize, setFrameSize] = useState<Size>();
-  // The action shown when the user took the browser over is old news once they hand it back.
   const [handedBack, setHandedBack] = useState<number>();
   const agentSeq = agent?.seq;
   useEffect(() => {
@@ -100,7 +72,6 @@ export function BrowserWidget({
   }, [userDrives, agentSeq]);
   const showAgent = agent !== undefined && status === "live" && !userDrives && agent.seq !== handedBack;
 
-  // A wheel handler must be able to stop the page behind the modal from scrolling, which React's passive one cannot.
   useEffect(() => {
     const element = page.current;
     if (!driving || !element) return;
@@ -119,7 +90,6 @@ export function BrowserWidget({
     if (at && onInput) onInput({ type: "browser.click", ...at });
   };
   const key = (event: KeyboardEvent) => {
-    // Escape leaves fullscreen and shortcuts stay the browser's own; everything else is typed into the page.
     if (!onInput || event.key === "Escape" || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     onInput({ type: "browser.key", key: event.key, code: event.code, keyCode: event.keyCode });
@@ -160,7 +130,6 @@ export function BrowserWidget({
       {status === "live" && !frame && <span className="osmo-browser-progress" aria-hidden="true" />}
     </header>
   );
-  // Tabs show once a page opens a second one (popups, links with a new window, the agent's browser_tabs).
   const tabStrip = status === "live" && tabs && tabs.length > 1 && (
     <ol className="osmo-browser-tabs" aria-label="Tabs">
       {tabs.map((tab) => (
@@ -170,14 +139,12 @@ export function BrowserWidget({
       ))}
     </ol>
   );
-  // A confirm or prompt the page opened holds it until the agent (or the user, driving) answers.
   const dialogBanner = status === "live" && dialog && (
     <p className="osmo-browser-dialog" role="status">
       <strong>{dialog.kind === "prompt" ? "The page asks for an answer" : "The page asks to confirm"}</strong>
       <span>{dialog.message || "(no message)"}</span>
     </p>
   );
-  // A site's bot check: Osmo never solves one. While the agent waits, the user takes over (or uses their own Chrome).
   const blockBanner = status === "live" && block && (
     <p className="osmo-browser-block" data-kind={block.kind} role="status">
       <strong>{block.kind === "blocked" ? "The site refused the browser" : block.kind === "captcha" ? "The page has a CAPTCHA" : "The site wants to check you're human"}</strong>
@@ -185,7 +152,6 @@ export function BrowserWidget({
       {block.waiting && control !== "user" && <span>Osmo is waiting for you: Take over, get past it, then hand back.</span>}
     </p>
   );
-  // The user just signed in themselves: offer to keep the login in Osmo's vault (the OS keychain). Never the password.
   const saveBanner = status === "live" && saveLogin && (
     <div className="osmo-browser-save" role="group" aria-label="Save this login">
       <strong>{saveLogin.update ? "Update your saved login?" : "Save this login to Osmo?"}</strong>
@@ -255,7 +221,6 @@ export function BrowserWidget({
   );
 }
 
-/** A page address split the way a browser's address field shows it: the host to read first, then the rest. */
 export function addressOf(url: string | undefined): { host: string; path: string; security: "secure" | "insecure" | "other" } | undefined {
   if (!url) return undefined;
   try {
@@ -286,7 +251,6 @@ const GlobeIcon = () => (
   </Icon>
 );
 
-/** The header's address field: a lock for https (a warning for http), the host emphasized and the path muted. */
 function Address({ url }: { url?: string }) {
   const address = addressOf(url);
   if (!address) return <span className="osmo-frame-title osmo-browser-address osmo-browser-blank">Agent browser</span>;
@@ -302,7 +266,6 @@ function Address({ url }: { url?: string }) {
 
 const percent = (fraction: number) => `${Number((fraction * 100).toFixed(3))}%`;
 
-/** Whether the user asked for less motion (no glide or ripple then; everything is simply shown). */
 function useReducedMotion(): boolean {
   const [query] = useState(() => (typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : undefined));
   const [reduced, setReduced] = useState(query?.matches ?? false);
@@ -315,13 +278,6 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-/**
- * The agent's last action drawn over the page: a layer laid exactly over the page the frame shows (inside the
- * `object-fit: contain` bars, measured with a ResizeObserver), in which places are fractions of the page. The
- * cursor (Osmo indigo, white edge) glides to the new place, a click ripples there (again for each `seq`), the field
- * typed into is outlined with its label and the text, a scroll shows chevrons and opening a page a chip with its host.
- * It fades `AGENT_LINGER_MS` after the last action. Pointer events go through it to the page.
- */
 function AgentLayer({ agent, frame }: { agent: BrowserAgentAction; frame?: Size }) {
   const host = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>();

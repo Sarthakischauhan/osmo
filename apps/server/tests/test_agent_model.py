@@ -43,7 +43,6 @@ def test_options_skip_a_voice_only_key_and_a_choice_persists(tmp_path: Path) -> 
         chosen = client.put("/agent-model", json={"model": "gemini:gemini-3.1-pro-preview"}).json()
         assert chosen["chosen"] == chosen["effective"] == "gemini:gemini-3.1-pro-preview" and chosen["source"] == "chosen"
 
-    # Stored: a restarted server keeps the choice.
     with make_client(settings(tmp_path), voice_only_xai, secret_store=secrets) as client:
         assert client.get("/agent-model").json()["effective"] == "gemini:gemini-3.1-pro-preview"
         reset = client.put("/agent-model", json={"model": None}).json()

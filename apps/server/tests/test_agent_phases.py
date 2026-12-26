@@ -19,7 +19,6 @@ from osmo_server.widgets import WidgetBoard
 
 
 class Observer:
-    """A thread's observer that records what a run shows and tells it."""
 
     def __init__(self) -> None:
         self.shown: list[ServerEvent] = []
@@ -33,7 +32,6 @@ class Observer:
 
 
 def runs_with_observer() -> tuple[AgentRuns, Observer]:
-    # on_event touches only storage, browsers, the maps and the observer.
     runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), cast(Any, None), "grok:test", BrowserSessions(None, WidgetBoard()))
     record = AgentRunRecord(runId="r1", threadId="t1", task="x", status="running", createdAt=1, updatedAt=1)
     runs.runs["r1"] = record
@@ -85,7 +83,6 @@ async def test_done_and_failed_still_interrupt_and_cancelled_and_approvals_stay_
 
 
 def items_until(grok: FakeGrok, prefix: str) -> list[str]:
-    """Every message the bridge adds to the voice conversation, up to the first that starts with `prefix`."""
     texts: list[str] = []
     while True:
         item = grok.next_of("conversation.item.create")["item"]
@@ -108,7 +105,6 @@ def test_phases_never_reach_the_voice_model_and_agent_status_has_the_latest(grok
                 break
         assert phases == ["Running alpha", "Running beta", None]
         answer(grok, "Working on it.", "ack1")
-        # Nothing but the finished run's own notice was added to the voice conversation, and it asked for a response.
         assert items_until(grok, f"[agent {run_id}]") == [f"[agent {run_id}] done: All done."]
         grok.next_of("response.create")
         extra: list[str] = []
@@ -141,7 +137,7 @@ def test_agent_status_reports_the_phase_the_run_is_in(grok: FakeGrok) -> None:
 
 
 def test_a_failed_run_interrupts_the_voice_model(grok: FakeGrok) -> None:
-    agent = HoldingAgent([Step(tool="alpha")])  # no second step: the next model call raises
+    agent = HoldingAgent([Step(tool="alpha")])
     with agent_client(grok, agent) as client, client.websocket_connect("/ws") as ws:
         run_id = start_agent(ws, grok, "do one thing")
         answer(grok, "Working on it.", "ack1")

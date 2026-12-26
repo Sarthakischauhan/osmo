@@ -40,7 +40,6 @@ DEFAULT_LOGINS_FILE = "~/.config/osmo/logins.json"
 
 
 class SavedLogin(BaseModel):
-    """One saved login, without its password (that is in the keychain, under `LOGIN_PREFIX` + id)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -60,11 +59,10 @@ _index_adapter: TypeAdapter[list[SavedLogin]] = TypeAdapter(list[SavedLogin])
 
 
 class LoginError(Exception):
-    """A login could not be saved, found or removed (never carries a password)."""
+    pass
 
 
 def origin_of(url: str) -> str | None:
-    """The origin of an http(s) address (`https://host[:port]`), lower case; None for anything else."""
     parts = urlsplit(url.strip())
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
@@ -78,9 +76,6 @@ def origin_of(url: str) -> str | None:
 
 
 def same_site(saved: str, page: str) -> bool:
-    """Whether a login saved for origin `saved` may be filled on a page of origin `page`: the same scheme and port,
-    and the same host, `www.` aside. Never a sibling or parent domain: a login for accounts.example.com is not
-    filled on example.com, and one for an https page never on its http one."""
     a, b = urlsplit(saved), urlsplit(page)
     if a.scheme != b.scheme or a.port != b.port:
         return False
@@ -92,7 +87,6 @@ def bare_host(host: str) -> str:
 
 
 class LoginStore:
-    """The user's saved logins: the list in `index` (None keeps it in memory), the passwords in `keychain`."""
 
     def __init__(self, index: Path | None, keychain: Keychain) -> None:
         self.index, self.keychain, self.lock = index, keychain, threading.RLock()
@@ -126,7 +120,6 @@ class LoginStore:
             return [*self.logins]
 
     def for_page(self, url: str) -> list[SavedLogin]:
-        """The logins that may be filled on the page at `url` (its own origin only)."""
         page = origin_of(url)
         if page is None:
             return []
@@ -138,12 +131,10 @@ class LoginStore:
             return next((login for login in self.logins if login.origin == origin and login.username == username), None)
 
     def matches(self, origin: str, username: str, password: SecretStr) -> bool:
-        """Whether this exact login (password and all) is saved already."""
         found = self.find(origin, username)
         return found is not None and self.password(found.id).get_secret_value() == password.get_secret_value()
 
     def save(self, url: str, username: str, password: SecretStr, source: Literal["saved", "chrome_import"] = "saved") -> SavedLogin:
-        """Save (or update) the login for the site of `url` and `username`; its password goes to the keychain."""
         origin = origin_of(url)
         if origin is None:
             raise LoginError("a login is saved for an http(s) site only")
@@ -164,7 +155,6 @@ class LoginStore:
             return login
 
     def password(self, login_id: str) -> SecretStr:
-        """The password of a saved login, for filling it (never for showing it)."""
         try:
             secret = self.keychain.get(LOGIN_PREFIX + login_id)
         except KeychainError as exc:
@@ -194,8 +184,6 @@ class LoginStore:
             return True
 
     def import_chrome_csv(self, path: Path) -> tuple[int, int]:
-        """Import the CSV that Chrome's own password export writes (name, url, username, password, note): how many
-        logins were saved, and how many rows were skipped (not a web site, or no password)."""
         saved = skipped = 0
         with path.open(newline="", encoding="utf-8-sig") as handle:
             for row in csv.DictReader(handle):
@@ -209,8 +197,6 @@ class LoginStore:
 
 
 class SaveOffer(BaseModel):
-    """A login the user just signed in with themselves, which the browser widget offers to save (`id`): held in
-    memory only, until they say yes or no, or it expires."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -222,16 +208,13 @@ class SaveOffer(BaseModel):
     expires: float
 
     def shown(self) -> dict[str, object]:
-        """What the widget shows of it: never the password."""
         return {"id": self.id, "host": urlsplit(self.origin).hostname or self.origin, "username": self.username, "update": self.update}
 
 
-# How long an offer to save a login waits for the user.
 OFFER_SECONDS = 300.0
 
 
 def main(argv: list[str]) -> int:
-    """`python -m osmo_server.logins import-chrome FILE.csv` / `list` / `delete ID`, on this machine's vault."""
     from osmo_server.credentials.keychain import machine_keychain, os_keychain
 
     index = Path(os.getenv("OSMO_LOGINS_FILE") or DEFAULT_LOGINS_FILE).expanduser()

@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { CLICK_LEAD_MS, HIDE_MS, INPUT_LEAD_MS, createActionOverlay, pointerOn } from '../src/overlay.js';
 import { CHANNELS } from '../src/session-contract.js';
 
-// The overlay controller against a fake window: what it sent, showed and waited for, in order.
 function rig({ enabled = true, ready = () => true, pointer = () => ({ x: 0.25, y: 0.75 }), ...overrides } = {}) {
   const log = [];
   const overlay = createActionOverlay({
@@ -189,7 +188,6 @@ test('a screenshot taken while annotations are up still takes the overlay off th
   overlay.annotate(diagram);
   const screenshot = { action: 'screenshot' };
   await overlay.before(screenshot);
-  // An annotation that comes while the screenshot is taken is drawn off the screen, and shows only after it.
   assert.deepEqual(overlay.annotate({ kind: 'point', x: 0.5, y: 0.5 }), { shown: true });
   assert.deepEqual(log.slice(2), [
     ['opacity', 0], ['sleep', HIDE_MS],

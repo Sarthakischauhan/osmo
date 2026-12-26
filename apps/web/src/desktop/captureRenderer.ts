@@ -1,22 +1,9 @@
 import type { CaptureBridge, CaptureFrame, CaptureOptions } from "./captureBridge";
 
-/**
- * The screen stream, in the hidden capture window (`/#capture`): Skydive's live video of the desktop, Osmo's way.
- *
- * Main asks for it while computer support is on. The page opens the primary display with getDisplayMedia (main hands
- * it that display, no picker), samples it `fps` times a second into a tiny grey probe, and compares each probe with
- * the last one sent: how much of the screen changed (`motion`). Only a sample that changed, or a keyframe of a still
- * screen every `keyframeMs`, is encoded (JPEG, at most `maxWidth` wide) and sent. So a still screen costs a keyframe
- * every couple of seconds, and a busy one a frame per sample.
- */
-
-/** The probe: the screen shrunk to this many pixels a side (16:9 or close), compared in grey. */
 export const PROBE_WIDTH = 96;
 export const PROBE_HEIGHT = 54;
-/** A probe pixel counts as changed past this much (0..255 grey); smaller is compression and cursor blink noise. */
 const PIXEL_THRESHOLD = 12;
 
-/** How much of the screen changed between two grey probes (one byte a pixel): the share of pixels that moved. */
 export function motionBetween(previous: Uint8Array | undefined, next: Uint8Array, threshold = PIXEL_THRESHOLD): number {
   if (previous === undefined || previous.length !== next.length || next.length === 0) return 1;
   let changed = 0;
@@ -24,14 +11,12 @@ export function motionBetween(previous: Uint8Array | undefined, next: Uint8Array
   return changed / next.length;
 }
 
-/** RGBA pixels (canvas ImageData) to one grey byte a pixel. */
 export function grey(rgba: Uint8ClampedArray): Uint8Array {
   const out = new Uint8Array(rgba.length / 4);
   for (let i = 0, j = 0; i < rgba.length; i += 4, j++) out[j] = ((rgba[i] ?? 0) * 77 + (rgba[i + 1] ?? 0) * 150 + (rgba[i + 2] ?? 0) * 29) >> 8;
   return out;
 }
 
-/** Whether a sample is sent: it changed, or the screen has been still for a keyframe's worth of time. */
 export function shouldSend(motion: number, now: number, lastSentAt: number | undefined, keyframeMs: number, minMotion = 0.001): { send: boolean; keyframe: boolean } {
   if (lastSentAt === undefined) return { send: true, keyframe: true };
   if (motion >= minMotion) return { send: true, keyframe: false };
@@ -39,27 +24,21 @@ export function shouldSend(motion: number, now: number, lastSentAt: number | und
   return { send: false, keyframe: false };
 }
 
-/** The size a frame is encoded at: the screen's, scaled down to `maxWidth` at most. */
 export function frameSize(width: number, height: number, maxWidth: number): { width: number; height: number } {
   if (width <= maxWidth) return { width, height };
   return { width: maxWidth, height: Math.max(1, Math.round((height * maxWidth) / width)) };
 }
 
-/** What the sampler needs from the page; a fake in tests. */
 export interface CaptureRuntime {
-  /** Opens the screen; resolves with its size once frames flow. */
   open(): Promise<{ width: number; height: number }>;
   close(): void;
-  /** The current screen as a grey probe (PROBE_WIDTH × PROBE_HEIGHT bytes). */
   probe(): Uint8Array;
-  /** The current screen as base64 JPEG at `width` × `height`. */
   encode(width: number, height: number, quality: number): Promise<string>;
   now(): number;
   every(callback: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
 }
 
-/** The stream for one run of computer support: start with `options`, stop when main says so. */
 export function createSampler(bridge: Pick<CaptureBridge, "frame" | "failed">, runtime: CaptureRuntime) {
   let handle: unknown;
   let generation = 0;
@@ -69,7 +48,6 @@ export function createSampler(bridge: Pick<CaptureBridge, "frame" | "failed">, r
   let size = { width: 0, height: 0 };
 
   async function sample(options: CaptureOptions, mine: number) {
-    // One encode at a time: a slow encode skips samples rather than queueing them up.
     if (encoding || mine !== generation) return;
     const probe = runtime.probe();
     const motion = motionBetween(lastProbe, probe);
@@ -116,7 +94,6 @@ export function createSampler(bridge: Pick<CaptureBridge, "frame" | "failed">, r
   };
 }
 
-/** The page's own capture: getDisplayMedia into a video element, drawn into canvases. */
 export function browserCaptureRuntime(): CaptureRuntime {
   let stream: MediaStream | undefined;
   const video = document.createElement("video");
@@ -158,7 +135,6 @@ export function browserCaptureRuntime(): CaptureRuntime {
   };
 }
 
-/** Runs the capture window: streams while main says so. */
 export function runCaptureRenderer(bridge: CaptureBridge, runtime: CaptureRuntime): void {
   const sampler = createSampler(bridge, runtime);
   bridge.onStart((options) => void sampler.start(options));

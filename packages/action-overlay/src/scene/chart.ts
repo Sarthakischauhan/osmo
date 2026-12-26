@@ -29,7 +29,6 @@ import { LAYER, type Stage } from "./stage";
 
 type ChartAnnotation = Extract<Annotation, { kind: "chart" }>;
 
-/** How far bars and the donut stand out from the board toward the viewer, px. */
 const BAR_DEPTH = 12;
 const BEVEL = 0.8;
 const FRONT = BAR_DEPTH + BEVEL * 2;
@@ -47,7 +46,6 @@ function glossy(color: string): THREE.MeshPhysicalMaterial {
   });
 }
 
-/** A bar's outline: `w` wide and `h` tall from the origin, up (or down) the screen, its far corners rounded. */
 function barShape(w: number, h: number, r: number, down: boolean): THREE.Shape {
   const sign = down ? -1 : 1;
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -62,11 +60,6 @@ function barShape(w: number, h: number, r: number, down: boolean): THREE.Shape {
   return s;
 }
 
-/**
- * One donut slice from angle a0 to a1 (radians clockwise from 12 o'clock), its front face at z = 0 and its back at
- * -depth, in px with y up. Triangles are stored in angular order (the start cap first, the end cap last), so drawing
- * only the first part of the index buffer sweeps the slice round.
- */
 export function ringSegmentGeometry(inner: number, outer: number, a0: number, a1: number, depth: number): { geometry: THREE.BufferGeometry; steps: number; capIndices: number; stepIndices: number } {
   const steps = Math.max(2, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 120));
   const pos: number[] = [];
@@ -82,7 +75,6 @@ export function ringSegmentGeometry(inner: number, outer: number, a0: number, a1
     idx.push(a, b, c, a, c, d);
   };
   const cap = (a: number, sign: 1 | -1): void => {
-    // Normal along the direction of travel (end cap) or against it (start cap).
     const nx = sign * Math.cos(a);
     const ny = -sign * Math.sin(a);
     const [ix, iy] = at(inner, a);
@@ -103,10 +95,8 @@ export function ringSegmentGeometry(inner: number, outer: number, a0: number, a1
     const [o0x, o0y] = at(outer, u0);
     const [i1x, i1y] = at(inner, u1);
     const [o1x, o1y] = at(outer, u1);
-    // Front and back faces.
     quad(vert(i0x, i0y, 0, 0, 0, 1), vert(i1x, i1y, 0, 0, 0, 1), vert(o1x, o1y, 0, 0, 0, 1), vert(o0x, o0y, 0, 0, 0, 1));
     quad(vert(i0x, i0y, -depth, 0, 0, -1), vert(o0x, o0y, -depth, 0, 0, -1), vert(o1x, o1y, -depth, 0, 0, -1), vert(i1x, i1y, -depth, 0, 0, -1));
-    // Outer and inner walls, with radial normals so they shade round.
     const s0 = Math.sin(u0);
     const c0 = Math.cos(u0);
     const s1 = Math.sin(u1);
@@ -123,7 +113,6 @@ export function ringSegmentGeometry(inner: number, outer: number, a0: number, a1
   return { geometry, steps, capIndices, stepIndices };
 }
 
-/** The pie's slice colors: the series palette, then lighter tints of it; "Other" is neutral. */
 function sliceColor(i: number, other: boolean, stage: Stage): string {
   if (other) return stage.theme.muted;
   if (i < SERIES_COLORS.length) return seriesColor(i);
@@ -131,7 +120,6 @@ function sliceColor(i: number, other: boolean, stage: Stage): string {
   return `#${c.getHexString()}`;
 }
 
-/** The time at which an easeInOutCubic run over [start, start + ms] reaches `progress` (0..1). */
 function timeAtProgress(progress: number, start: number, ms: number): number {
   let lo = 0;
   let hi = 1;
@@ -163,8 +151,6 @@ export class ChartEffect extends BoardEffect {
     this.drawPart(t);
   }
 
-  // ----------------------------------------------------------------------------------------------- axes
-
   private buildGrid(l: CartesianLayout, timing: ChartTiming): (t: number) => void {
     const muted = this.stage.theme.muted;
     const strokes = l.ticks.map((tick) => {
@@ -177,7 +163,6 @@ export class ChartEffect extends BoardEffect {
         { color: muted, width: base ? 1.5 : 1, z: 0.4, renderOrder: LAYER.boardContent - 0.2, opacity: base ? 0.55 : 0.16 },
       );
     });
-    // Tick and category labels: one texture over the drawing area.
     const area = this.area;
     const fg = this.stage.theme.muted;
     const labels = this.add(
@@ -210,13 +195,10 @@ export class ChartEffect extends BoardEffect {
     };
   }
 
-  // ----------------------------------------------------------------------------------------------- bar
-
   private buildBars(l: CartesianLayout, timing: ChartTiming): (t: number) => void {
     const reduced = this.stage.reducedMotion;
     const materials = new Map<number, THREE.MeshPhysicalMaterial>();
     const fg = this.stage.theme.foreground;
-    // Bars rise in order across the chart (left to right, series within a category).
     const order = l.bars
       .map((b, i) => ({ b, i }))
       .sort((p, q) => p.b.x - q.b.x)
@@ -247,7 +229,6 @@ export class ChartEffect extends BoardEffect {
         pivot = new THREE.Group();
         pivot.add(mesh);
         this.add(pivot);
-        // The pivot sits on the zero line at the bar's front face, so the bar's top lands on its value's pixel.
         this.put(pivot, b.x + b.w / 2, b.baseY, FRONT);
       }
       let label: THREE.Mesh | undefined;
@@ -272,8 +253,6 @@ export class ChartEffect extends BoardEffect {
         const u = clamp01((t - p.startAt) / timing.barRiseMs);
         if (p.pivot) {
           const rise = reduced ? easeOutCubic(u) : easeOutBack(u, 1.25);
-          // Bars of a series share one material, so a bar is shown or hidden, never faded on its own: its zero
-          // height hides it until it rises.
           this.fade(p.pivot, u > 0 ? 1 : 0);
           p.pivot.scale.set(k, k * Math.max(0.001, rise), k);
         }
@@ -281,8 +260,6 @@ export class ChartEffect extends BoardEffect {
       }
     };
   }
-
-  // ----------------------------------------------------------------------------------------------- line
 
   private buildLines(l: CartesianLayout, timing: ChartTiming): (t: number) => void {
     const reduced = this.stage.reducedMotion;
@@ -294,7 +271,6 @@ export class ChartEffect extends BoardEffect {
       const startAt = timing.marksAt + si * timing.seriesStagger;
       const stroke = this.addStroke(line.points, { color, width: 3, z: 3, renderOrder: LAYER.boardContent + 0.05 });
 
-      // The soft fill under the first series: a vertical gradient from the line down to the baseline.
       let area: THREE.Mesh | undefined;
       if (si === 0 && line.points.length > 1) {
         const pos: number[] = [];
@@ -302,7 +278,6 @@ export class ChartEffect extends BoardEffect {
         const c = new THREE.Color(color);
         const v = new THREE.Vector3();
         const push = (p: Point, alpha: number): void => {
-          // Positions straight from the stage mapping (the mesh sits at the origin).
           const k = (this.stage.distance - 0.3) / this.stage.distance;
           v.set((p.x - this.stage.width / 2) * k, (this.stage.height / 2 - p.y) * k, 0.3);
           pos.push(v.x, v.y, v.z);
@@ -328,7 +303,6 @@ export class ChartEffect extends BoardEffect {
         area.renderOrder = LAYER.boardContent - 0.1;
       }
 
-      // Dots at each point (just the last on a long series), popping as the line reaches them.
       const material = glossy(color);
       const showAll = line.points.length <= 24;
       const dots = line.points
@@ -341,13 +315,11 @@ export class ChartEffect extends BoardEffect {
           return { mesh, at: timeAtProgress(p.at, startAt, timing.traceMs), k: mesh.scale.x };
         });
 
-      // The last value, called out beside the line's end.
       let callout: THREE.Mesh | undefined;
       if (line.end) {
         const e = line.end;
         const { mesh } = this.labelPill(e.label, CHART_FONT_SIZE, e.pill.h, LAYER.boardContent + 0.2, color);
         callout = this.add(mesh);
-        // The pill texture carries 4px of shadow room on each side.
         this.put(callout, e.pill.x + e.pill.w / 2, e.pill.y + e.pill.h / 2, 4);
       }
 
@@ -368,8 +340,6 @@ export class ChartEffect extends BoardEffect {
     return (t) => draws.forEach((d) => d(t));
   }
 
-  // ----------------------------------------------------------------------------------------------- pie
-
   private buildPie(a: ChartAnnotation): (t: number) => void {
     const reduced = this.stage.reducedMotion;
     const p = layoutPie(a.series[0], this.area, { measure: this.measure, unit: a.unit });
@@ -379,7 +349,6 @@ export class ChartEffect extends BoardEffect {
     const k = (this.stage.distance - DONUT_DEPTH) / this.stage.distance;
 
     const slices = p.slices.map((s, i) => {
-      // Small gaps between slices: each is trimmed by a fixed width at its middle radius.
       const mid = (p.inner + p.outer) / 2;
       const span = s.end - s.start;
       const gap = p.slices.length > 1 ? Math.min(span * 0.2, 1.6 / mid) : 0;
@@ -418,14 +387,12 @@ export class ChartEffect extends BoardEffect {
       return { s, group, mesh, geometry, steps, capIndices, stepIndices, leader, label };
     });
 
-    // No data: a faint empty ring so the board still reads as a chart.
     let empty: ReturnType<BoardEffect["addStroke"]> | undefined;
     if (slices.length === 0) {
       const ring = Array.from({ length: 97 }, (_, i) => polar(p.cx, p.cy, (p.inner + p.outer) / 2, (i / 96) * Math.PI * 2));
       empty = this.addStroke(ring, { color: theme.muted, width: Math.max(2, p.outer - p.inner), z: 0.5, renderOrder: LAYER.boardContent, opacity: 0.15 });
     }
 
-    // The total in the hole.
     const holeW = Math.max(40, p.inner * 1.6);
     const totalFont = font(Math.max(13, Math.min(22, p.inner * 0.32)), 600);
     const center = this.add(
@@ -453,7 +420,6 @@ export class ChartEffect extends BoardEffect {
         this.fade(x.group, shown ? 1 : 0);
         const count = complete ? x.capIndices * 2 + x.steps * x.stepIndices : x.capIndices + Math.ceil(f * x.steps) * x.stepIndices;
         x.geometry.setDrawRange(0, count);
-        // Once a slice is complete it settles up off the board and out from the center a touch.
         const doneAt = timing.marksAt + this.sweepTime(x.s.end, timing);
         const settle = clamp01((t - doneAt) / 320);
         const e = reduced ? settle : easeOutBack(settle, 1.6);
@@ -469,7 +435,6 @@ export class ChartEffect extends BoardEffect {
     };
   }
 
-  /** ms into the sweep at which it reaches `angle`. */
   private sweepTime(angle: number, timing: ChartTiming): number {
     return timeAtProgress(Math.min(1, angle / (Math.PI * 2)), 0, timing.sweepMs);
   }

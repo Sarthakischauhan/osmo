@@ -39,13 +39,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from osmo_server.credentials.keychain import Keychain, os_keychain
 
-# How long a signature is good for: short, as Cloudflare checks no nonces (a minute is plenty for one request).
 SIGNATURE_SECONDS = 60
 DIRECTORY_SECONDS = 300
 LABEL = "sig1"
 DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 DIRECTORY_TYPE = "application/http-message-signatures-directory+json"
-# The keychain account of the signing key, when it is kept there (OSMO_WEB_BOT_AUTH_KEY=keychain).
 KEY_ACCOUNT = "web-bot-auth-key"
 
 
@@ -54,19 +52,16 @@ def b64url(data: bytes) -> str:
 
 
 def public_jwk(key: Ed25519PublicKey) -> dict[str, str]:
-    """The public key as an OKP JSON Web Key (only kty, crv and x: never the private part)."""
     raw = key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return {"kty": "OKP", "crv": "Ed25519", "x": b64url(raw)}
 
 
 def thumbprint(jwk: dict[str, str]) -> str:
-    """The key's JWK thumbprint (RFC 7638 over crv, kty and x, as RFC 8037 does for OKP keys): its `keyid`."""
     canonical = json.dumps({name: jwk[name] for name in ("crv", "kty", "x")}, separators=(",", ":"), sort_keys=True)
     return b64url(hashlib.sha256(canonical.encode()).digest())
 
 
 def authority(url: str) -> str:
-    """The `@authority` of a request: its host in lower case, with the port only when it is not the scheme's default."""
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
     if ":" in host:
@@ -76,7 +71,6 @@ def authority(url: str) -> str:
 
 
 class BotAuth:
-    """Signs requests for Web Bot Auth with one Ed25519 key, as the agent whose key directory is at `agent`."""
 
     def __init__(self, key: Ed25519PrivateKey, agent: str) -> None:
         parts = urlsplit(agent)
@@ -102,7 +96,6 @@ class BotAuth:
         return base64.b64encode(self.key.sign(base.encode())).decode()
 
     def headers(self, url: str, now: float | None = None, nonce: str | None = None) -> dict[str, str]:
-        """The Signature-Agent, Signature-Input and Signature headers for a request to `url`."""
         created = int(time.time() if now is None else now)
         agent_header = f'"{self.agent}"'
         parameters = self.parameters('"@authority" "signature-agent"', created, created + SIGNATURE_SECONDS, "web-bot-auth", nonce or b64url(secrets.token_bytes(32)))
@@ -110,8 +103,6 @@ class BotAuth:
         return {"Signature-Agent": agent_header, "Signature-Input": f"{LABEL}={parameters}", "Signature": f"{LABEL}=:{signature}:"}
 
     def directory_response(self, now: float | None = None) -> tuple[str, dict[str, str]]:
-        """The key directory to serve at `agent` + DIRECTORY_PATH: its JSON body and the headers it must carry (the
-        directory signs itself, over the authority it was requested at, as Cloudflare checks)."""
         created = int(time.time() if now is None else now)
         parameters = self.parameters('"@authority";req', created, created + DIRECTORY_SECONDS, "http-message-signatures-directory", None)
         signature = self.sign([f'"@authority";req: {authority(self.agent)}'], parameters)
@@ -120,8 +111,6 @@ class BotAuth:
 
 
 def load_bot_auth(key_file: str | None, agent: str | None, keychain: Keychain | None = None) -> BotAuth | None:
-    """OSMO_WEB_BOT_AUTH_KEY (`keychain`, or a key file) and OSMO_WEB_BOT_AUTH_AGENT: both set turns signing on,
-    neither leaves it off."""
     if not key_file and not agent:
         return None
     if not key_file or not agent:
@@ -138,8 +127,6 @@ def load_bot_auth(key_file: str | None, agent: str | None, keychain: Keychain | 
 
 
 def keygen(path: Path | None, keychain: Keychain | None = None) -> dict[str, str]:
-    """Make a new Ed25519 private key in `keychain` (when `path` is None) or the file `path` (readable by its owner
-    only), and return its public JWK and key id. An existing key is never overwritten."""
     key = Ed25519PrivateKey.generate()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     jwk = public_jwk(key.public_key())

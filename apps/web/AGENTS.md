@@ -13,7 +13,7 @@ The Vite + React UI. `src/main.tsx` picks the window from the URL hash: the work
 | `src/providers/` | Provider connection, sign-in and the model catalogs |
 | `src/components/` | Workspace screens (calendar, notes, workbench, dialogs); `ui/` is shadcn |
 | `src/lib/` | API clients with zod schemas, and small shared helpers |
-| `src/music/` | Local and Spotify playback, ducked while Osmo speaks |
+| `src/music/` | Local playback (ducked while Osmo speaks) and Spotify Connect remote control |
 
 ## How
 

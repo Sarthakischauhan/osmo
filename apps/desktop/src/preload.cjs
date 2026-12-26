@@ -1,7 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-// The only things a page can reach in the app. Channel names mirror session-contract.js (a sandboxed preload cannot
-// import it); test/preload.test.js keeps the two equal. Main authorizes every call by window.
 const listen = (channel, callback) => {
   const listener = (_event, value) => callback(value);
   ipcRenderer.on(channel, listener);

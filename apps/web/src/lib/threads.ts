@@ -1,8 +1,6 @@
 import { agentRunStatusSchema, threadSchema, type Thread } from "@osmo/composer";
 import { z } from "zod";
 
-/** The server's stored threads (`/api/threads`, SQLite): the sidebar and the home screen's Recent. */
-
 const messageSchema = z.object({
   id: z.number(),
   threadId: z.string(),
@@ -69,7 +67,6 @@ function startOfDay(ms: number): number {
   return day.getTime();
 }
 
-/** Which sidebar group a thread last updated at `updatedAt` (seconds) falls in. */
 function threadGroup(updatedAt: number, now: number): ThreadGroup {
   const today = startOfDay(now);
   const at = updatedAt * 1000;
@@ -79,7 +76,6 @@ function threadGroup(updatedAt: number, now: number): ThreadGroup {
   return "Older";
 }
 
-/** Threads newest first, in the sidebar's groups; empty groups are left out. */
 export function groupThreads(threads: readonly Thread[], now: number): { group: ThreadGroup; threads: Thread[] }[] {
   const sorted = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
   return GROUPS.map((group) => ({ group, threads: sorted.filter((t) => threadGroup(t.updatedAt, now) === group) })).filter(
@@ -87,7 +83,6 @@ export function groupThreads(threads: readonly Thread[], now: number): { group: 
   );
 }
 
-/** A Recent row's time: "9:12 AM" today, "Yesterday", else "Oct 23". */
 export function relativeTime(updatedAt: number, now: number): string {
   const at = new Date(updatedAt * 1000);
   const group = threadGroup(updatedAt, now);
@@ -96,7 +91,6 @@ export function relativeTime(updatedAt: number, now: number): string {
   return at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-/** The thread with `id` moved (or added) right after `after`, as fork places its copy directly below. */
 export function insertAfter(threads: readonly Thread[], after: string, thread: Thread): Thread[] {
   const rest = threads.filter((t) => t.id !== thread.id);
   const at = rest.findIndex((t) => t.id === after);
