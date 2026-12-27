@@ -1,15 +1,16 @@
 """The voice turns of a session: reading what the voice model says and does, answer by answer.
 
-The voice model answers on its own (server VAD). Each answer is shown and stored, and the tools it calls run and go
-back to it with their results. Barge-in stops the speech only (never an agent run); a tool round started before it
-does not ask for another answer.
+The voice model answers on its own (server VAD). Everything said goes on the event stream: partial text live, and
+each finished utterance and answer saved, which is what the chat and the next voice session read back. The tools it
+calls run and go back to it with their results.
 
-What a voice session keeps of its conversation: the thread's messages, the utterances still awaiting their
-transcript, the answers held back until those arrive, and the Langfuse turn of each utterance.
+Barge-in, talking over Osmo or tapping it quiet, stops the speech only (never an agent run); a tool round started
+before it does not ask for another answer. What Osmo had said so far is saved as its answer, followed by a `barge_in`
+event that names it, so the transcript shows where the user cut in instead of losing the answer.
 
 Transcription finishes after the answer has often started, so each utterance's bubble is opened when speech stops
-and filled in later; an answer is stored only once every utterance it replies to is, so the stored thread reads in
-the order things were said.
+and filled in later; an answer is saved only once every utterance it replies to is, so the log reads in the order
+things were said.
 
 The voice model's quick tools: running a call (behind the same approval gate an agent run has) and the sink the
 tools emit widgets, voice changes and music commands through.
@@ -41,25 +42,23 @@ from core_harness import EventSink, Tool
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from osmo_server import observability
-from osmo_server.agent.approvals import (
-    APPROVAL_REQUIRED,
-    ApprovalAddon,
-    ApprovalBroker,
-    ApprovalPayload,
-    ApprovalResolvedPayload,
-)
+from osmo_server.agent.approvals import ApprovalAddon
+from osmo_server.agent.inputs import INPUT_REQUESTED, InputAsk, InputDesk, InputEnd
+from osmo_server.agent.runs import input_requested, input_resolved
 from osmo_server.music.tools import OSMO_MUSIC
 from osmo_server.protocol import (
-    ApprovalRequest,
-    ApprovalResolved,
+    BargeIn,
     MusicCommand,
     OsmoState,
-    ServerEvent,
+    SaidVia,
+    SessionEvent,
+    StreamEvent,
     TranscriptDelta,
     VoiceErrorEvent,
     widget_event_adapter,
 )
-from osmo_server.threads.storage import MessageRole, Storage
+from osmo_server.stream.hub import EventStream
+from osmo_server.stream.transcript import VOICE_RUN, transcript
 from osmo_server.turn_events import activity_label
 from osmo_server.voice.catalog import OSMO_VOICE, Selection, SetVoiceArgs, VoiceModel
 from osmo_server.voice.compat import ReasoningDelta
@@ -95,6 +94,9 @@ class Response:
     done: ResponseDone | None = None
     after: frozenset[str] | None = None
 
+    def finished(self) -> TranscriptDelta:
+        return TranscriptDelta(role="assistant", text="".join(self.text), reasoning="".join(self.reasoning) or None, itemId=self.item_id, final=True)
+
 
 class TurnHost(Protocol):
 
@@ -102,13 +104,16 @@ class TurnHost(Protocol):
     selection: Selection
     switch: VoiceSwitch
 
-    async def emit(self, event: ServerEvent) -> None:
+    async def emit(self, event: SessionEvent) -> None:
+        pass
+
+    def say(self, event: StreamEvent) -> None:
         pass
 
     async def set_state(self, state: OsmoState, detail: str | None = None) -> None:
         pass
 
-    def spawn(self, work: Coroutine[Any, Any, None]) -> None:
+    def spawn(self, work: Coroutine[Any, Any, None]) -> object:
         pass
 
     def model(self) -> VoiceModel:
@@ -136,6 +141,8 @@ class VoiceTurns:
         self.barge_ins = 0
         self.response_task: asyncio.Task[Response] | None = None
         self.response_active = False
+        self.speaking: Response | None = None
+        self.last_answer: str | None = None
         self.swap_after_turn = False
 
     async def pump(self, voice: VoiceSession) -> None:
@@ -149,15 +156,24 @@ class VoiceTurns:
         if voice is self.host.voice and self.response_task is not None and self.response_active:
             self.response_task.cancel()
 
-    async def cut_off(self, voice: VoiceSession) -> None:
+    async def cut_off(self, voice: VoiceSession, by: Literal["voice", "tap"], *, heard: bool = True) -> None:
         self.barge_ins += 1
+        cut = self.speaking if voice is self.host.voice and self.response_active else None
         await self.cancel_response(voice)
+        if cut is not None and cut.text:
+            self.speaking = self.last_answer = None
+            self.transcript.note_answer(cut.after, "".join(cut.text))
+            self.transcript.hold(cut.after or frozenset(), cut.finished(), BargeIn(by=by, itemId=cut.item_id))
+            return
+        last, self.last_answer = self.last_answer, None
+        if heard and last is not None:
+            self.host.say(BargeIn(by=by, itemId=last))
 
     async def on_voice_event(self, voice: VoiceSession, event: VoiceEvent) -> None:
         if isinstance(event, SpeechStarted):
             log.debug("voice VAD speech_started")
             self.idle.clear()
-            await self.cut_off(voice)
+            await self.cut_off(voice, "voice", heard=False)
             await self.host.set_state("listening", BARGE_IN)
         elif isinstance(event, SpeechStopped):
             log.debug("voice VAD speech_stopped")
@@ -165,15 +181,14 @@ class VoiceTurns:
             utterance = self.transcript.next_utterance()
             self.transcript.unheard.append(utterance)
             self.transcript.open_trace(utterance, self.host.model(), self.host.selection.voice)
-            await self.host.emit(TranscriptDelta(role="user", text="", itemId=utterance))
+            self.host.say(TranscriptDelta(role="user", text="", itemId=utterance))
             self.host.spawn(self.expire(utterance))
             await self.host.set_state("thinking")
         elif isinstance(event, UserTranscript):
             log.debug("voice transcript received (chars=%d)", len(event.text))
             utterance = self.transcript.unheard.pop(0) if self.transcript.unheard else self.transcript.next_utterance()
-            await self.host.emit(TranscriptDelta(role="user", text=event.text, itemId=utterance, final=True))
+            self.host.say(TranscriptDelta(role="user", text=event.text, itemId=utterance, final=True, via="voice"))
             if event.text:
-                self.transcript.record("user", event.text)
                 await self.host.title_from(event.text)
             self.transcript.finish_trace(utterance, event.text)
             self.transcript.store_held()
@@ -194,7 +209,7 @@ class VoiceTurns:
         await asyncio.sleep(UNHEARD_WAIT_S)
         if self.transcript.forget(utterance):
             log.warning("speech was detected but transcript was not received before timeout (utterance=%s)", utterance)
-            await self.host.emit(TranscriptDelta(role="user", text="", itemId=utterance, final=True))
+            self.host.say(TranscriptDelta(role="user", text="", itemId=utterance, final=True))
             await self.host.emit(VoiceErrorEvent(code="transcript_timeout", message="Speech was detected, but transcription did not arrive. Please try again."))
             await self.host.set_state("listening", "Speech was detected, but transcription did not arrive.")
 
@@ -217,40 +232,30 @@ class VoiceTurns:
                 return
             await self.host.record_usage(response.done)
             if response.text:
-                text = "".join(response.text)
-                self.transcript.note_answer(response.after, text)
-                self.transcript.hold(response.after or frozenset(), text)
+                self.transcript.note_answer(response.after, "".join(response.text))
+                self.transcript.hold(response.after or frozenset(), response.finished())
+                self.last_answer = response.item_id
             if response.calls and response.done.error is None:
                 await self.run_tools(voice, response.calls, spoke=bool(response.text))
             else:
                 await self.turn_over()
 
     async def read_response(self, voice: VoiceSession) -> Response:
-        response = Response()
+        response = self.speaking = Response()
         async for event in voice.response():
             self.response_active = True
             if response.after is None:
                 response.after = frozenset(self.transcript.unheard)
             if isinstance(event, TextDelta):
                 response.text.append(event.text)
-                await self.host.emit(TranscriptDelta(role="assistant", text=event.text, itemId=response.item_id))
+                self.host.say(TranscriptDelta(role="assistant", text=event.text, itemId=response.item_id))
             elif isinstance(event, ReasoningDelta):
                 response.reasoning.append(event.text)
-                await self.host.emit(TranscriptDelta(role="assistant", text="", reasoning=event.text, itemId=response.item_id))
+                self.host.say(TranscriptDelta(role="assistant", text="", reasoning=event.text, itemId=response.item_id))
             elif isinstance(event, ToolCall):
                 response.calls.append(event)
             else:
                 response.done = event
-        if response.text or response.reasoning:
-            await self.host.emit(
-                TranscriptDelta(
-                    role="assistant",
-                    text="".join(response.text),
-                    reasoning="".join(response.reasoning) or None,
-                    itemId=response.item_id,
-                    final=True,
-                )
-            )
         return response
 
     async def run_tools(self, voice: VoiceSession, calls: list[ToolCall], *, spoke: bool) -> None:
@@ -292,21 +297,22 @@ def conversation_title(text: str) -> str | None:
 
 class Transcript:
 
-    def __init__(self, storage: Storage, instructions: str) -> None:
-        self.storage, self.instructions = storage, instructions
+    def __init__(self, stream: EventStream, instructions: str) -> None:
+        self.stream, self.instructions = stream, instructions
         self.thread_id: str | None = None
-        self.utterances = 0
         self.unheard: list[str] = []
         self.traces: dict[str, Any] = {}
-        self.held: list[tuple[frozenset[str], str]] = []
+        self.held: list[tuple[frozenset[str], tuple[StreamEvent, ...]]] = []
 
-    def record(self, role: MessageRole, text: str) -> None:
+    def say(self, event: StreamEvent) -> None:
         if self.thread_id is not None:
-            self.storage.add_message(self.thread_id, role, text)
+            self.stream.publish(self.thread_id, event)
+
+    def asked(self, text: str, via: SaidVia, display: str | None = None) -> None:
+        self.say(TranscriptDelta(role="user", text=text, itemId=self.next_utterance(), final=True, via=via, display=display))
 
     def next_utterance(self) -> str:
-        self.utterances += 1
-        return f"u{self.utterances}"
+        return f"u-{secrets.token_hex(6)}"
 
     def forget(self, utterance: str) -> bool:
         if utterance not in self.unheard:
@@ -318,7 +324,7 @@ class Transcript:
     def history(self) -> list[tuple[Any, str]]:
         if self.thread_id is None:
             return []
-        return [(message.role, message.text) for message in self.storage.messages(self.thread_id)]
+        return [(message.role, message.text) for message in transcript(self.stream.history(self.thread_id))]
 
     def open_trace(self, utterance: str, model: VoiceModel, voice: str) -> None:
         if not observability.enabled() or utterance in self.traces:
@@ -355,25 +361,24 @@ class Transcript:
         if generation is not None:
             generation.update(output=text)
 
-    def hold(self, after: frozenset[str], text: str) -> None:
-        self.held.append((after, text))
+    def hold(self, after: frozenset[str], *events: StreamEvent) -> None:
+        self.held.append((after, events))
         self.store_held()
 
     def store_held(self) -> None:
         while self.held and not self.held[0][0].intersection(self.unheard):
-            self.record("assistant", self.held.pop(0)[1])
+            for event in self.held.pop(0)[1]:
+                self.say(event)
 
     def flush_held(self) -> None:
-        for _, text in self.held:
-            self.record("assistant", text)
-        self.held.clear()
+        self.unheard.clear()
+        self.store_held()
 
 
-VOICE_RUN = "voice"
 VOICE_APPROVAL_TIMEOUT_S = 120.0
 TRACE_OUTPUT_MAX = 4000
 
-Emit = Callable[[ServerEvent], Awaitable[None]]
+Emit = Callable[[SessionEvent], Awaitable[None]]
 SetState = Callable[[OsmoState, str | None], Awaitable[None]]
 Configure = Callable[[SetVoiceArgs, Literal["client", "tool"]], Awaitable[Selection | str]]
 
@@ -386,7 +391,7 @@ class VoiceToolSink(EventSink):
 
     async def deliver(self, event_type: str, payload: dict[str, Any]) -> None:
         if event_type == OSMO_WIDGET:
-            await self.show(widget_event_adapter.validate_python(payload))
+            self.transcript.say(widget_event_adapter.validate_python(payload))
         elif event_type == OSMO_VOICE:
             await self.configure(SetVoiceArgs.model_validate(payload), "tool")
         elif event_type == OSMO_MUSIC:
@@ -403,16 +408,16 @@ class VoiceToolCalls:
         self,
         tools: Sequence[Tool],
         *,
-        broker: ApprovalBroker,
+        inputs: InputDesk,
         approval_tools: frozenset[str],
         session_id: str,
         sink: EventSink,
-        emit: Emit,
+        say: Callable[[StreamEvent], None],
         set_state: SetState,
     ) -> None:
         self.tools = {tool.name: tool for tool in tools}
-        self.approvals = ApprovalAddon(broker, session_id, approval_tools, VOICE_APPROVAL_TIMEOUT_S)
-        self.sink, self.emit, self.set_state = sink, emit, set_state
+        self.approvals = ApprovalAddon(inputs, session_id, approval_tools, VOICE_APPROVAL_TIMEOUT_S)
+        self.sink, self.say, self.set_state = sink, say, set_state
 
     async def run(self, call: ToolCall) -> str:
         log.info("voice requested tool %s", call.name)
@@ -442,9 +447,7 @@ class VoiceToolCalls:
             return result
 
     async def approval_event(self, kind: str, payload: dict[str, Any]) -> None:
-        if kind == APPROVAL_REQUIRED:
-            asked = ApprovalPayload.model_validate(payload)
-            await self.emit(ApprovalRequest(approvalId=asked.approval_id, runId=VOICE_RUN, tool=asked.tool, summary=asked.summary, arguments=asked.arguments, digest=asked.digest))
+        if kind == INPUT_REQUESTED:
+            self.say(input_requested(VOICE_RUN, InputAsk.model_validate(payload)))
         else:
-            resolved = ApprovalResolvedPayload.model_validate(payload)
-            await self.emit(ApprovalResolved(approvalId=resolved.approval_id, runId=VOICE_RUN, approved=resolved.approved))
+            self.say(input_resolved(VOICE_RUN, InputEnd.model_validate(payload)))

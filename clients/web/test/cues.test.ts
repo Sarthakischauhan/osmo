@@ -72,9 +72,9 @@ describe("Cues", () => {
 
   it("plays ready for plain widgets, not for choices", async () => {
     const cues = await ready();
-    cues.onServerEvent({ type: "widget.render", widget: { id: "c1", type: "card", props: { title: "t", body: "b" } } });
-    cues.onServerEvent({ type: "widget.render", widget: { id: "o1", type: "options", props: options } });
-    cues.onServerEvent({ type: "widget.update", id: "c1", patch: { title: "x" } });
+    cues.onStreamEvent({ type: "widget.render", widget: { id: "c1", type: "card", props: { title: "t", body: "b" } } });
+    cues.onStreamEvent({ type: "widget.render", widget: { id: "o1", type: "options", props: options } });
+    cues.onStreamEvent({ type: "widget.update", id: "c1", patch: { title: "x" } });
     expect(sounds()).toEqual(["ready"]);
   });
 
@@ -90,7 +90,7 @@ describe("Cues", () => {
   it("keeps passive cues off the assistant's speech but not the user's own actions", async () => {
     const speaking = { now: true };
     const cues = await ready(speaking);
-    cues.onServerEvent({ type: "widget.render", widget: { id: "c1", type: "card", props: { title: "t", body: "b" } } });
+    cues.onStreamEvent({ type: "widget.render", widget: { id: "c1", type: "card", props: { title: "t", body: "b" } } });
     cues.onAmber("o1");
     cues.onConfirm();
     expect(sounds()).toEqual(["success"]);

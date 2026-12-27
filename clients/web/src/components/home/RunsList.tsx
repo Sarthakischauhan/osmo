@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NEEDS } from "@/lib/inputs";
 import { type RunView, elapsed } from "@/lib/runs";
 
 export interface RunsListProps {
@@ -38,8 +39,8 @@ function statusText(run: RunView): string {
   switch (run.status) {
     case "running":
       return run.steps > 0 ? `Step ${run.steps}` : "Starting";
-    case "waiting_approval":
-      return "Needs approval";
+    case "waiting":
+      return NEEDS[run.waits[0]?.kind ?? "approval"];
     case "completed":
       return "Completed";
     case "failed":
@@ -50,7 +51,7 @@ function statusText(run: RunView): string {
 }
 
 function RunRow({ run, now, onOpen, onReview }: { run: RunView; now: number; onOpen: () => void; onReview: () => void }) {
-  const waiting = run.status === "waiting_approval";
+  const waiting = run.status === "waiting";
   return (
     <div className="osmo-list-row" data-status={run.status}>
       <StatusGlyph run={run} />
@@ -80,8 +81,8 @@ function StatusGlyph({ run }: { run: RunView }) {
           ◌
         </span>
       );
-    case "waiting_approval":
-      return <span className="osmo-dot osmo-dot-warn" aria-label="Needs approval" />;
+    case "waiting":
+      return <span className="osmo-dot osmo-dot-warn" aria-label="Needs you" />;
     case "completed":
       return (
         <span className="osmo-ok" aria-label="Completed">

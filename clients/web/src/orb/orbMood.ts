@@ -41,7 +41,7 @@ export function moodLine(mood: OrbMood, running: number): string {
     case "awaiting":
       return "Waiting for your choice";
     case "attention":
-      return "A task needs your OK";
+      return "Osmo needs you";
     case "working":
       return running === 1 ? "Working on a task in the background" : `Working on ${running} tasks in the background`;
     case "happy":

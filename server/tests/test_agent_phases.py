@@ -11,34 +11,43 @@ from test_agents import Step, agent_client, start_agent
 from test_browser import HoldingAgent
 from test_session import answer, call, next_event, say, tool_output
 
-from osmo_server.agent.runs import AgentRuns, Notice
+from osmo_server.agent.inputs import InputDesk
+from osmo_server.agent.runs import AgentRuns
 from osmo_server.browser.sessions import BrowserSessions
-from osmo_server.protocol import AgentUpdate, ServerEvent
+from osmo_server.protocol import AgentUpdate, StreamEvent, StreamItem
+from osmo_server.stream.hub import EventStream
+from osmo_server.stream.transcript import Notice, notice_for
 from osmo_server.threads.storage import AgentRunRecord, SQLiteStorage
 from osmo_server.widgets import WidgetBoard
 
 
-class Observer:
+class Watcher:
 
     def __init__(self) -> None:
-        self.shown: list[ServerEvent] = []
-        self.told: list[Notice] = []
+        self.shown: list[StreamEvent] = []
 
-    async def show(self, event: ServerEvent) -> None:
-        self.shown.append(event)
+    def __call__(self, item: StreamItem) -> None:
+        self.shown.append(item.event)
 
-    async def tell(self, notice: Notice) -> None:
-        self.told.append(notice)
+    @property
+    def told(self) -> list[Notice]:
+        return [notice for event in self.shown if (notice := notice_for(event)) is not None]
 
 
-def runs_with_observer() -> tuple[AgentRuns, Observer]:
-    runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), cast(Any, None), "grok:test", BrowserSessions(None, WidgetBoard()))
-    record = AgentRunRecord(runId="r1", threadId="t1", task="x", status="running", createdAt=1, updatedAt=1)
+def watched_runs(backend: Any = None, access: Any = None, model: str = "grok:test", **options: Any) -> tuple[AgentRuns, Watcher]:
+    storage, watcher = SQLiteStorage(None), Watcher()
+    stream = EventStream(storage)
+    stream.listen(watcher)
+    return AgentRuns(backend, storage, stream, InputDesk(), access, model, BrowserSessions(None, WidgetBoard()), **options), watcher
+
+
+def a_run() -> tuple[AgentRuns, Watcher]:
+    runs, watcher = watched_runs()
+    thread = runs.storage.create_thread().id
+    record = AgentRunRecord(runId="r1", threadId=thread, task="x", status="running", createdAt=1, updatedAt=1)
     runs.runs["r1"] = record
     runs.storage.save_run(record)
-    observer = Observer()
-    runs.observe("t1", observer)
-    return runs, observer
+    return runs, watcher
 
 
 async def test_unexpected_agent_stream_end_marks_run_failed() -> None:
@@ -47,39 +56,39 @@ async def test_unexpected_agent_stream_end_marks_run_failed() -> None:
             if False:
                 yield run_id
 
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     runs.backend = cast(Any, EmptyBackend())
     await runs.follow("r1")
     assert runs.runs["r1"].status == "failed"
-    assert observer.told and "stopped unexpectedly" in observer.told[0].text
+    assert watcher.told and "stopped unexpectedly" in watcher.told[0].text
 
 
 async def test_a_tool_start_updates_the_widget_and_tells_the_voice_model_nothing() -> None:
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     for query in ("a cat", "a dog"):
         await runs.on_event("r1", ControlPlaneEvent.typed("tool_execution_started", {"tool_name": "web_search", "arguments": {"query": query}}))
-    assert observer.told == []
-    assert [(e.status, e.phase) for e in observer.shown if isinstance(e, AgentUpdate)] == [
+    assert watcher.told == []
+    assert [(e.status, e.phase) for e in watcher.shown if isinstance(e, AgentUpdate)] == [
         ("running", "Searching the web · a cat"),
         ("running", "Searching the web · a dog"),
     ]
-    assert runs.phases == {"r1": "Searching the web · a dog"}
+    assert runs.board.of("r1").phase == "Searching the web · a dog"
 
 
 async def test_done_and_failed_still_interrupt_and_cancelled_and_approvals_stay_silent() -> None:
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     await runs.on_event("r1", ControlPlaneEvent.typed("tool_execution_started", {"tool_name": "web_search", "arguments": {"query": "x"}}))
     await runs.on_event("r1", ControlPlaneEvent.typed("run_completed", {"output_text": "The answer."}))
-    assert [(n.tag, n.text) for n in observer.told] == [("interrupt", "[agent r1] done: The answer.")]
-    assert runs.phases == {}
+    assert [(n.tag, n.text) for n in watcher.told] == [("interrupt", "[agent r1] done: The answer.")]
+    assert runs.board.of("r1").phase is None
 
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     await runs.on_event("r1", ControlPlaneEvent.typed("run_failed", {"message": "boom"}))
-    assert [(n.tag, n.text) for n in observer.told] == [("interrupt", "[agent r1] failed: boom")]
+    assert [(n.tag, n.text) for n in watcher.told] == [("interrupt", "[agent r1] failed: boom")]
 
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     await runs.on_event("r1", ControlPlaneEvent.typed("run_cancelled"))
-    assert [(n.tag, n.text) for n in observer.told] == [("silent", "[agent r1] was cancelled")]
+    assert [(n.tag, n.text) for n in watcher.told] == [("silent", "[agent r1] was cancelled")]
 
 
 def items_until(grok: FakeGrok, prefix: str) -> list[str]:

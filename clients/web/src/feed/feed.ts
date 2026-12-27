@@ -1,4 +1,11 @@
-import { type AgentPlanStep, type AgentRunStatus, BARGE_IN, type ServerEvent } from "@osmo/composer";
+/**
+ * The chat: what a conversation's events add up to.
+ *
+ * `reduceFeed` takes one event at a time, saved or live, so a thread read back from the log and one watched as it
+ * happens are the same feed (threadFeed.ts puts the two together). A task's result goes where it came in, after what
+ * was asked and answered on the way to it.
+ */
+import { type AgentPlanStep, type AgentRunStatus, type AgentSteer, BARGE_IN, type InputOutcome, type InputRequested, type StreamEvent } from "@osmo/composer";
 import { isActionableWidget } from "@osmo/widgets";
 
 export interface Activity {
@@ -21,27 +28,17 @@ export interface RunCard {
   result?: string;
 }
 
-export interface ApprovalTurn {
-  role: "approval";
+export interface InputTurn {
+  role: "input";
   key: string;
-  approvalId: string;
-  runId: string;
-  tool: string;
-  summary: string;
-  arguments: string;
-  digest?: string;
-  resolved?: { approved: boolean; at: number };
+  ask: InputRequested;
+  resolved?: { outcome: InputOutcome; answer?: string; at: number };
 }
 
-export interface QuestionTurn {
-  role: "question";
+export interface SteerTurn {
+  role: "steer";
   key: string;
-  runId: string;
-  requestId: string;
-  question: string;
-  choices: string[];
-  kind?: "question" | "handoff";
-  answer?: string;
+  steer: AgentSteer;
 }
 
 export interface PlanTurn {
@@ -63,12 +60,14 @@ export type Turn =
       reasoning?: string;
       thinking?: boolean;
       thought?: boolean;
+      said?: boolean;
+      cutOff?: boolean;
       activities: Activity[];
       widgets: CanvasWidget[];
       runs: RunCard[];
     }
-  | ApprovalTurn
-  | QuestionTurn
+  | InputTurn
+  | SteerTurn
   | PlanTurn;
 
 export interface UserTurn {
@@ -77,6 +76,7 @@ export interface UserTurn {
   text: string;
   itemId?: string;
   pending?: boolean;
+  tapped?: boolean;
 }
 
 type AssistantTurn = Extract<Turn, { role: "assistant" }>;
@@ -106,11 +106,6 @@ function withAssistant(feed: Feed, change: (turn: AssistantTurn) => AssistantTur
   return { seq: feed.seq + 1, turns: [...feed.turns, change(fresh)] };
 }
 
-function lastAssistantIndex(turns: readonly Turn[]): number {
-  for (let i = turns.length - 1; i >= 0; i--) if (turns[i]?.role === "assistant") return i;
-  return -1;
-}
-
 function withRun(feed: Feed, at: number, run: RunCard): Feed {
   const turn = feed.turns[at];
   if (turn?.role !== "assistant") return feed;
@@ -118,7 +113,7 @@ function withRun(feed: Feed, at: number, run: RunCard): Feed {
   return { ...feed, turns: feed.turns.map((existing, i) => (i === at ? { ...turn, runs } : existing)) };
 }
 
-function trackRun(feed: Feed, event: Extract<ServerEvent, { type: "agent.update" }>): Feed {
+function trackRun(feed: Feed, event: Extract<StreamEvent, { type: "agent.update" }>): Feed {
   const at = feed.turns.findIndex((turn) => turn.role === "assistant" && turn.runs.some((run) => run.runId === event.runId));
   const turn = feed.turns[at];
   const previous = turn?.role === "assistant" ? turn.runs.find((run) => run.runId === event.runId) : undefined;
@@ -133,8 +128,19 @@ function trackRun(feed: Feed, event: Extract<ServerEvent, { type: "agent.update"
     result: event.result ?? previous?.result,
   };
   if (at !== -1) return withRun(feed, at, run);
-  const last = lastAssistantIndex(feed.turns);
-  return last === -1 ? withAssistant(feed, (open) => ({ ...open, runs: [run] })) : withRun(feed, last, run);
+  return withAssistant(feed, (open) => ({ ...open, runs: [...open.runs, run] }));
+}
+
+function settleRun(feed: Feed, runId: string): Feed {
+  const at = feed.turns.findIndex((turn) => turn.role === "assistant" && turn.runs.some((run) => run.runId === runId));
+  const turn = feed.turns[at];
+  if (turn?.role !== "assistant" || at === feed.turns.length - 1) return feed;
+  const run = turn.runs.find((card) => card.runId === runId);
+  if (run === undefined) return feed;
+  const left = { ...turn, runs: turn.runs.filter((card) => card !== run) };
+  const empty = !left.text && left.itemId === undefined && left.runs.length + left.widgets.length === 0;
+  const turns = feed.turns.flatMap((existing, i) => (i !== at ? [existing] : empty ? [] : [left]));
+  return withAssistant({ ...feed, turns }, (last) => ({ ...last, runs: [...last.runs, run] }));
 }
 
 function runTask(feed: Feed, runId: string): string {
@@ -153,75 +159,34 @@ function finishActivities(turn: AssistantTurn): AssistantTurn {
   return next.thinking ? { ...next, thinking: false, thought: true } : next;
 }
 
-interface StoredRun {
-  runId: string;
-  task: string;
-  status: AgentRunStatus;
-  result?: string | null;
-  createdAt: number;
-}
-
-export function feedFromMessages(
-  messages: readonly { role: "user" | "assistant" | "agent"; text: string; createdAt?: number }[],
-  runs: readonly StoredRun[] = [],
-): Feed {
-  let feed = emptyFeed;
-  const said: number[] = [];
-  for (const message of messages) {
-    if (message.role === "user") {
-      feed = { seq: feed.seq + 1, turns: [...feed.turns, { role: "user", key: `u${feed.seq}`, text: message.text }] };
-    } else if (message.role === "assistant") {
-      const fresh: AssistantTurn = { role: "assistant", key: `a${feed.seq}`, text: message.text, activities: [], widgets: [], runs: [] };
-      feed = { seq: feed.seq + 1, turns: [...feed.turns, fresh] };
-    } else {
-      continue;
-    }
-    said.push(message.createdAt ?? 0);
-  }
-  for (const run of runs) {
-    let asked = -1;
-    feed.turns.forEach((turn, i) => {
-      if (turn.role === "user" && (said[i] ?? 0) <= run.createdAt) asked = i;
-    });
-    let at = feed.turns.findIndex((turn, i) => i > asked && turn.role === "assistant");
-    if (at === -1) at = lastAssistantIndex(feed.turns);
-    const card: RunCard = { runId: run.runId, task: run.task, status: run.status, phases: [], result: run.result ?? undefined };
-    if (at !== -1) feed = withRun(feed, at, card);
-    else {
-      const assistant: AssistantTurn = { role: "assistant", key: `a${feed.seq}`, text: "", activities: [], widgets: [], runs: [card] };
-      feed = { seq: feed.seq + 1, turns: [...feed.turns, assistant] };
-    }
-  }
-  return feed;
-}
-
-export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.now()): Feed {
+export function reduceFeed(feed: Feed, event: StreamEvent, now: number = Date.now()): Feed {
   switch (event.type) {
-    case "approval.request": {
-      const turn: ApprovalTurn = {
-        role: "approval",
-        key: `p${feed.seq}`,
-        approvalId: event.approvalId,
-        runId: event.runId,
-        tool: event.tool,
-        summary: event.summary,
-        arguments: event.arguments,
-        digest: event.digest,
-      };
-      return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
+    case "input.requested": {
+      if (feed.turns.some((turn) => turn.role === "input" && turn.ask.requestId === event.requestId)) return feed;
+      return { seq: feed.seq + 1, turns: [...feed.turns, { role: "input", key: `i${feed.seq}`, ask: event }] };
     }
-    case "approval.resolved":
+    case "input.resolved": {
+      const resolved = { outcome: event.outcome, at: now, ...(event.answer ? { answer: event.answer } : {}) };
       return {
         ...feed,
-        turns: feed.turns.map((turn) =>
-          turn.role === "approval" && turn.approvalId === event.approvalId && turn.resolved === undefined
-            ? { ...turn, resolved: { approved: event.approved, at: now } }
-            : turn,
-        ),
+        turns: feed.turns.map((turn) => (turn.role === "input" && turn.ask.requestId === event.requestId && turn.resolved === undefined ? { ...turn, resolved } : turn)),
+      };
+    }
+    case "agent.steer": {
+      if (!feed.turns.some((turn) => turn.role === "steer" && turn.steer.steerId === event.steerId)) {
+        return { seq: feed.seq + 1, turns: [...feed.turns, { role: "steer", key: `n${feed.seq}`, steer: event }] };
+      }
+      return { ...feed, turns: feed.turns.map((turn) => (turn.role === "steer" && turn.steer.steerId === event.steerId ? { ...turn, steer: event } : turn)) };
+    }
+    case "barge_in":
+      return {
+        ...feed,
+        turns: feed.turns.map((turn) => (turn.role === "assistant" && turn.itemId === event.itemId ? { ...turn, cutOff: true } : turn)),
       };
     case "agent.update": {
-      const tracked = trackRun(feed, event);
-      if (event.status === "running" || event.status === "waiting_approval") return tracked;
+      const updated = trackRun(feed, event);
+      if (event.status === "running" || event.status === "waiting") return updated;
+      const tracked = settleRun(updated, event.runId);
       return {
         ...tracked,
         turns: tracked.turns.map((turn) =>
@@ -238,30 +203,14 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
       const turn: PlanTurn = { role: "plan", key: `l${feed.seq}`, runId: event.runId, task, steps: event.steps, live: true };
       return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
     }
-    case "agent.question": {
-      if (feed.turns.some((turn) => turn.role === "question" && turn.requestId === event.requestId)) return feed;
-      const turn: QuestionTurn = {
-        role: "question",
-        key: `q${feed.seq}`,
-        runId: event.runId,
-        requestId: event.requestId,
-        question: event.question,
-        choices: event.choices,
-        kind: event.kind,
-      };
-      return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
-    }
-    case "agent.answered":
-      return {
-        ...feed,
-        turns: feed.turns.map((turn) =>
-          turn.role === "question" && turn.requestId === event.requestId ? { ...turn, answer: event.answer } : turn,
-        ),
-      };
     case "thread":
       return feed;
     case "transcript.delta":
       if (event.role === "user") {
+        if (event.via === "tap") {
+          const turn: UserTurn = { role: "user", key: `u${feed.seq}`, text: event.display ?? event.text, tapped: true };
+          return { seq: feed.seq + 1, turns: [...feed.turns, turn] };
+        }
         if (event.itemId !== undefined) return heard(feed, event.itemId, event.text, event.final === true);
         return { seq: feed.seq + 1, turns: [...feed.turns, { role: "user", key: `u${feed.seq}`, text: event.text }] };
       }
@@ -303,12 +252,6 @@ export function reduceFeed(feed: Feed, event: ServerEvent, now: number = Date.no
         if (cleared.every((turn, index) => turn === feed.turns[index]) && updated === last) return feed;
         return { ...feed, turns: updated && last?.role === "assistant" ? [...cleared.slice(0, -1), updated] : cleared };
       }
-    case "desktop.request":
-    case "music.command":
-    case "models":
-    case "voice.configured":
-    case "voice.preview":
-    case "voice.error":
     case "usage":
       return feed;
   }
@@ -322,6 +265,7 @@ function heard(feed: Feed, itemId: string, text: string, final: boolean): Feed {
     const fresh: UserTurn = { role: "user", key: `u${feed.seq}`, text, itemId, pending: !final };
     return { seq: feed.seq + 1, turns: [...feed.turns, fresh] };
   }
+  if (!final && turn.pending !== true) return feed;
   const full = final ? text : turn.text + text;
   if (final && !full) return { ...feed, turns: feed.turns.filter((_, i) => i !== at) };
   return { ...feed, turns: feed.turns.map((existing, i) => (i === at ? { ...turn, text: full, pending: !final } : existing)) };
@@ -331,6 +275,7 @@ function answered(feed: Feed, itemId: string, text: string, final: boolean, reas
   const at = feed.turns.findIndex((turn) => turn.role === "assistant" && turn.itemId === itemId);
   const turn = feed.turns[at];
   if (turn?.role === "assistant") {
+    if (turn.said && !final) return feed;
     const codeSuffix = final && turn.text.includes("```") && !text.includes("```") ? turn.text.slice(turn.text.indexOf("\n\n```")) : "";
     const full = (final ? text : turn.text + text) + codeSuffix;
     const nextReasoning = reasoning !== undefined ? (final ? reasoning : (turn.reasoning ?? "") + reasoning) : turn.reasoning;
@@ -342,6 +287,7 @@ function answered(feed: Feed, itemId: string, text: string, final: boolean, reas
           ? {
               ...turn,
               text: full,
+              ...(final ? { said: true } : {}),
               ...(nextReasoning !== undefined ? { reasoning: nextReasoning } : {}),
               ...(doneThinking ? { thinking: false, thought: true } : final ? { thinking: false } : {}),
             }
@@ -354,6 +300,7 @@ function answered(feed: Feed, itemId: string, text: string, final: boolean, reas
     return withAssistant(feed, (open) => ({
       ...open,
       itemId,
+      ...(final ? { said: true } : {}),
       text: open.text ? `${open.text.trimEnd()}\n\n${text}` : text,
       ...(reasoning !== undefined ? { reasoning: (open.reasoning ?? "") + reasoning } : {}),
       ...(open.thinking && (text || final) ? { thinking: false, thought: true } : {}),
@@ -364,6 +311,7 @@ function answered(feed: Feed, itemId: string, text: string, final: boolean, reas
     key: `a${feed.seq}`,
     text,
     itemId,
+    ...(final ? { said: true } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
     activities: [],
     widgets: [],

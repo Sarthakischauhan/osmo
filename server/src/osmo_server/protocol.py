@@ -1,6 +1,12 @@
-"""Osmo wire protocol (browser <-> Symphony), mirroring packages/composer/src/protocol.ts.
+"""Osmo wire protocol (browser <-> server), mirroring packages/composer/src/protocol.ts.
 
-Binary frames are PCM16 audio; text frames are the JSON events below.
+Two channels, with one job each:
+
+- `StreamEvent`: everything that happens in a conversation (what was said, runs, plans, waits for the user, steering,
+  barge-in, widgets). It goes on the event stream (osmo_server/stream), which saves it and serves it to every
+  screen at `GET /api/events` inside a `StreamItem`.
+- `SessionEvent` and `ClientEvent`: one voice session's socket (`/ws`). It carries what belongs to that connection
+  only: audio (binary PCM16 frames), the session's state, voice and model, and requests to the device it runs on.
 """
 
 from __future__ import annotations
@@ -48,6 +54,7 @@ class SessionEnd(_Event):
 
 class Interrupt(_Event):
     type: Literal["interrupt"]
+    by: Literal["voice", "tap"] = "tap"
 
 
 class WidgetAction(_Event):
@@ -203,6 +210,9 @@ class VoiceErrorEvent(_Event):
     message: str
 
 
+SaidVia = Literal["voice", "typed", "tap"]
+
+
 class TranscriptDelta(_Event):
     type: Literal["transcript.delta"] = "transcript.delta"
     role: Literal["user", "assistant"]
@@ -210,6 +220,15 @@ class TranscriptDelta(_Event):
     itemId: str | None = None
     final: bool | None = None
     reasoning: str | None = None
+    via: SaidVia | None = None
+    display: str | None = None
+
+
+class BargeIn(_Event):
+
+    type: Literal["barge_in"] = "barge_in"
+    by: Literal["voice", "tap"]
+    itemId: str
 
 
 class RenderedWidget(_Event):
@@ -273,6 +292,7 @@ class AgentUpdate(_Event):
     phase: str | None = None
     reasoning: str | None = None
     result: str | None = None
+    quiet: bool | None = None
 
 
 class AgentPlanStep(BaseModel):
@@ -287,40 +307,49 @@ class AgentPlan(_Event):
     steps: list[AgentPlanStep]
 
 
-class AgentQuestion(_Event):
+SteerState = Literal["queued", "delivered", "carried", "dropped"]
+Delivery = Literal["steer", "queue"]
 
-    type: Literal["agent.question"] = "agent.question"
+
+class AgentSteer(_Event):
+
+    type: Literal["agent.steer"] = "agent.steer"
+    steerId: str
     runId: str
+    text: str
+    via: SaidVia
+    delivery: Delivery
+    state: SteerState
+    nextRunId: str | None = None
+
+
+InputKind = Literal["approval", "question", "handoff", "secret"]
+InputOutcome = Literal["approved", "denied", "answered", "provided", "declined", "expired", "cancelled"]
+
+
+class InputRequested(_Event):
+
+    type: Literal["input.requested"] = "input.requested"
     requestId: str
-    question: str
+    runId: str
+    kind: InputKind
+    prompt: str
     choices: list[str] = []
-    kind: Literal["question", "handoff"] = "question"
+    tool: str | None = None
+    arguments: str | None = None
+    digest: str | None = None
+    destination: str | None = None
+    reason: str | None = None
 
 
-class AgentAnswered(_Event):
+class InputResolved(_Event):
 
-    type: Literal["agent.answered"] = "agent.answered"
-    runId: str
+    type: Literal["input.resolved"] = "input.resolved"
     requestId: str
-    answer: str
-
-
-class ApprovalRequest(_Event):
-
-    type: Literal["approval.request"] = "approval.request"
-    approvalId: str
     runId: str
-    tool: str
-    summary: str
-    arguments: str
-    digest: str
-
-
-class ApprovalResolved(_Event):
-    type: Literal["approval.resolved"] = "approval.resolved"
-    approvalId: str
-    runId: str
-    approved: bool
+    kind: InputKind
+    outcome: InputOutcome
+    answer: str | None = None
 
 
 class UsageEvent(_Event):
@@ -329,23 +358,41 @@ class UsageEvent(_Event):
     usage: UsageRecord
 
 
-ServerEvent = Union[
+SessionEvent = Union[
     StateEvent,
     VoiceErrorEvent,
-    TranscriptDelta,
-    WidgetRender,
-    WidgetUpdate,
     ModelsEvent,
     VoiceConfigured,
     VoicePreviewResult,
     ThreadEvent,
-    AgentUpdate,
-    AgentPlan,
-    AgentQuestion,
-    AgentAnswered,
-    ApprovalRequest,
-    ApprovalResolved,
     DesktopRequest,
-    UsageEvent,
     MusicCommand,
 ]
+
+StreamEvent = Annotated[
+    Union[
+        StateEvent,
+        TranscriptDelta,
+        BargeIn,
+        WidgetRender,
+        WidgetUpdate,
+        ThreadEvent,
+        AgentUpdate,
+        AgentPlan,
+        AgentSteer,
+        InputRequested,
+        InputResolved,
+        UsageEvent,
+    ],
+    Field(discriminator="type"),
+]
+stream_event_adapter: TypeAdapter[StreamEvent] = TypeAdapter(StreamEvent)
+
+
+class StreamItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int | None = None
+    threadId: str
+    at: float
+    event: StreamEvent

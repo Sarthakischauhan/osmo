@@ -22,6 +22,15 @@ class RunFailedPayload(BaseModel):
     message: str = "run failed"
 
 
+def picked_label(action: WidgetAction, widget: Widget) -> str:
+    if isinstance(widget, OptionsWidget):
+        return next((choice.label for choice in widget.props.choices if choice.id == action.value), action.value or action.action)
+    if isinstance(widget, HtmlWidget):
+        declared = next((button.label for button in widget.props.actions or [] if button.id == action.action), action.action)
+        return f"{declared}: {action.value}" if action.value else declared
+    return action.value or action.action
+
+
 def action_text(action: WidgetAction, widget: Widget) -> str | None:
     if isinstance(widget, HtmlWidget):
         declared = next((button for button in widget.props.actions or [] if button.id == action.action), None)
@@ -80,6 +89,10 @@ def activity_label(name: str, args: Mapping[str, Any]) -> str:
         return f"Waiting for “{args.get('text', '')}”"
     if name == "ask_user":
         return f"Asking you: {args.get('question', '')}"
+    if name == "request_secret":
+        return f"Asking you for {args.get('what', 'a secret')}"
+    if name == "browser_fill_secret":
+        return f"Filling in what you gave · {args.get('target', '')}"
     if name == "update_plan":
         return "Planning the steps"
     if name == "browser_do":

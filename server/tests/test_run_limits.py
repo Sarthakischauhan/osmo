@@ -7,14 +7,16 @@ from typing import Any, cast
 
 from core_ai import ModelRegistry
 
-from osmo_server.agent.approvals import ApprovalBroker
+from osmo_server.agent.inputs import InputDesk
+from osmo_server.agent.secrets import SecretDesk
 from osmo_server.app import osmo_core_config
+from osmo_server.credentials.keychain import MemoryKeychain
 from osmo_server.settings import Settings
 
 
 def test_agent_runs_have_no_harness_limits() -> None:
     access = cast(Any, SimpleNamespace(registry=ModelRegistry()))
-    config = osmo_core_config(Settings(), access, [], ApprovalBroker(), {}, cast(Any, None))
+    config = osmo_core_config(Settings(), access, [], InputDesk(), SecretDesk(MemoryKeychain()), {}, cast(Any, None))
     harness = config.to_harness_config()
     assert harness.max_turns is None
     assert harness.max_tool_calls is None

@@ -1,10 +1,16 @@
-import { type AgentPlanStep, type AgentRunStatus, type ServerEvent, agentPlanStepSchema } from "@osmo/composer";
+/**
+ * Background runs as the screens list them: the server's list, kept current by the event stream.
+ *
+ * What a run is waiting for (`waits`) comes from the same events for every kind of wait: an approval, a question, a step
+ * in the browser or a secret.
+ */
+import { type AgentPlanStep, type AgentRunStatus, type InputRequested, type StreamItem, agentPlanStepSchema, inputRequestedSchema } from "@osmo/composer";
 import { z } from "zod";
 import { type AgentRun, agentRunSchema } from "./threads";
 
 export interface RunView {
   runId: string;
-  threadId: string | undefined;
+  threadId: string;
   task: string;
   status: AgentRunStatus;
   phase: string | undefined;
@@ -13,16 +19,8 @@ export interface RunView {
   result: string | undefined;
   startedAt: number;
   endedAt: number | undefined;
-  approvalId: string | undefined;
+  waits: readonly InputRequested[];
   plan?: AgentPlanStep[];
-  question?: RunQuestion;
-}
-
-export interface RunQuestion {
-  requestId: string;
-  question: string;
-  choices: string[];
-  kind?: "question" | "handoff";
 }
 
 export type Runs = Record<string, RunView>;
@@ -31,29 +29,13 @@ export const COMPLETED_LINGER_MS = 120_000;
 
 const FINISHED: ReadonlySet<AgentRunStatus> = new Set(["completed", "failed", "cancelled"]);
 
-export type ApprovalRequest = Extract<ServerEvent, { type: "approval.request" }>;
+export const isLive = (run: { status: AgentRunStatus }): boolean => !FINISHED.has(run.status);
 
-const approvalRequestSchema = z.object({
-  type: z.literal("approval.request"),
-  approvalId: z.string(),
-  runId: z.string(),
-  tool: z.string(),
-  summary: z.string(),
-  arguments: z.string(),
-  digest: z.string().optional(),
-});
-const runQuestionSchema = z.object({
-  runId: z.string(),
-  requestId: z.string(),
-  question: z.string(),
-  choices: z.array(z.string()).default([]),
-  kind: z.enum(["question", "handoff"]).default("question"),
-});
 export const runListSchema = z.object({
+  cursor: z.number().int(),
   runs: z.array(agentRunSchema),
-  approvals: z.array(approvalRequestSchema),
   phases: z.record(z.string()).default({}),
-  questions: z.array(runQuestionSchema).default([]),
+  inputs: z.array(inputRequestedSchema).default([]),
   plans: z.record(z.array(agentPlanStepSchema)).default({}),
 });
 export type RunList = z.infer<typeof runListSchema>;
@@ -62,6 +44,28 @@ export async function fetchRuns(since: number, fetcher: typeof fetch = fetch): P
   const response = await fetcher(`/api/runs?since=${since / 1000}`);
   if (!response.ok) throw new Error(`GET /api/runs answered ${response.status}`);
   return runListSchema.parse(await response.json());
+}
+
+export function runsFrom(listed: RunList): Runs {
+  return Object.fromEntries(
+    listed.runs.map((run): [string, RunView] => {
+      const plan = listed.plans[run.runId];
+      const view: RunView = {
+        runId: run.runId,
+        threadId: run.threadId,
+        task: run.task,
+        status: run.status,
+        phase: listed.phases[run.runId],
+        steps: 0,
+        result: run.result ?? undefined,
+        startedAt: run.createdAt * 1000,
+        endedAt: FINISHED.has(run.status) ? run.updatedAt * 1000 : undefined,
+        waits: listed.inputs.filter((ask) => ask.runId === run.runId),
+        ...(plan ? { plan } : {}),
+      };
+      return [run.runId, view];
+    }),
+  );
 }
 
 export async function startTask(threadId: string, task: string, fetcher: typeof fetch = fetch): Promise<AgentRun> {
@@ -83,101 +87,49 @@ export async function stopTask(runId: string, fetcher: typeof fetch = fetch): Pr
   if (!response.ok) throw new Error("Could not stop task.");
 }
 
-export async function sendNote(runId: string, text: string, fetcher: typeof fetch = fetch): Promise<void> {
-  await postText(`/api/runs/${encodeURIComponent(runId)}/message`, text, "That task is not running any more.", fetcher);
-}
-
-export async function replyToRun(runId: string, text: string, fetcher: typeof fetch = fetch): Promise<void> {
-  await postText(`/api/runs/${encodeURIComponent(runId)}/reply`, text, "That question was already answered.", fetcher);
-}
-
-async function postText(url: string, text: string, gone: string, fetcher: typeof fetch): Promise<void> {
-  const response = await fetcher(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-  if (response.status === 409) throw new Error(gone);
+export async function sendNote(runId: string, text: string, delivery: "steer" | "queue" = "steer", fetcher: typeof fetch = fetch): Promise<void> {
+  const response = await fetcher(`/api/runs/${encodeURIComponent(runId)}/message`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, delivery }),
+  });
+  if (response.status === 409) throw new Error("That task is not running any more.");
   if (!response.ok) throw new Error(`Could not send it (${response.status}).`);
 }
 
-export function mergeListed(runs: Runs, listed: Pick<RunList, "runs" | "approvals"> & Partial<Pick<RunList, "questions" | "plans">>): Runs {
-  const asking = new Map(listed.approvals.map((approval) => [approval.runId, approval.approvalId]));
-  const questions = new Map((listed.questions ?? []).map((question) => [question.runId, question]));
-  const next: Runs = { ...runs };
-  for (const run of listed.runs) {
-    const view = listedView(runs[run.runId], run, asking.get(run.runId));
-    const plan = listed.plans?.[run.runId] ?? view.plan;
-    const question = questions.get(run.runId);
-    next[run.runId] = {
-      ...view,
-      ...(plan ? { plan } : {}),
-      ...(question ? { question: { requestId: question.requestId, question: question.question, choices: question.choices, kind: question.kind } } : {}),
-    };
-  }
-  return next;
-}
-
-function listedView(previous: RunView | undefined, run: AgentRun, approvalId: string | undefined): RunView {
-  return {
-    runId: run.runId,
-    threadId: run.threadId,
-    task: run.task,
-    status: run.status,
-    phase: previous?.phase,
-    reasoning: previous?.reasoning,
-    steps: previous?.steps ?? 0,
-    result: run.result ?? previous?.result,
-    startedAt: run.createdAt * 1000,
-    endedAt: FINISHED.has(run.status) ? run.updatedAt * 1000 : undefined,
-    approvalId,
-    ...(previous?.plan ? { plan: previous.plan } : {}),
+export function reduceRuns(runs: Runs, { event, threadId, at }: StreamItem): Runs {
+  const change = (runId: string, patch: (run: RunView) => Partial<RunView>): Runs => {
+    const run = runs[runId];
+    return run ? { ...runs, [runId]: { ...run, ...patch(run) } } : runs;
   };
-}
-
-export function reduceRuns(runs: Runs, event: ServerEvent, now: number): Runs {
   switch (event.type) {
     case "agent.update": {
       const previous = runs[event.runId];
       const phase = event.phase ?? undefined;
       const reasoning = event.reasoning ? (previous?.reasoning ?? "") + event.reasoning : previous?.reasoning;
-      const newStep = phase !== undefined && event.status === "running";
+      const ended = FINISHED.has(event.status);
       const next: RunView = {
         runId: event.runId,
-        threadId: previous?.threadId,
+        threadId,
         task: event.task,
         status: event.status,
         phase: phase ?? previous?.phase,
         ...(reasoning ? { reasoning } : {}),
-        steps: (previous?.steps ?? 0) + (newStep ? 1 : 0),
+        steps: (previous?.steps ?? 0) + (phase !== undefined && event.status === "running" ? 1 : 0),
         result: event.result ?? previous?.result,
-        startedAt: previous?.startedAt ?? now,
-        endedAt: FINISHED.has(event.status) ? (previous?.endedAt ?? now) : undefined,
-        approvalId: event.status === "waiting_approval" ? previous?.approvalId : undefined,
+        startedAt: previous?.startedAt ?? at * 1000,
+        endedAt: ended ? (previous?.endedAt ?? at * 1000) : undefined,
+        waits: ended ? [] : (previous?.waits ?? []),
         ...(previous?.plan ? { plan: previous.plan } : {}),
-        ...(previous?.question && !FINISHED.has(event.status) ? { question: previous.question } : {}),
       };
       return { ...runs, [event.runId]: next };
     }
-    case "approval.request": {
-      const run = runs[event.runId];
-      return run ? { ...runs, [event.runId]: { ...run, status: "waiting_approval", approvalId: event.approvalId } } : runs;
-    }
-    case "approval.resolved": {
-      const run = runs[event.runId];
-      return run?.approvalId === event.approvalId ? { ...runs, [event.runId]: { ...run, approvalId: undefined } } : runs;
-    }
-    case "agent.plan": {
-      const run = runs[event.runId];
-      return run ? { ...runs, [event.runId]: { ...run, plan: event.steps } } : runs;
-    }
-    case "agent.question": {
-      const run = runs[event.runId];
-      const question = { requestId: event.requestId, question: event.question, choices: event.choices, kind: event.kind };
-      return run ? { ...runs, [event.runId]: { ...run, question } } : runs;
-    }
-    case "agent.answered": {
-      const run = runs[event.runId];
-      if (run?.question?.requestId !== event.requestId) return runs;
-      const { question: _answered, ...rest } = run;
-      return { ...runs, [event.runId]: rest };
-    }
+    case "input.requested":
+      return change(event.runId, (run) => ({ waits: [...run.waits.filter((ask) => ask.requestId !== event.requestId), event] }));
+    case "input.resolved":
+      return change(event.runId, (run) => ({ waits: run.waits.filter((ask) => ask.requestId !== event.requestId) }));
+    case "agent.plan":
+      return change(event.runId, () => ({ plan: event.steps }));
     default:
       return runs;
   }
@@ -196,13 +148,4 @@ export function visibleRuns(runs: Runs, now: number): RunView[] {
 export function elapsed(from: number, to: number): string {
   const seconds = Math.max(0, Math.floor((to - from) / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-export async function decideApproval(approvalId: string, approved: boolean, fetcher: typeof fetch = fetch): Promise<boolean> {
-  const response = await fetcher(`/api/approvals/${encodeURIComponent(approvalId)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ approved }),
-  });
-  return response.ok;
 }

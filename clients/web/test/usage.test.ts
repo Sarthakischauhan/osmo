@@ -1,5 +1,5 @@
 import type { UsageRecord } from "@osmo/composer";
-import { serverEventSchema } from "@osmo/composer";
+import { streamEventSchema } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { costByDay, fetchUsage, formatCost, formatTokens, formatWhen, summarize } from "../src/lib/usage";
 
@@ -69,7 +69,7 @@ describe("usage API and event", () => {
   });
 
   it("accepts the live usage event without the fields the server leaves out", () => {
-    const parsed = serverEventSchema.parse({ type: "usage", usage: { threadId: "t1", source: "voice", model: "xai:grok-voice-latest", inputTokens: 3, outputTokens: 1, createdAt: 1 } });
+    const parsed = streamEventSchema.parse({ type: "usage", usage: { threadId: "t1", source: "voice", model: "xai:grok-voice-latest", inputTokens: 3, outputTokens: 1, createdAt: 1 } });
     expect(parsed.type === "usage" && [parsed.usage.costUsd, parsed.usage.reasoningTokens, parsed.usage.estimated]).toEqual([undefined, 0, false]);
   });
 });

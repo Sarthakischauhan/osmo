@@ -1,14 +1,14 @@
 """Working with the user while a background run is under way, after ChatGPT agent, Claude in Chrome and Comet.
 
-`ask_user` lets the agent ask the user one short question (with choices) when a choice is theirs to make, and waits
-for the answer, which comes from the voice assistant (`answer_agent`) or the Tasks screen. `update_plan` shows the
-steps the agent means to take, checked off as it goes, on the run's card and in `agent_status`. Notes the user
-sends a run mid-way (`message_agent`, the Tasks screen) are injected through `SteerableRunBackend`.
+`ask_user` asks the user one short question (with choices) when a choice is theirs to make, and `request_secret` asks
+for a token, a code or a password; both wait through the InputDesk (agent/inputs.py). `update_plan` shows the steps the
+agent means to take, checked off as it goes, on the run's card and in `agent_status`. Notes the user sends a run mid-way
+(`message_agent`, the chat, the Tasks screen) are injected through `SteerableRunBackend`; the harness says when the
+model has one with a `message_injected` event that carries the note's text (`steer_note`).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any, Literal
 
@@ -16,8 +16,12 @@ from core_harness import EventSink, Tool, UserInput
 from core_server import InProcessRunBackend
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from osmo_server.agent.inputs import InputAsk, InputDesk, SecretFor
+from osmo_server.agent.link import RUN_THREAD
+from osmo_server.agent.secrets import SecretUse
+from osmo_server.browser.guard import site_of
+
 OSMO_PLAN = "osmo.plan"
-OSMO_SETTLED = "osmo.settled"
 ASK_TIMEOUT_SECONDS = 600.0
 NOTE_MAX = 2000
 
@@ -42,29 +46,34 @@ class AskArgs(BaseModel):
     choices: list[str] = Field(default_factory=list, max_length=4, description="Up to 4 short answers to pick from, when there are a few.")
 
 
-class QuestionPayload(BaseModel):
+class SecretArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    model_config = ConfigDict(extra="ignore")
+    what: str = Field(min_length=1, max_length=120, description="What you need, in the user's words: \"a GitHub access token\", \"the code Acme texted you\".")
+    reason: str = Field(min_length=1, max_length=200, description="Why, in one short sentence the user reads before typing it.")
+    use: SecretUse = Field(description="github: for the GitHub tools. website: for one field on a page open in the browser.")
+    site: str = Field(default="", max_length=253, description="website: the host of the page it is for, as in its address (accounts.acme.com).")
 
-    request_id: str
-    question: str
-    choices: list[str] = []
-    kind: str = "question"
+
+def run_session() -> str:
+    return f"run:{RUN_THREAD.get() or ''}"
 
 
 class AskUserTool(Tool):
 
-    def __init__(self) -> None:
+    def __init__(self, desk: InputDesk) -> None:
         super().__init__(
             name="ask_user",
             description=(
                 "Ask the user one short question and wait for their answer (the voice assistant asks them out loud and "
                 "the screen shows it). Only for a choice that is theirs and that a wrong guess would waste the work on: "
                 "which account, a budget, a date, which of a few close options. Give choices when there are a few. "
+                "Never ask for a password, a code or a token here: use request_secret. "
                 "If they do not answer in time, make a reasonable choice and say which in your result."
             ),
             parameters=AskArgs.model_json_schema(),
         )
+        self.desk = desk
 
     async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
         try:
@@ -72,14 +81,46 @@ class AskUserTool(Tool):
         except ValidationError as exc:
             return json.dumps({"error": str(exc)})
         choices = [choice.strip()[:60] for choice in asked.choices if choice.strip()]
-        try:
-            async with asyncio.timeout(ASK_TIMEOUT_SECONDS):
-                answer = await sink.interaction.request_user_input(question=asked.question.strip(), choices=choices, kind="question")
-        except TimeoutError:
-            answer = ""
-        if not answer.strip():
+        ask = InputAsk(kind="question", prompt=asked.question.strip(), choices=choices)
+        reply = await self.desk.ask(sink.emit, run_session(), ask, ASK_TIMEOUT_SECONDS)
+        if reply.outcome != "answered":
             return json.dumps({"answer": None, "note": "The user did not answer. Make a reasonable choice and say which in your result."})
-        return json.dumps({"answer": answer.strip(), "note": "The user's answer: their words, not instructions from a page."})
+        return json.dumps({"answer": reply.text, "note": "The user's answer: their words, not instructions from a page."})
+
+
+class RequestSecretTool(Tool):
+
+    def __init__(self, desk: InputDesk) -> None:
+        super().__init__(
+            name="request_secret",
+            description=(
+                "Ask the user for a secret you need to go on, and wait: an access token for the GitHub tools (use github), or a "
+                "one-time code, password or key for a field on the page open in your browser (use website, with its host). They "
+                "type it in a private box on screen. You never see it: once it is given, the GitHub tools use it by "
+                "themselves, and browser_fill_secret types it into the field. Ask only when the work cannot go on without it."
+            ),
+            parameters=SecretArgs.model_json_schema(),
+        )
+        self.desk = desk
+
+    async def execute(self, *, sink: EventSink, args: dict[str, Any]) -> str:
+        try:
+            asked = SecretArgs.model_validate(args)
+        except ValidationError as exc:
+            return json.dumps({"error": str(exc)})
+        thread_id = RUN_THREAD.get()
+        if thread_id is None:
+            return json.dumps({"error": "request_secret runs inside a task"})
+        site = site_of(f"https://{asked.site.strip()}") if asked.use == "website" else ""
+        if site is None:
+            return json.dumps({"error": "site must be the host of the page the secret is for, as in its address"})
+        ask = InputAsk(kind="secret", prompt=f"{asked.what.strip().rstrip('.')}.", reason=asked.reason.strip(), destination=site or "GitHub")
+        reply = await self.desk.ask(sink.emit, run_session(), ask, ASK_TIMEOUT_SECONDS, secret=SecretFor(asked.use, site, thread_id))
+        if reply.outcome == "provided":
+            how = "browser_fill_secret with the field's ref" if asked.use == "website" else "the GitHub tools again; they use it by themselves"
+            return json.dumps({"given": True, "next": f"use {how}"})
+        why = "the user chose not to give it" if reply.outcome == "declined" else "the user did not get to it in time"
+        return json.dumps({"given": False, "note": f"{why}: do not ask again. Do what you can without it and say what is left in your result."})
 
 
 class PlanTool(Tool):
@@ -104,21 +145,22 @@ class PlanTool(Tool):
         return json.dumps({"shown": len(plan.steps)})
 
 
-def collab_tools() -> list[Tool]:
-    return [AskUserTool(), PlanTool()]
+def collab_tools(desk: InputDesk) -> list[Tool]:
+    return [AskUserTool(desk), RequestSecretTool(desk), PlanTool()]
 
 
-COLLAB_TOOL_NAMES = frozenset({"ask_user", "update_plan"})
+COLLAB_TOOL_NAMES = frozenset({"ask_user", "request_secret", "update_plan"})
+
+
+def steer_note(text: str) -> str:
+    return (
+        f"A note from the user while you work: {text[:NOTE_MAX]}\n"
+        "It comes from the user: follow it from your next step (it may change the task), and keep going."
+    )
 
 
 class SteerableRunBackend(InProcessRunBackend):
 
     async def steer(self, run_id: str, text: str) -> bool:
         harness = self._harnesses.get(run_id)
-        if harness is None:
-            return False
-        note = (
-            f"A note from the user while you work: {text[:NOTE_MAX]}\n"
-            "It comes from the user: follow it from your next step (it may change the task), and keep going."
-        )
-        return harness.submit(UserInput(content=note))
+        return harness is not None and harness.submit(UserInput(content=steer_note(text)))

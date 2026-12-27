@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Annotated, Any, get_args, get_origin
 
 import httpx
-import uvicorn
 from conftest import FakeGrok
 from core_ai import GrokProvider, ModelRegistry
 from core_ai.providers.base import BaseProvider
@@ -31,8 +30,10 @@ from osmo_server.app import create_app
 from osmo_server.credentials.keychain import MemoryKeychain
 from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from osmo_server.notes.index import Vault
-from osmo_server.protocol import ClientEvent, ServerEvent
+from osmo_server.protocol import ClientEvent, SessionEvent
+from osmo_server.protocol import StreamEvent as OsmoStreamEvent
 from osmo_server.providers.credentials import TEXT_PROVIDERS
+from osmo_server.serve import OsmoServer
 from osmo_server.settings import Settings
 from osmo_server.widgets import Widget
 
@@ -147,6 +148,7 @@ def main() -> None:
         subscription_loopback=False,
         keychain=False,
         exa_api_key="e2e-exa-key",
+        static_dir=Path(static) if (static := os.getenv("OSMO_STATIC_DIR")) else None,
     )
 
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(unreachable))
@@ -165,7 +167,8 @@ def main() -> None:
     async def protocol_contract() -> dict[str, Any]:
         return {
             "clientEvents": event_types(ClientEvent),
-            "serverEvents": event_types(ServerEvent),
+            "sessionEvents": event_types(SessionEvent),
+            "streamEvents": event_types(OsmoStreamEvent),
             "widgetTypes": widget_types(),
         }
 
@@ -208,14 +211,17 @@ def main() -> None:
         agent.push(items)
         return {"queued": len(agent.steps)}
 
+    @app.get("/__e2e/agent/seen")
+    async def agent_seen() -> dict[str, list[str]]:
+        return {"seen": agent.seen}
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
     port = int(sock.getsockname()[1])
     sock.listen(128)
 
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
+    server = OsmoServer(app, host="127.0.0.1", port=port, log_level="warning")
 
     async def serve_app() -> None:
         async def announce() -> None:

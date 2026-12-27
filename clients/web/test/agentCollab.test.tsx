@@ -1,66 +1,73 @@
-import type { ServerEvent } from "@osmo/composer";
+import type { AgentSteer, StreamEvent } from "@osmo/composer";
 import { BrowserWidget } from "@osmo/widgets";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AgentPlan, AgentQuestion } from "../src/components/AgentPrompts";
-import { emptyFeed, reduceFeed } from "../src/feed/feed";
+import { AgentPlan } from "../src/components/AgentPrompts";
+import { InputPrompt } from "../src/components/InputPrompt";
+import { FeedTurn, steerState } from "../src/feed/FeedTurn";
+import { reduceFeed } from "../src/feed/feed";
+import { answerInput, outcomeLine } from "../src/lib/inputs";
 import { answerLoginOffer } from "../src/lib/logins";
-import { type Runs, mergeListed, reduceRuns, replyToRun, runListSchema, sendNote } from "../src/lib/runs";
+import { reduceRuns } from "../src/lib/runs";
+import { ask, feedOf, item, runsOf, turnsOf } from "./support/stream";
 
-const started: ServerEvent = { type: "agent.update", runId: "r1", task: "book dinner", status: "running" };
-const plan: ServerEvent = { type: "agent.plan", runId: "r1", steps: [{ text: "Find tables", status: "done" }, { text: "Book one", status: "active" }] };
-const asked: ServerEvent = { type: "agent.question", runId: "r1", requestId: "q1", question: "Which night?", choices: ["Friday", "Saturday"], kind: "question" };
+const started: Extract<StreamEvent, { type: "agent.update" }> = { type: "agent.update", runId: "r1", task: "book dinner", status: "running" };
+const plan: Extract<StreamEvent, { type: "agent.plan" }> = { type: "agent.plan", runId: "r1", steps: [{ text: "Find tables", status: "done" }, { text: "Book one", status: "active" }] };
+const question = ask("question", { requestId: "q1", prompt: "Which night?", choices: ["Friday", "Saturday"] });
 
 describe("a task's plan and question in the feed", () => {
-  it("keeps one plan card per run, updated in place, that takes notes until the run ends", () => {
-    let feed = reduceFeed(emptyFeed, started);
-    feed = reduceFeed(feed, plan);
-    feed = reduceFeed(feed, { ...plan, steps: [{ text: "Find tables", status: "done" }, { text: "Book one", status: "done" }] } as ServerEvent);
+  it("keeps one plan card per run, updated in place", () => {
+    const feed = feedOf([started, plan, { ...plan, steps: [{ text: "Find tables", status: "done" }, { text: "Book one", status: "done" }] }]);
     const cards = feed.turns.filter((turn) => turn.role === "plan");
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ task: "book dinner", live: true, steps: [{ status: "done" }, { status: "done" }] });
-    feed = reduceFeed(feed, { ...started, status: "completed", result: "Booked." } as ServerEvent);
-    expect(feed.turns.find((turn) => turn.role === "plan")).toMatchObject({ live: false });
-  });
-
-  it("shows a question once and marks it answered", () => {
-    let feed = reduceFeed(reduceFeed(emptyFeed, started), asked);
-    feed = reduceFeed(feed, asked);
-    expect(feed.turns.filter((turn) => turn.role === "question")).toHaveLength(1);
-    feed = reduceFeed(feed, { type: "agent.answered", runId: "r1", requestId: "q1", answer: "Friday" });
-    expect(feed.turns.find((turn) => turn.role === "question")).toMatchObject({ answer: "Friday" });
+    expect(reduceFeed(feed, { ...started, status: "completed", result: "Booked." }).turns.find((turn) => turn.role === "plan")).toMatchObject({ live: false });
   });
 });
 
 describe("a task's plan and question in the runs list", () => {
   it("follows plan, question and answer, and drops the question when the run ends", () => {
-    let runs: Runs = [started, plan, asked].reduce<Runs>((all, event) => reduceRuns(all, event, 0), {});
+    const runs = runsOf([started, plan, question]);
     expect(runs.r1?.plan).toHaveLength(2);
-    expect(runs.r1?.question).toEqual({ requestId: "q1", question: "Which night?", choices: ["Friday", "Saturday"], kind: "question" });
-    expect(reduceRuns(runs, { type: "agent.answered", runId: "r1", requestId: "q1", answer: "Friday" }, 1).r1?.question).toBeUndefined();
-    runs = reduceRuns(runs, { ...started, status: "failed" } as ServerEvent, 2);
-    expect(runs.r1?.question).toBeUndefined();
-    expect(runs.r1?.plan).toHaveLength(2);
+    expect(runs.r1?.waits).toEqual([question]);
+    const failed = reduceRuns(runs, item({ ...started, status: "failed" }));
+    expect(failed.r1?.waits).toEqual([]);
+    expect(failed.r1?.plan).toHaveLength(2);
   });
+});
 
-  it("takes plans and questions from the server's list", () => {
-    const run = { runId: "r1", threadId: "t1", task: "book dinner", status: "running" as const, createdAt: 1, updatedAt: 2 };
-    const merged = mergeListed({}, {
-      runs: [run],
-      approvals: [],
-      questions: [{ runId: "r1", requestId: "q9", question: "Which night?", choices: [], kind: "question" }],
-      plans: { r1: [{ text: "Book one", status: "active" }] },
-    });
-    expect(merged.r1).toMatchObject({ question: { requestId: "q9" }, plan: [{ text: "Book one" }] });
-  });
-
-  it("sends notes and answers, and says when the task has moved on", async () => {
+describe("answering", () => {
+  it("sends one kind of answer to the one place, and says what went wrong", async () => {
     const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }));
-    await sendNote("r 1", "under $100", fetcher as unknown as typeof fetch);
-    expect(fetcher).toHaveBeenCalledWith("/api/runs/r%201/message", expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "under $100" }) }));
-    const gone = vi.fn(async () => new Response(null, { status: 409 }));
-    await expect(replyToRun("r1", "Friday", gone as unknown as typeof fetch)).rejects.toThrow("That question was already answered.");
-    expect(gone).toHaveBeenCalledWith("/api/runs/r1/reply", expect.anything());
+    await answerInput("in 1", { answer: "Friday" }, fetcher as unknown as typeof fetch);
+    expect(fetcher).toHaveBeenCalledWith("/api/inputs/in%201", expect.objectContaining({ method: "POST", body: JSON.stringify({ answer: "Friday" }) }));
+    const gone = async () => new Response(null, { status: 404 });
+    await expect(answerInput("in-1", { approved: true }, gone as unknown as typeof fetch)).rejects.toThrow("That was already answered.");
+    const refused = async () => Response.json({ detail: "That does not look like a token" }, { status: 400 });
+    await expect(answerInput("in-1", { secret: "x", remember: false }, refused as unknown as typeof fetch)).rejects.toThrow("That does not look like a token");
+  });
+
+  it("leaves one line that never holds a secret", () => {
+    expect(outcomeLine(ask("secret", { prompt: "a GitHub access token." }), "provided", undefined)).toBe("✓ You gave a GitHub access token");
+    expect(outcomeLine(question, "answered", "Friday")).toBe("✓ Which night? · Friday");
+    expect(outcomeLine(question, "expired", undefined)).toBe("No answer in time: Which night?");
+  });
+});
+
+describe("notes in the chat", () => {
+  const steer = { type: "agent.steer" as const, steerId: "s1", runId: "r1", text: "with a pool", via: "typed" as const, delivery: "steer" as const, state: "queued" as const };
+  const shown = (event: AgentSteer) => turnsOf([event]).map((turn) => renderToStaticMarkup(<FeedTurn turn={turn} step={undefined} />)).join("");
+
+  it("look like something the user said, with where it stands under it", () => {
+    expect(shown(steer)).toContain("with a pool");
+    expect(shown(steer)).toContain("Sending to the task…");
+    expect(shown({ ...steer, state: "delivered" })).toContain("The task has it");
+    expect(shown({ ...steer, delivery: "queue" })).toContain("Up next, after the current task");
+    expect(steerState({ ...steer, state: "dropped" })).toContain("Not done");
+  });
+
+  it("said out loud leave one line, since the words are already above", () => {
+    expect(shown({ ...steer, via: "voice" })).toContain("↳ Passed on: with a pool");
   });
 });
 
@@ -72,10 +79,11 @@ describe("the prompts", () => {
   });
 
   it("offers the choices and a typed answer, then one line once answered", () => {
-    const open = renderToStaticMarkup(<AgentQuestion runId="r1" question="Which night?" choices={["Friday", "Saturday"]} />);
+    const open = renderToStaticMarkup(<InputPrompt ask={question} />);
     expect(open).toContain(">Friday</button>");
     expect(open).toContain("Or type an answer…");
-    expect(renderToStaticMarkup(<AgentQuestion runId="r1" question="Which night?" choices={[]} answer="Friday" />)).toContain("✓ Which night? · Friday");
+    const [turn] = turnsOf([question, { type: "input.resolved", requestId: "q1", runId: "r1", kind: "question", outcome: "answered", answer: "Friday" }]);
+    expect(turn && renderToStaticMarkup(<FeedTurn turn={turn} step={undefined} />)).toContain("✓ Which night? · Friday");
   });
 
   it("shows the browser's tabs and a dialog holding the page", () => {
@@ -97,7 +105,7 @@ describe("the prompts", () => {
 
   it("asks for a hand-off in the browser with Done and Skip, and no typed answer", () => {
     const html = renderToStaticMarkup(
-      <AgentQuestion runId="r1" question="shop.example: Cloudflare wants to check that a person is using the browser." choices={["Done", "Skip it"]} kind="handoff" />,
+      <InputPrompt ask={ask("handoff", { prompt: "shop.example: Cloudflare wants to check that a person is using the browser.", choices: ["Done", "Skip it"] })} />,
     );
     expect(html).toContain("Needs you in the browser");
     expect(html).toContain(">Skip it</button>");
@@ -128,11 +136,15 @@ describe("the prompts", () => {
     expect(fetcher).toHaveBeenCalledWith("/api/logins/offers/o1", expect.objectContaining({ method: "POST", body: JSON.stringify({ save: true }) }));
   });
 
-  it("carries a hand-off's kind from the event into the feed and the task list", () => {
-    const handoff: ServerEvent = { type: "agent.question", runId: "r1", requestId: "q2", question: "Get past the check?", choices: ["Done", "Skip it"], kind: "handoff" };
-    const runs = [started, handoff].reduce<Runs>((all, event) => reduceRuns(all, event, 0), {});
-    expect(runs.r1?.question?.kind).toBe("handoff");
-    const listed = runListSchema.parse({ runs: [], approvals: [], questions: [{ runId: "r1", requestId: "q2", question: "Get past the check?" }] });
-    expect(listed.questions[0]?.kind).toBe("question");
+  it("asks for a secret in a box that hides it, says where it goes, and offers to remember only a GitHub token", () => {
+    const token = renderToStaticMarkup(<InputPrompt ask={ask("secret", { prompt: "a GitHub access token.", reason: "To open the pull request.", destination: "GitHub" })} />);
+    expect(token).toContain('type="password"');
+    expect(token).toContain("Osmo needs a GitHub access token");
+    expect(token).toContain("To open the pull request.");
+    expect(token).toContain("Used only for GitHub");
+    expect(token).toContain("Remember it");
+    const code = renderToStaticMarkup(<InputPrompt ask={ask("secret", { prompt: "the code Acme texted you.", destination: "acme.com" })} />);
+    expect(code).toContain("Used only for acme.com");
+    expect(code).not.toContain("Remember it");
   });
 });

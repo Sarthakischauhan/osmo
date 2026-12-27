@@ -1,42 +1,39 @@
-import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
-import { describe, expect, it } from "vitest";
-import { COMPLETED_LINGER_MS, type Runs, elapsed, fetchRuns, mergeListed, reduceRuns, startTask, stopTask, visibleRuns } from "../src/lib/runs";
+import type { AgentRunStatus, StreamEvent } from "@osmo/composer";
+import { describe, expect, it, vi } from "vitest";
+import { COMPLETED_LINGER_MS, elapsed, fetchRuns, reduceRuns, runsFrom, sendNote, startTask, stopTask, visibleRuns } from "../src/lib/runs";
+import { ask, item, runsOf } from "./support/stream";
 
-function play(events: ServerEvent[], start = 0): Runs {
-  return events.reduce<Runs>((runs, event, i) => reduceRuns(runs, event, start + i * 1000), {});
-}
-
-const update = (status: AgentRunStatus, phase?: string): ServerEvent => ({
-  type: "agent.update",
-  runId: "r1",
-  task: "draw a cat",
-  status,
-  phase,
-});
+const update = (status: AgentRunStatus, phase?: string): StreamEvent => ({ type: "agent.update", runId: "r1", task: "draw a cat", status, phase });
 
 describe("agent runs", () => {
-  it("counts each tool the agent starts as a step and keeps the pending approval", () => {
-    const runs = play([
+  it("counts each tool the agent starts as a step and keeps what it waits for until that ends", () => {
+    const runs = runsOf([
       update("running", "Searching the web"),
       update("running", "Searching the web"),
       update("running", "Drawing a picture"),
-      update("waiting_approval", "Drawing a picture"),
-      { type: "approval.request", approvalId: "p1", runId: "r1", tool: "browser_click", summary: "Clicking · Buy", arguments: "{}" },
+      update("waiting", "Drawing a picture"),
+      ask("approval"),
+      ask("question", { requestId: "in-2" }),
     ]);
-    expect(runs.r1).toMatchObject({ steps: 3, status: "waiting_approval", approvalId: "p1", startedAt: 0 });
-    const resolved = reduceRuns(runs, { type: "approval.resolved", approvalId: "p1", runId: "r1", approved: true }, 9000);
-    expect(resolved.r1?.approvalId).toBeUndefined();
+    expect(runs.r1).toMatchObject({ steps: 3, status: "waiting", threadId: "t1", startedAt: 0, waits: [{ requestId: "in-1" }, { requestId: "in-2" }] });
+    const resolved = reduceRuns(runs, item({ type: "input.resolved", requestId: "in-1", runId: "r1", kind: "approval", outcome: "approved" }));
+    expect(resolved.r1?.waits.map((wait) => wait.requestId)).toEqual(["in-2"]);
+  });
+
+  it("takes the times from the events, not from when they are read", () => {
+    const runs = runsOf([update("running"), update("running", "Reading"), update("completed")]);
+    expect(runs.r1).toMatchObject({ startedAt: 0, endedAt: 2000, waits: [] });
   });
 
   it("keeps a completed run in Running for two minutes", () => {
-    const runs = play([update("running", "Thinking"), update("completed")]);
+    const runs = runsOf([update("running", "Thinking"), update("completed")]);
     expect(visibleRuns(runs, 1000 + COMPLETED_LINGER_MS - 1)).toHaveLength(1);
     expect(visibleRuns(runs, 1000 + COMPLETED_LINGER_MS)).toHaveLength(0);
   });
 
   it("keeps failed runs and drops cancelled ones", () => {
-    expect(visibleRuns(play([update("failed")]), 10 ** 9)).toHaveLength(1);
-    expect(visibleRuns(play([update("cancelled")]), 0)).toHaveLength(0);
+    expect(visibleRuns(runsOf([update("failed")]), 10 ** 9)).toHaveLength(1);
+    expect(visibleRuns(runsOf([update("cancelled")]), 0)).toHaveLength(0);
   });
 
   it("formats elapsed time as mm:ss", () => {
@@ -64,20 +61,34 @@ describe("task requests", () => {
   });
 });
 
+describe("notes to a run", () => {
+  it("say whether to join the work now or wait until it is done, and when it is too late", async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 201 }));
+    await sendNote("r 1", "under $100", "queue", fetcher as unknown as typeof fetch);
+    expect(fetcher).toHaveBeenCalledWith("/api/runs/r%201/message", expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "under $100", delivery: "queue" }) }));
+    const gone = async () => new Response(null, { status: 409 });
+    await expect(sendNote("r1", "x", "steer", gone as unknown as typeof fetch)).rejects.toThrow("That task is not running any more.");
+  });
+});
+
 describe("the server's run list", () => {
-  it("adds other threads' runs and keeps the step count the socket reported", async () => {
+  it("is where the view starts, with each run's phase, plan and waits", async () => {
     const listed = await fetchRuns(120_000, async (url) => {
       expect(url).toBe("/api/runs?since=120");
       return Response.json({
+        cursor: 12,
         runs: [
-          { runId: "r1", threadId: "t1", task: "draw a cat", status: "waiting_approval", createdAt: 10, updatedAt: 12 },
+          { runId: "r1", threadId: "t1", task: "draw a cat", status: "waiting", createdAt: 10, updatedAt: 12 },
           { runId: "r2", threadId: "t2", task: "plan", status: "completed", result: "ok", createdAt: 20, updatedAt: 30 },
         ],
-        approvals: [{ type: "approval.request", approvalId: "p1", runId: "r1", tool: "browser_click", summary: "Clicking", arguments: "{}" }],
+        phases: { r1: "Drawing" },
+        inputs: [ask("approval")],
+        plans: { r1: [{ text: "Draw it", status: "active" }] },
       });
     });
-    const merged = mergeListed(play([update("running", "Drawing")]), listed);
-    expect(merged.r1).toMatchObject({ threadId: "t1", steps: 1, status: "waiting_approval", approvalId: "p1" });
-    expect(merged.r2).toMatchObject({ threadId: "t2", steps: 0, endedAt: 30_000, result: "ok" });
+    expect(listed.cursor).toBe(12);
+    const runs = runsFrom(listed);
+    expect(runs.r1).toMatchObject({ threadId: "t1", status: "waiting", phase: "Drawing", waits: [{ requestId: "in-1" }], plan: [{ text: "Draw it" }], endedAt: undefined });
+    expect(runs.r2).toMatchObject({ threadId: "t2", endedAt: 30_000, result: "ok", waits: [] });
   });
 });

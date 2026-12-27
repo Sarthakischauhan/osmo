@@ -9,10 +9,10 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
-from conftest import FakeGrok
+from conftest import FakeGrok, everything
 from core_ai.types import Message, StreamEvent
 from core_harness import ControlPlaneEvent
-from test_agent_phases import runs_with_observer
+from test_agent_phases import a_run
 from test_agents import Step, told
 from test_desktop import SCREEN, SeeingAgent, desktop_client, finished, screenshot
 from test_session import answer, call, next_event, say, start, tool_output
@@ -179,8 +179,7 @@ def test_a_finished_run_lets_go_of_the_screen_for_the_next(grok: FakeGrok) -> No
             call(grok, "run_agent", {"task": asked}, asked)
             assert tool_output(grok)["status"] == "running"
             looked = False
-            while True:
-                event = json.loads(ws.receive_text())
+            for event in everything(ws):
                 if event["type"] == "desktop.request":
                     screenshot(ws, event)
                     looked = True
@@ -203,13 +202,12 @@ def test_the_computer_subagent_asks_for_approval_like_its_run(grok: FakeGrok) ->
         say(grok, "Click settings")
         call(grok, "run_agent", {"task": "Click Settings"}, "delegate")
         run_id = tool_output(grok)["run_id"]
-        asked = next_event(ws, "approval.request")
+        asked = next_event(ws, "input.requested")
         assert asked["runId"] == run_id and asked["tool"] == "computer"
-        assert client.post(f"/api/approvals/{asked['approvalId']}", json={"approved": False}).status_code == 204
-        while True:
-            event = json.loads(ws.receive_text())
+        assert client.post(f"/api/inputs/{asked['requestId']}", json={"approved": False}).status_code == 204
+        for event in everything(ws):
             assert event["type"] != "desktop.request", "a denied step reached the desktop"
-            if event["type"] == "agent.update" and event["status"] not in ("running", "waiting_approval"):
+            if event["type"] == "agent.update" and event["status"] not in ("running", "waiting"):
                 break
         assert event["status"] == "completed" and event["result"] == "You denied the click."
 
@@ -241,10 +239,10 @@ def test_a_picture_goes_beside_the_spoken_answer_and_ends_without_a_word(grok: F
 
 
 def test_a_picture_that_fails_is_not_spoken_about() -> None:
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     runs.modes["r1"] = "draw"
     asyncio.run(runs.on_event("r1", ControlPlaneEvent.typed("run_failed", {"message": "boom"})))
-    assert [(notice.tag, notice.text) for notice in observer.told] == [("silent", "[agent r1] failed: boom")]
+    assert [(notice.tag, notice.text) for notice in watcher.told] == [("silent", "[agent r1] failed: boom")]
 
 
 def test_a_picture_that_cannot_be_drawn_leaves_the_answer_in_words(grok: FakeGrok) -> None:

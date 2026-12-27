@@ -1,10 +1,15 @@
+/** Real client modules against the real server with a scripted model. `Screen` follows `GET /api/events` as a browser does: named by the last id it saw when it connects again. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { OsmoClient } from "../packages/composer/src/client";
-import { clientEventSchema, serverEventSchema, type ServerEvent } from "../packages/composer/src/protocol";
+import { type SessionEvent, type StreamEvent, type StreamItem, clientEventSchema, sessionEventSchema, streamEventSchema } from "../packages/composer/src/protocol";
+import { type Feed, emptyFeed, reduceFeed } from "../clients/web/src/feed/feed";
+import { threadSnapshot } from "../clients/web/src/feed/threadFeed";
+import { threadApi } from "../clients/web/src/lib/threads";
+import { parseItem } from "../clients/web/src/stream/source";
 import {
   agendaPropsSchema,
   browserPropsSchema,
@@ -72,11 +77,11 @@ async function bootHarness(): Promise<{ info: HarnessInfo; stop: () => Promise<v
   return { info, stop };
 }
 
-class EventLog {
-  private items: ServerEvent[] = [];
-  private waiters: Array<{ predicate: (e: ServerEvent) => boolean; resolve: (e: ServerEvent) => void }> = [];
+class EventLog<E extends { type: string }> {
+  private items: E[] = [];
+  private waiters: Array<{ predicate: (e: E) => boolean; resolve: (e: E) => void }> = [];
 
-  push(event: ServerEvent): void {
+  push(event: E): void {
     const idx = this.waiters.findIndex((w) => w.predicate(event));
     if (idx >= 0) {
       const [waiter] = this.waiters.splice(idx, 1);
@@ -86,29 +91,79 @@ class EventLog {
     this.items.push(event);
   }
 
-  waitFor<T extends ServerEvent = ServerEvent>(
-    predicate: (e: ServerEvent) => boolean,
-    label: string,
-    timeoutMs = 5000,
-  ): Promise<T> {
+  waitFor<T extends E["type"]>(type: T, matches: (e: Extract<E, { type: T }>) => boolean = () => true, timeoutMs = 5000): Promise<Extract<E, { type: T }>> {
+    type Wanted = Extract<E, { type: T }>;
+    const predicate = (e: E) => e.type === type && matches(e as Wanted);
     const existingIdx = this.items.findIndex(predicate);
     if (existingIdx >= 0) {
       const [found] = this.items.splice(existingIdx, 1);
-      return Promise.resolve(found as T);
+      return Promise.resolve(found as Wanted);
     }
-    return new Promise<T>((resolve, reject) => {
+    return new Promise<Wanted>((resolve, reject) => {
       const timer = setTimeout(() => {
         const idx = this.waiters.findIndex((w) => w.resolve === onMatch);
         if (idx >= 0) this.waiters.splice(idx, 1);
-        reject(new Error(`timed out waiting for ${label}`));
+        reject(new Error(`timed out waiting for ${type}`));
       }, timeoutMs);
-      const onMatch = (event: ServerEvent) => {
+      const onMatch = (event: E) => {
         clearTimeout(timer);
-        resolve(event as T);
+        resolve(event as Wanted);
       };
       this.waiters.push({ predicate, resolve: onMatch });
     });
   }
+}
+
+class Screen {
+  readonly log = new EventLog<StreamEvent>();
+  readonly items: StreamItem[] = [];
+  lastEventId: string | undefined;
+  raw = "";
+  private abort = new AbortController();
+
+  constructor(private readonly baseUrl: string) {}
+
+  async connect(): Promise<void> {
+    this.abort = new AbortController();
+    const headers: Record<string, string> = this.lastEventId === undefined ? {} : { "last-event-id": this.lastEventId };
+    const response = await fetch(`${this.baseUrl}/api/events`, { headers, signal: this.abort.signal });
+    assert.equal(response.headers.get("content-type")?.split(";")[0], "text/event-stream");
+    const reader = response.body!.getReader();
+    await this.take(reader);
+    void this.read(reader).catch(() => undefined);
+  }
+
+  disconnect(): void {
+    this.abort.abort();
+  }
+
+  private async read(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+    while (await this.take(reader));
+  }
+
+  private rest = "";
+  private async take(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<boolean> {
+    const { done, value } = await reader.read();
+    if (done) return false;
+    const text = new TextDecoder().decode(value);
+    this.raw += text;
+    const blocks = (this.rest + text).split("\n\n");
+    this.rest = blocks.pop() ?? "";
+    for (const block of blocks) {
+      for (const line of block.split("\n")) {
+        if (line.startsWith("id: ")) this.lastEventId = line.slice(4);
+        const item = line.startsWith("data: ") ? parseItem(line.slice(6)) : undefined;
+        if (item === undefined) continue;
+        this.items.push(item);
+        this.log.push(item.event);
+      }
+    }
+    return true;
+  }
+}
+
+function spoken(feed: Feed): unknown[] {
+  return feed.turns.map(({ key: _key, ...turn }) => ("activities" in turn ? { ...turn, activities: [], thinking: undefined, thought: undefined } : turn));
 }
 
 function unionDiscriminators(schema: { options: ReadonlyArray<{ shape: { type: { value: string } } }> }): string[] {
@@ -178,6 +233,8 @@ async function main(): Promise<void> {
     return JSON.parse(item.output) as Record<string, unknown>;
   }
 
+  const answer = (requestId: string, reply: Record<string, unknown>) => api(`/api/inputs/${requestId}`, { method: "POST", body: JSON.stringify(reply) });
+
   const results: Array<{ name: string; ms: number }> = [];
 
   async function runCase(name: string, fn: () => Promise<void>): Promise<void> {
@@ -194,11 +251,11 @@ async function main(): Promise<void> {
     await runCase("1. cross-language wire protocol & widget schema parity", async () => {
       const res = await api("/__e2e/protocol");
       assert.equal(res.status, 200);
-      const py = (await res.json()) as { clientEvents: string[]; serverEvents: string[]; widgetTypes: string[] };
+      const py = (await res.json()) as { clientEvents: string[]; sessionEvents: string[]; streamEvents: string[]; widgetTypes: string[] };
       const tsClient = unionDiscriminators(clientEventSchema as never);
-      const tsServer = unionDiscriminators(serverEventSchema as never);
       assert.deepEqual(tsClient, py.clientEvents);
-      assert.deepEqual(tsServer, py.serverEvents);
+      assert.deepEqual(unionDiscriminators(sessionEventSchema as never), py.sessionEvents);
+      assert.deepEqual(unionDiscriminators(streamEventSchema as never), py.streamEvents);
       const tsWidgets = ["agenda", "browser", "card", "chart", "html", "options"];
       assert.deepEqual(tsWidgets, py.widgetTypes);
       const providersRes = await api("/providers");
@@ -210,9 +267,11 @@ async function main(): Promise<void> {
     });
 
     let persistedThreadId = "";
+    const screen = new Screen(baseUrl);
+    await screen.connect();
 
     await runCase("2. live voice session, binary PCM16 audio, transcripts, barge-in & SQLite persistence", async () => {
-      const log = new EventLog();
+      const log = new EventLog<SessionEvent>();
       const audioFrames: ArrayBuffer[] = [];
       let closed = false;
       let noteAudio: (() => void) | undefined;
@@ -230,16 +289,14 @@ async function main(): Promise<void> {
         },
       });
       await client.connect();
-      const modelsEvent = await log.waitFor((e) => e.type === "models", "models");
-      assert.equal(modelsEvent.type, "models");
+      const modelsEvent = await log.waitFor("models");
+      assert.ok(modelsEvent.models.length > 0);
 
       client.send({ type: "session.start", voice: "eve" });
-      await log.waitFor((e) => e.type === "state" && e.state === "listening", "state:listening");
-      const configured = await log.waitFor((e) => e.type === "voice.configured", "voice.configured");
-      assert.equal(configured.type, "voice.configured");
+      await log.waitFor("state", (e) => e.state === "listening");
+      const configured = await log.waitFor("voice.configured");
       assert.equal(configured.selection.voice, "eve");
-      const threadEv = await log.waitFor((e) => e.type === "thread", "thread");
-      assert.equal(threadEv.type, "thread");
+      const threadEv = await log.waitFor("thread");
       persistedThreadId = threadEv.thread.id;
       await grokWait("session.update");
 
@@ -254,11 +311,7 @@ async function main(): Promise<void> {
         item_id: "u-e2e-1",
         transcript: "Hello Osmo from E2E",
       });
-      const userFinal = await log.waitFor(
-        (e) => e.type === "transcript.delta" && e.role === "user" && e.final === true,
-        "user final transcript",
-      );
-      assert.equal(userFinal.type, "transcript.delta");
+      const userFinal = await screen.log.waitFor("transcript.delta", (e) => e.role === "user" && e.final === true);
       assert.equal(userFinal.text, "Hello Osmo from E2E");
 
       await grokSend({ type: "response.created", response: { id: "resp-1" } });
@@ -267,11 +320,7 @@ async function main(): Promise<void> {
       await grokSend({ type: "response.output_audio_transcript.done", response_id: "resp-1", item_id: "a-e2e-1", transcript: "Hi there!" });
       await grokSend({ type: "response.done", response: { id: "resp-1" } });
 
-      const assistantFinal = await log.waitFor(
-        (e) => e.type === "transcript.delta" && e.role === "assistant" && e.final === true,
-        "assistant final transcript",
-      );
-      assert.equal(assistantFinal.type, "transcript.delta");
+      const assistantFinal = await screen.log.waitFor("transcript.delta", (e) => e.role === "assistant" && e.final === true);
       assert.equal(assistantFinal.text, "Hi there!");
       let audioTimer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -287,7 +336,9 @@ async function main(): Promise<void> {
       assert.ok(audioFrames.length >= 1);
       assert.equal(audioFrames[0]!.byteLength, 480);
 
-      client.send({ type: "interrupt" });
+      client.send({ type: "interrupt", by: "tap" });
+      const cut = await screen.log.waitFor("barge_in");
+      assert.equal(cut.itemId, assistantFinal.itemId);
       client.send({ type: "session.end" });
       client.close();
       await new Promise((r) => setTimeout(r, 30));
@@ -300,9 +351,9 @@ async function main(): Promise<void> {
 
       const detailRes = await api(`/api/threads/${persistedThreadId}`);
       assert.equal(detailRes.status, 200);
-      const detail = (await detailRes.json()) as { messages: Array<{ role: string; text: string }> };
+      const detail = (await detailRes.json()) as { messages: Array<{ role: string; text: string; interrupted?: boolean }> };
       assert.ok(detail.messages.some((m) => m.role === "user" && m.text === "Hello Osmo from E2E"));
-      assert.ok(detail.messages.some((m) => m.role === "assistant" && m.text === "Hi there!"));
+      assert.ok(detail.messages.some((m) => m.role === "assistant" && m.text === "Hi there!" && m.interrupted === true));
     });
 
     await runCase("3. thread replay + background agent run: plan, widget schema, approval gate & user question", async () => {
@@ -346,7 +397,7 @@ async function main(): Promise<void> {
         { text: "Saved e2e-result.md and noted your answer." },
       ]);
 
-      const log = new EventLog();
+      const log = new EventLog<SessionEvent>();
       const client = new OsmoClient(wsUrl, {
         onEvent: (event) => log.push(event),
         onAudio: () => {},
@@ -354,7 +405,7 @@ async function main(): Promise<void> {
       });
       await client.connect();
       client.send({ type: "session.start", voice: "eve", threadId: persistedThreadId });
-      await log.waitFor((e) => e.type === "state" && e.state === "listening", "replay state:listening");
+      await log.waitFor("state", (e) => e.state === "listening");
       await grokWait("session.update");
 
       const replayed1 = await grokWait("conversation.item.create");
@@ -373,44 +424,26 @@ async function main(): Promise<void> {
       assert.equal(started.status, "running");
       const runId = String(started.run_id);
 
-      const planEv = await log.waitFor((e) => e.type === "agent.plan" && e.runId === runId, "agent.plan");
-      assert.equal(planEv.type, "agent.plan");
+      const planEv = await screen.log.waitFor("agent.plan", (e) => e.runId === runId);
       assert.equal(planEv.steps.length, 2);
 
-      const widgetEv = await log.waitFor((e) => e.type === "widget.render", "widget.render");
-      assert.equal(widgetEv.type, "widget.render");
+      const widgetEv = await screen.log.waitFor("widget.render");
       assert.equal(widgetEv.widget.type, "card");
       const parsedCard = cardPropsSchema.parse(widgetEv.widget.props);
       assert.equal(parsedCard.title, "E2E Summary");
 
-      const approvalReq = await log.waitFor((e) => e.type === "approval.request" && e.runId === runId, "approval.request");
-      assert.equal(approvalReq.type, "approval.request");
-      assert.equal(approvalReq.tool, "vault_write");
-      const approveRes = await api(`/api/approvals/${approvalReq.approvalId}`, {
-        method: "POST",
-        body: JSON.stringify({ approved: true }),
-      });
-      assert.equal(approveRes.status, 204);
-      const approvalDone = await log.waitFor((e) => e.type === "approval.resolved" && e.approvalId === approvalReq.approvalId, "approval.resolved");
-      assert.equal(approvalDone.type, "approval.resolved");
-      assert.equal(approvalDone.approved, true);
+      const approval = await screen.log.waitFor("input.requested", (e) => e.runId === runId && e.kind === "approval");
+      assert.equal(approval.tool, "vault_write");
+      assert.equal((await answer(approval.requestId, { approved: true })).status, 204);
+      const approved = await screen.log.waitFor("input.resolved", (e) => e.requestId === approval.requestId);
+      assert.equal(approved.outcome, "approved");
 
-      const questionEv = await log.waitFor((e) => e.type === "agent.question" && e.runId === runId, "agent.question");
-      assert.equal(questionEv.type, "agent.question");
-      const replyRes = await api(`/api/runs/${runId}/reply`, {
-        method: "POST",
-        body: JSON.stringify({ text: "No" }),
-      });
-      assert.equal(replyRes.status, 204);
-      const answeredEv = await log.waitFor((e) => e.type === "agent.answered" && e.requestId === questionEv.requestId, "agent.answered");
-      assert.equal(answeredEv.type, "agent.answered");
-      assert.equal(answeredEv.answer, "No");
+      const question = await screen.log.waitFor("input.requested", (e) => e.runId === runId && e.kind === "question");
+      assert.equal((await answer(question.requestId, { answer: "No" })).status, 204);
+      const answered = await screen.log.waitFor("input.resolved", (e) => e.requestId === question.requestId);
+      assert.equal(answered.answer, "No");
 
-      const completedEv = await log.waitFor(
-        (e) => e.type === "agent.update" && e.runId === runId && e.status === "completed",
-        "agent.update:completed",
-      );
-      assert.equal(completedEv.type, "agent.update");
+      const completedEv = await screen.log.waitFor("agent.update", (e) => e.runId === runId && e.status === "completed");
       assert.equal(completedEv.result, "Saved e2e-result.md and noted your answer.");
 
       const written = readFileSync(join(info.vaultDir, "e2e-result.md"), "utf8");
@@ -419,7 +452,43 @@ async function main(): Promise<void> {
       client.close();
     });
 
-    await runCase("4. live @osmo/desktop SessionController + desktop.frame/user + computer action roundtrip", async () => {
+    await runCase("4. a note, a secret and a lost connection: the chat read back is the chat that was watched", async () => {
+      const token = "ghp_e2eSecretToken9182";
+      await pushAgentSteps([
+        { tool: "request_secret", arguments: JSON.stringify({ what: "a GitHub access token", reason: "To read your pull requests.", use: "github" }) },
+        { text: `Done with ${token}.` },
+      ]);
+      const thread = (await (await api("/api/threads", { method: "POST", body: "{}" })).json()) as { id: string };
+      const started = (await (await api("/api/runs/start/task", { method: "POST", body: JSON.stringify({ threadId: thread.id, task: "Check my pull requests" }) })).json()) as { runId: string };
+      const secret = await screen.log.waitFor("input.requested", (e) => e.runId === started.runId && e.kind === "secret");
+      const noted = await api(`/api/runs/${started.runId}/message`, { method: "POST", body: JSON.stringify({ text: "only the open ones" }) });
+      assert.equal(noted.status, 201);
+      await screen.log.waitFor("agent.steer", (e) => e.runId === started.runId && e.state === "queued");
+
+      screen.disconnect();
+      assert.equal((await answer(secret.requestId, { secret: token })).status, 204);
+      await new Promise((r) => setTimeout(r, 200));
+      await screen.connect();
+      const given = await screen.log.waitFor("input.resolved", (e) => e.requestId === secret.requestId);
+      assert.equal(given.outcome, "provided");
+      await screen.log.waitFor("agent.steer", (e) => e.runId === started.runId && e.state === "delivered");
+      const done = await screen.log.waitFor("agent.update", (e) => e.runId === started.runId && e.status === "completed");
+      assert.equal(done.result, "Done with [secret].");
+
+      const seqs = screen.items.flatMap((item) => (typeof item.seq === "number" ? [item.seq] : []));
+      assert.deepEqual(seqs, [...new Set(seqs)].sort((a, b) => a - b));
+      for (const id of [persistedThreadId, thread.id]) {
+        const watched = screen.items.filter((item) => item.threadId === id).reduce((feed, item) => reduceFeed(feed, item.event, item.at * 1000), emptyFeed);
+        const readBack = threadSnapshot(await threadApi((path, init) => fetch(`${baseUrl}${path}`, init)).get(id)).state.feed;
+        assert.deepEqual(spoken(watched), spoken(readBack));
+      }
+      const seen = await (await api("/__e2e/agent/seen")).text();
+      const stored = await (await api(`/api/threads/${thread.id}`)).text();
+      for (const place of [seen, stored, screen.raw]) assert.ok(!place.includes(token), "the secret was written down");
+      assert.ok(seen.includes("only the open ones"));
+    });
+
+    await runCase("5. live @osmo/desktop SessionController + desktop.frame/user + computer action roundtrip", async () => {
       await api("/__e2e/grok/drain", { method: "POST" });
       await pushAgentSteps([
         { tool: "computer", arguments: JSON.stringify({ action: "click", x: 0.5, y: 0.5, target: "Run button", observe: false }) },
@@ -427,7 +496,7 @@ async function main(): Promise<void> {
       ]);
 
       const desktopActions: Array<Record<string, unknown>> = [];
-      const controllerEvents = new EventLog();
+      const controllerEvents = new EventLog<SessionEvent>();
       const snapshots: Array<{ connection: string; state: string }> = [];
 
       const controller = createSessionController({
@@ -447,7 +516,7 @@ async function main(): Promise<void> {
           },
         },
         onEvent: (event: Record<string, unknown>) => {
-          const parsed = serverEventSchema.safeParse(event);
+          const parsed = sessionEventSchema.safeParse(event);
           if (parsed.success) controllerEvents.push(parsed.data);
         },
         onStatus: (snapshot: { connection: string; state: string }) => {
@@ -456,7 +525,7 @@ async function main(): Promise<void> {
       });
 
       await controller.start({ voice: "eve" });
-      await controllerEvents.waitFor((e) => e.type === "state" && e.state === "listening", "desktop state:listening");
+      await controllerEvents.waitFor("state", (e) => e.state === "listening");
       await grokWait("session.update");
 
       controller.setDesktopEnabled(true);
@@ -484,11 +553,7 @@ async function main(): Promise<void> {
       assert.equal(started.status, "running");
       const runId = String(started.run_id);
 
-      const doneEv = await controllerEvents.waitFor(
-        (e) => e.type === "agent.update" && e.runId === runId && e.status === "completed",
-        "desktop agent.update:completed",
-      );
-      assert.equal(doneEv.type, "agent.update");
+      const doneEv = await screen.log.waitFor("agent.update", (e) => e.runId === runId && e.status === "completed");
       assert.equal(doneEv.result, "Clicked Run button.");
       assert.equal(desktopActions.length, 1);
       assert.equal(desktopActions[0]!.action, "click");
@@ -498,7 +563,7 @@ async function main(): Promise<void> {
       assert.ok(snapshots.some((s) => s.connection === "connected"));
     });
 
-    await runCase("5. client & server error recovery + widget contract schemas", async () => {
+    await runCase("6. client & server error recovery + widget contract schemas", async () => {
       assert.ok(optionsPropsSchema.safeParse({ prompt: "Pick", choices: [{ id: "a", label: "A" }] }).success);
       assert.ok(chartPropsSchema.safeParse({ kind: "bar", series: [{ name: "s", points: [{ x: "1", y: 2 }] }] }).success);
       assert.ok(htmlPropsSchema.safeParse({ html: "<p>ok</p>" }).success);
@@ -513,7 +578,7 @@ async function main(): Promise<void> {
       const firstMsg = await new Promise<string>((resolve) => {
         rawWs.onmessage = (ev) => resolve(String(ev.data));
       });
-      assert.equal(serverEventSchema.parse(JSON.parse(firstMsg)).type, "models");
+      assert.equal(sessionEventSchema.parse(JSON.parse(firstMsg)).type, "models");
 
       rawWs.send("{bad json");
       rawWs.send(JSON.stringify({ type: "unknown.event" }));
@@ -523,7 +588,7 @@ async function main(): Promise<void> {
         const timer = setTimeout(() => reject(new Error(`did not recover after bad events; saw ${nextTypes.join(",")}`)), 4000);
         rawWs.onmessage = (ev) => {
           if (typeof ev.data !== "string") return;
-          const parsed = serverEventSchema.safeParse(JSON.parse(ev.data));
+          const parsed = sessionEventSchema.safeParse(JSON.parse(ev.data));
           if (parsed.success) {
             nextTypes.push(parsed.data.type);
             if (parsed.data.type === "state" && parsed.data.state === "listening") {
@@ -535,6 +600,8 @@ async function main(): Promise<void> {
       });
       rawWs.close();
     });
+
+    screen.disconnect();
 
     const totalMs = Math.round(performance.now() - suiteStart);
     console.log(`\nAll ${results.length} instant E2E scenarios passed in ${totalMs}ms.`);

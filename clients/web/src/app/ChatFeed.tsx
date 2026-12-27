@@ -15,13 +15,12 @@ type ChatFeedProps = {
   connected: boolean;
   browserControls: BrowserControls;
   respondToWidget: (response: WidgetResponse) => Promise<void>;
-  onDecide: (approvalId: string, runId: string, approved: boolean) => Promise<void>;
   onChange: (event: ChangeEvent<HTMLElement>) => void;
   scrollRef: RefObject<HTMLElement>;
   bottomRef: RefObject<HTMLDivElement>;
 };
 
-export function ChatFeed({ feed, runs, runsList, theme, connected, browserControls, respondToWidget, onDecide, onChange, scrollRef, bottomRef }: ChatFeedProps) {
+export function ChatFeed({ feed, runs, runsList, theme, connected, browserControls, respondToWidget, onChange, scrollRef, bottomRef }: ChatFeedProps) {
   return (
     <WidgetProvider widgets={osmoWidgets} respondToWidget={respondToWidget} disabled={!connected}>
       <BrowserControlsContext.Provider value={browserControls}>
@@ -33,7 +32,7 @@ export function ChatFeed({ feed, runs, runsList, theme, connected, browserContro
               <div className="feed">
                 {runsList !== undefined && <div className="osmo-feed-runs">{runsList}</div>}
                 {feed.turns.map((turn) => (
-                  <FeedTurn key={turn.key} turn={turn} step={turn.role === "approval" ? runs[turn.runId]?.steps : undefined} onDecide={onDecide} />
+                  <FeedTurn key={turn.key} turn={turn} step={turn.role === "input" ? runs[turn.ask.runId]?.steps : undefined} />
                 ))}
                 <div ref={bottomRef} />
               </div>

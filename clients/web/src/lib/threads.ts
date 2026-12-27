@@ -1,14 +1,5 @@
-import { agentRunStatusSchema, threadSchema, type Thread } from "@osmo/composer";
+import { agentRunStatusSchema, streamEventSchema, streamItemSchema, threadSchema, type Thread } from "@osmo/composer";
 import { z } from "zod";
-
-const messageSchema = z.object({
-  id: z.number(),
-  threadId: z.string(),
-  role: z.enum(["user", "assistant", "agent"]),
-  text: z.string(),
-  createdAt: z.number(),
-});
-export type ThreadMessage = z.infer<typeof messageSchema>;
 
 export const agentRunSchema = z.object({
   runId: z.string(),
@@ -21,10 +12,17 @@ export const agentRunSchema = z.object({
 });
 export type AgentRun = z.infer<typeof agentRunSchema>;
 
+function known<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, raw: unknown): T[] {
+  const parsed = schema.safeParse(raw);
+  return parsed.success ? [parsed.data] : [];
+}
+
 const threadDetailSchema = z.object({
   thread: threadSchema,
-  messages: z.array(messageSchema),
-  runs: z.array(agentRunSchema),
+  cursor: z.number().int(),
+  events: z.array(z.unknown()).transform((items) => items.flatMap((item) => known(streamItemSchema, item))),
+  live: z.array(z.unknown()).transform((events) => events.flatMap((event) => known(streamEventSchema, event))),
+  messages: z.array(z.object({ id: z.number() })),
 });
 export type ThreadDetail = z.infer<typeof threadDetailSchema>;
 
@@ -32,7 +30,7 @@ const threadListSchema = z.object({ threads: z.array(threadSchema) });
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
-async function call<T>(fetcher: Fetcher, url: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+async function call<T>(fetcher: Fetcher, url: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, init?: RequestInit): Promise<T> {
   const response = await fetcher(url, init);
   if (!response.ok) throw new Error(`${init?.method ?? "GET"} ${url} answered ${response.status}`);
   return schema.parse(await response.json());

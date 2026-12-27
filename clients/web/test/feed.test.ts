@@ -1,6 +1,7 @@
 import { BARGE_IN } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
-import { conversationTitle, emptyFeed, pendingChoice, reduceFeed, feedFromMessages } from "../src/feed/feed";
+import { conversationTitle, emptyFeed, pendingChoice, reduceFeed } from "../src/feed/feed";
+import { ask, feedOf, turnsOf } from "./support/stream";
 
 describe("conversationTitle", () => {
   it("uses the first thing said, and nothing while the conversation is empty", () => {
@@ -166,33 +167,50 @@ describe("pendingChoice", () => {
   });
 });
 
-describe("approval turns", () => {
-  it("adds an approval to the feed and collapses it once answered", () => {
-    const asked = reduceFeed(emptyFeed, {
-      type: "approval.request",
-      approvalId: "p1",
-      runId: "r1",
-      tool: "browser_click",
-      summary: "Drawing a picture",
-      arguments: '{"prompt":"a cat"}',
-    });
-    expect(asked.turns).toMatchObject([{ role: "approval", approvalId: "p1", tool: "browser_click" }]);
-    const answered = reduceFeed(asked, { type: "approval.resolved", approvalId: "p1", runId: "r1", approved: true }, 42);
-    expect(answered.turns[0]).toMatchObject({ resolved: { approved: true, at: 42 } });
+describe("waits, notes and cuts", () => {
+  it("shows a wait once and closes it with how it ended", () => {
+    const asked = feedOf([ask("approval"), ask("approval")]);
+    expect(asked.turns).toMatchObject([{ role: "input", ask: { requestId: "in-1", tool: "browser_click" } }]);
+    const denied = reduceFeed(asked, { type: "input.resolved", requestId: "in-1", runId: "r1", kind: "approval", outcome: "denied" }, 42);
+    expect(denied.turns[0]).toMatchObject({ resolved: { outcome: "denied", at: 42 } });
+    const again = reduceFeed(denied, { type: "input.resolved", requestId: "in-1", runId: "r1", kind: "approval", outcome: "cancelled" }, 50);
+    expect(again.turns[0]).toMatchObject({ resolved: { outcome: "denied", at: 42 } });
   });
 
-  it("rebuilds a stored thread's user and assistant turns", () => {
-    const feed = feedFromMessages([
-      { role: "user", text: "hi" },
-      { role: "agent", text: "[agent r1] done" },
-      { role: "assistant", text: "hello" },
+  it("keeps a note where it was sent while its state changes", () => {
+    const steer = { type: "agent.steer" as const, steerId: "s1", runId: "r1", text: "cheaper", via: "typed" as const, delivery: "steer" as const };
+    const feed = feedOf([{ ...steer, state: "queued" }, { type: "transcript.delta", role: "user", text: "hi" }, { ...steer, state: "delivered" }]);
+    expect(feed.turns).toMatchObject([{ role: "steer", steer: { state: "delivered" } }, { role: "user" }]);
+  });
+
+  it("marks the answer the user talked over, and ignores what was still on its way", () => {
+    const feed = feedOf([
+      { type: "transcript.delta", role: "assistant", text: "Once upon", itemId: "a1" },
+      { type: "transcript.delta", role: "assistant", text: "Once upon a time", itemId: "a1", final: true },
+      { type: "barge_in", by: "voice", itemId: "a1" },
+      { type: "transcript.delta", role: "assistant", text: " there was", itemId: "a1" },
     ]);
-    expect(feed.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(feed.turns).toMatchObject([{ text: "Once upon a time", cutOff: true }]);
   });
 
-  it("restores a task-only thread without voice messages", () => {
-    const feed = feedFromMessages([], [{ runId: "r1", task: "Research a topic", status: "completed", result: "Done", createdAt: 1 }]);
-    expect(feed.turns).toMatchObject([{ role: "assistant", runs: [{ runId: "r1", task: "Research a topic", result: "Done" }] }]);
+  it("shows a tap as the choice that was made", () => {
+    const [turn] = turnsOf([{ type: "transcript.delta", role: "user", text: "[Tapped on screen] Pick -> Ramen", itemId: "u9", final: true, via: "tap", display: "Ramen" }]);
+    expect(turn).toMatchObject({ role: "user", text: "Ramen", tapped: true });
+  });
+
+  it("puts a task's result after what was asked on the way to it, and keeps what was said when it started", () => {
+    const run = { type: "agent.update", runId: "r1", task: "Book dinner" } as const;
+    const asked = ask("question", { prompt: "Which night?" });
+    const answered = { type: "input.resolved", requestId: asked.requestId, runId: "r1", kind: "question", outcome: "answered", answer: "Friday" } as const;
+    const typed = turnsOf([{ ...run, status: "running" }, asked, answered, { ...run, status: "completed", result: "Booked" }]);
+    expect(typed).toMatchObject([{ role: "input", resolved: { answer: "Friday" } }, { role: "assistant", runs: [{ result: "Booked" }] }]);
+    const spoken = turnsOf([{ type: "transcript.delta", role: "assistant", itemId: "a1", text: "On it.", final: true }, { ...run, status: "running" }, asked, answered, { ...run, status: "completed", result: "Booked" }]);
+    expect(spoken).toMatchObject([{ text: "On it.", runs: [] }, { role: "input" }, { role: "assistant", text: "", runs: [{ result: "Booked" }] }]);
+  });
+
+  it("keeps a task with nothing said around it, with its result", () => {
+    const turns = turnsOf([{ type: "agent.update", runId: "r1", task: "Research a topic", status: "running" }, { type: "agent.update", runId: "r1", task: "Research a topic", status: "completed", result: "Done" }]);
+    expect(turns).toMatchObject([{ role: "assistant", runs: [{ runId: "r1", task: "Research a topic", result: "Done" }] }]);
   });
 
   it("tracks thinking state, reasoning tokens, and preserves code snippets on final transcript", () => {

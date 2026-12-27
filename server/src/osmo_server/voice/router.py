@@ -8,13 +8,14 @@ from collections.abc import Sequence
 from core_harness import Tool
 from fastapi import APIRouter, Request, Response, WebSocket
 
-from osmo_server.agent.approvals import ApprovalBroker
+from osmo_server.agent.inputs import InputDesk
 from osmo_server.agent.runs import AgentRuns
 from osmo_server.local_access import SOCKET_PROTOCOL, socket_protocols
 from osmo_server.music.tools import MusicNow
 from osmo_server.protocol import ModelsEvent
 from osmo_server.providers.credentials import ModelAccess
 from osmo_server.settings import Settings
+from osmo_server.stream.hub import EventStream
 from osmo_server.threads.storage import SQLiteStorage
 from osmo_server.voice.bridge import VoiceBridge
 from osmo_server.voice.catalog import (
@@ -39,7 +40,8 @@ def create_voice_router(
     agents: AgentRuns,
     storage: SQLiteStorage,
     board: WidgetBoard,
-    broker: ApprovalBroker,
+    stream: EventStream,
+    inputs: InputDesk,
     music_now: MusicNow,
 ) -> APIRouter:
     router = APIRouter()
@@ -73,11 +75,12 @@ def create_voice_router(
             tools=list(voice_tools),
             agents=agents,
             storage=storage,
+            stream=stream,
             access=access,
             board=board,
             previews=previews,
             default_voice=settings.voice,
-            broker=broker,
+            inputs=inputs,
             approval_tools=frozenset(settings.approval_tools),
             music=music_now,
         )

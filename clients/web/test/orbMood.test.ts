@@ -5,7 +5,7 @@ import { HAPPY_MS, SLEEP_AFTER_MS, UPSET_MS, moodLine, orbMood } from "../src/or
 const NOW = 1_000_000_000;
 const run = (runId: string, status: RunView["status"], endedAt?: number): RunView => ({
   runId,
-  threadId: undefined,
+  threadId: "t1",
   task: "Find flights",
   status,
   phase: undefined,
@@ -13,7 +13,7 @@ const run = (runId: string, status: RunView["status"], endedAt?: number): RunVie
   result: undefined,
   startedAt: NOW - 60_000,
   endedAt,
-  approvalId: undefined,
+  waits: [],
 });
 const runs = (...list: RunView[]): Runs => Object.fromEntries(list.map((r) => [r.runId, r]));
 const base = { mode: "idle" as const, runs: {}, waiting: false, errorAt: undefined, lastActive: NOW, now: NOW };
@@ -58,6 +58,6 @@ describe("the floating orb's mood", () => {
   it("says what it is doing in its tooltip", () => {
     expect(moodLine("working", 1)).toBe("Working on a task in the background");
     expect(moodLine("working", 3)).toBe("Working on 3 tasks in the background");
-    expect(moodLine("attention", 0)).toBe("A task needs your OK");
+    expect(moodLine("attention", 0)).toBe("Osmo needs you");
   });
 });

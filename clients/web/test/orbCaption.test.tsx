@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { emptyFeed, reduceFeed, type Feed, type Turn } from "../src/feed/feed";
 import { CAPTION_LINGER_MS, CaptionLinger, captionFor, captionLive, orbStatus } from "../src/orb/orbCaption";
 import type { Scheduler } from "../src/lib/scheduler";
-import type { ServerEvent } from "@osmo/composer";
+import type { StreamEvent } from "@osmo/composer";
+import { ask } from "./support/stream";
 
 class Clock implements Scheduler<number> {
   now = 0;
@@ -30,9 +31,9 @@ class Clock implements Scheduler<number> {
   }
 }
 
-const play = (events: ServerEvent[], from: Feed = emptyFeed): Turn[] => events.reduce((feed, event) => reduceFeed(feed, event, 0), from).turns;
+const play = (events: StreamEvent[], from: Feed = emptyFeed): Turn[] => events.reduce((feed, event) => reduceFeed(feed, event, 0), from).turns;
 
-const asked = (itemId: string, text: string): ServerEvent[] => [
+const asked = (itemId: string, text: string): StreamEvent[] => [
   { type: "transcript.delta", role: "user", text: "", itemId },
   { type: "state", state: "thinking" },
   { type: "transcript.delta", role: "user", text, itemId, final: true },
@@ -77,13 +78,21 @@ describe("the orb's live caption", () => {
       ...asked("u1", "Open a PR for the typo"),
       { type: "transcript.delta", role: "assistant", text: "On it.", itemId: "a1" },
       { type: "agent.update", runId: "r1", task: "Fix the README typo", status: "running", phase: "Cloning the repo" },
-      { type: "approval.request", approvalId: "ap1", runId: "r1", tool: "github_pr", summary: "Open a pull request", arguments: "{}" },
+      ask("approval", { requestId: "in-1", prompt: "Open a pull request" }),
     ]);
     const steps = captionFor(turns)?.steps ?? [];
     expect(steps.map((step) => [step.label, step.status])).toEqual([
       ["Fix the README typo · Cloning the repo", "active"],
       ["Open a pull request", "waiting"],
     ]);
+  });
+
+  it("shows a note on its way to the run, and a question until it is answered", () => {
+    const steer = { type: "agent.steer" as const, steerId: "s1", runId: "r1", text: "make it a draft", via: "voice" as const, delivery: "steer" as const };
+    const events: StreamEvent[] = [...asked("u1", "Make it a draft"), { ...steer, state: "queued" }, ask("question", { requestId: "q1", prompt: "Which branch?" })];
+    expect(captionFor(play(events))?.steps.slice(-2).map((step) => [step.label, step.status])).toEqual([["Passed on: make it a draft", "waiting"], ["Asks: Which branch?", "waiting"]]);
+    events.push({ ...steer, state: "delivered" }, { type: "input.resolved", requestId: "q1", runId: "r1", kind: "question", outcome: "answered", answer: "main" });
+    expect(captionFor(play(events))?.steps.slice(-2).map((step) => [step.label, step.status])).toEqual([["Passed on: make it a draft", "done"], ["You said: main", "done"]]);
   });
 
   it("is about the newest question only", () => {
@@ -94,7 +103,7 @@ describe("the orb's live caption", () => {
   });
 
   it("keeps the newest few steps and the end of a long answer", () => {
-    const events: ServerEvent[] = [...asked("u1", "Do a lot")];
+    const events: StreamEvent[] = [...asked("u1", "Do a lot")];
     for (let i = 0; i < 7; i++) events.push({ type: "state", state: "working", detail: `Step ${i}` });
     events.push({ type: "transcript.delta", role: "assistant", text: `${"word ".repeat(60)}and that is the end.`, itemId: "a1" });
     const caption = captionFor(play(events));

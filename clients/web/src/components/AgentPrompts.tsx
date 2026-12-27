@@ -1,7 +1,9 @@
-import type { AgentPlanStep } from "@osmo/composer";
+import type { AgentPlanStep, InputRequested } from "@osmo/composer";
 import { ArrowUp, Check, Circle, CircleDot, CircleSlash, LoaderCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { replyToRun, sendNote } from "@/lib/runs";
+import { NEEDS, answerInput } from "@/lib/inputs";
+import { sendNote } from "@/lib/runs";
+import { useAnswer } from "./useAnswer";
 
 const STEP_ICON = { done: Check, active: CircleDot, pending: Circle, skipped: CircleSlash } as const;
 const STEP_LABEL = { done: "Done", active: "In progress", pending: "To do", skipped: "Skipped" } as const;
@@ -59,51 +61,25 @@ export function AgentNote({ runId }: { runId: string }) {
   return <SendLine label="Send the task a note" placeholder="Add a detail or change course…" onSend={(text) => sendNote(runId, text)} />;
 }
 
-export interface AgentQuestionProps {
-  runId: string;
-  question: string;
-  choices: readonly string[];
-  kind?: "question" | "handoff" | undefined;
-  answer?: string;
-}
-
-export function AgentQuestion({ runId, question, choices, kind, answer }: AgentQuestionProps) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  if (answer !== undefined) {
-    return (
-      <p className="osmo-approval-resolved" role="status">
-        ✓ {question} · {answer}
-      </p>
-    );
-  }
-  const pick = async (choice: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      await replyToRun(runId, choice);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send it.");
-    } finally {
-      setBusy(false);
-    }
-  };
+export function AgentQuestion({ ask }: { ask: InputRequested }) {
+  const { busy, error, send } = useAnswer(ask.requestId);
+  const handoff = ask.kind === "handoff";
   return (
-    <div className="osmo-approval osmo-agent-question" data-kind={kind ?? "question"} role="group" aria-live="polite" aria-label={kind === "handoff" ? "The task needs you in the browser" : "The task asks you"}>
-      {kind === "handoff" && <span className="osmo-agent-question-label">Needs you in the browser</span>}
-      <p className="osmo-approval-title">{question}</p>
-      {choices.length > 0 && (
+    <div id={`input-${ask.requestId}`} className="osmo-approval osmo-agent-question" data-kind={ask.kind} role="group" aria-live="polite" aria-label={handoff ? "The task needs you in the browser" : "The task asks you"}>
+      {handoff && <span className="osmo-agent-question-label">{NEEDS.handoff}</span>}
+      <p className="osmo-approval-title">{ask.prompt}</p>
+      {ask.choices.length > 0 && (
         <div className="osmo-approval-actions">
-          {choices.map((choice) => (
-            <button key={choice} type="button" className="osmo-btn osmo-btn-ghost" disabled={busy} onClick={() => void pick(choice)}>
+          {ask.choices.map((choice) => (
+            <button key={choice} type="button" className="osmo-btn osmo-btn-ghost" disabled={busy} onClick={() => void send({ answer: choice })}>
               {choice}
             </button>
           ))}
         </div>
       )}
-      {kind !== "handoff" && <SendLine label="Answer the task" placeholder={choices.length > 0 ? "Or type an answer…" : "Type your answer…"} onSend={(text) => replyToRun(runId, text)} />}
+      {!handoff && <SendLine label="Answer the task" placeholder={ask.choices.length > 0 ? "Or type an answer…" : "Type your answer…"} onSend={(text) => answerInput(ask.requestId, { answer: text })} />}
       {error && <p className="osmo-agent-send-error" role="alert">{error}</p>}
-      <span className="osmo-approval-hint">{kind === "handoff" ? "The task carries on by itself once you're through." : "Or answer out loud"}</span>
+      <span className="osmo-approval-hint">{handoff ? "The task carries on by itself once you're through." : "Or answer out loud"}</span>
     </div>
   );
 }

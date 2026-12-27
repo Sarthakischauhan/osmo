@@ -17,7 +17,8 @@ from test_agents import ScriptedAgent, Step, start_agent, told
 from test_browser import browser_client, dead_pid, next_event, open_step, until_run, user_sends
 from test_session import answer, call, say, tool_output
 
-from osmo_server.agent.approvals import APPROVAL_REQUIRED, APPROVAL_RESOLVED, ApprovalAddon, ApprovalBroker
+from osmo_server.agent.approvals import ApprovalAddon
+from osmo_server.agent.inputs import INPUT_REQUESTED, INPUT_RESOLVED, InputDesk, Reply
 from osmo_server.browser.chrome import OWNER_FILE, find_chrome, reap_stale
 from osmo_server.browser.guard import DomainRules
 from osmo_server.browser.sessions import RUN_BROWSER, BrowserSessions
@@ -241,16 +242,16 @@ class Emitted:
         self.events.append((kind, payload))
 
 
-async def approval_for(addon: ApprovalAddon, broker: ApprovalBroker, tool: str, approve: bool | None) -> tuple[str | None, list[str]]:
+async def approval_for(addon: ApprovalAddon, desk: InputDesk, tool: str, approve: bool | None) -> tuple[str | None, list[str]]:
     emitted = Emitted()
     gate = asyncio.create_task(addon.before_tool(tool_name=tool, arguments={"ref": 3, "target": "Buy"}, emit=emitted))
     for _ in range(100):
-        if broker.pending or gate.done():
+        if desk.waiting or gate.done():
             break
         await asyncio.sleep(0.01)
-    if broker.pending:
+    if desk.waiting:
         assert approve is not None, f"{tool} asked for approval"
-        broker.resolve(next(iter(broker.pending)), approve)
+        desk.reply(next(iter(desk.waiting)), Reply("approved" if approve else "denied"))
     return await gate, [kind for kind, _ in emitted.events]
 
 
@@ -258,27 +259,27 @@ async def test_site_rules_let_actions_through_or_make_them_ask(chrome: FakeChrom
     rules = DomainRules.parse("shop.test=allow,news.test=ask,bank.test=deny")
     sessions = BrowserSessions(str(chrome.executable), WidgetBoard(), rules=rules)
     session = await sessions.open("thread-rules")
-    broker = ApprovalBroker()
+    desk = InputDesk()
     risky = frozenset({"browser_click", "vault_write"})
-    addon = ApprovalAddon(broker, "run-1", risky, policy=BrowserApprovalPolicy(sessions, "thread-rules"))
+    addon = ApprovalAddon(desk, "run-1", risky, policy=BrowserApprovalPolicy(sessions, "thread-rules"))
 
     await session.patch({"url": "https://www.shop.test/cart"})
-    assert await approval_for(addon, broker, "browser_click", None) == (None, [])
-    denied, kinds = await approval_for(addon, broker, "vault_write", False)
-    assert "did not approve" in str(denied) and kinds == [APPROVAL_REQUIRED, APPROVAL_RESOLVED]
+    assert await approval_for(addon, desk, "browser_click", None) == (None, [])
+    denied, kinds = await approval_for(addon, desk, "vault_write", False)
+    assert "did not approve" in str(denied) and kinds == [INPUT_REQUESTED, INPUT_RESOLVED]
 
     await session.patch({"url": "https://news.test/"})
-    assert await approval_for(addon, broker, "browser_press", True) == (None, [APPROVAL_REQUIRED, APPROVAL_RESOLVED])
+    assert await approval_for(addon, desk, "browser_press", True) == (None, [INPUT_REQUESTED, INPUT_RESOLVED])
 
     await session.patch({"url": "https://bank.test/"})
-    assert await approval_for(addon, broker, "browser_click", None) == (None, [])
+    assert await approval_for(addon, desk, "browser_click", None) == (None, [])
     await session.patch({"url": "https://other.test/"})
-    assert (await approval_for(addon, broker, "browser_press", None))[1] == []
-    assert (await approval_for(addon, broker, "browser_click", True))[1] == [APPROVAL_REQUIRED, APPROVAL_RESOLVED]
+    assert (await approval_for(addon, desk, "browser_press", None))[1] == []
+    assert (await approval_for(addon, desk, "browser_click", True))[1] == [INPUT_REQUESTED, INPUT_RESOLVED]
 
-    other = ApprovalAddon(broker, "run-2", risky, policy=BrowserApprovalPolicy(sessions, "thread-none"))
-    assert (await approval_for(other, broker, "browser_click", True))[1] == [APPROVAL_REQUIRED, APPROVAL_RESOLVED]
-    assert await approval_for(addon, broker, "browser_read", None) == (None, [])
+    other = ApprovalAddon(desk, "run-2", risky, policy=BrowserApprovalPolicy(sessions, "thread-none"))
+    assert (await approval_for(other, desk, "browser_click", True))[1] == [INPUT_REQUESTED, INPUT_RESOLVED]
+    assert await approval_for(addon, desk, "browser_read", None) == (None, [])
     await sessions.close_all()
 
 
@@ -287,7 +288,7 @@ def test_an_allowed_site_skips_the_approval_prompt_in_a_real_run(grok: FakeGrok,
     with browser_client(grok, agent, chrome, rules=DomainRules.parse("shop.test=allow")) as client, client.websocket_connect("/ws") as ws:
         start_agent(ws, grok, "buy boots")
         events = until_run(ws, "completed")
-        assert "approval.request" not in {event["type"] for event in events}
+        assert "input.requested" not in {event["type"] for event in events}
         assert [p["type"] for p in chrome.params("Input.dispatchMouseEvent")] == ["mousePressed", "mouseReleased"]
         assert any(e["type"] == "widget.update" and e["patch"].get("rule") == "allow" for e in events)
 

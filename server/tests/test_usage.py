@@ -9,7 +9,7 @@ from pathlib import Path
 from conftest import FakeGrok, make_client, xai_key_store
 from core_ai.voice import ResponseDone
 from core_harness import ControlPlaneEvent
-from test_agent_phases import runs_with_observer
+from test_agent_phases import a_run
 from test_session import next_event, say
 
 from osmo_server.observability import AgentUsagePayload, agent_usage, voice_usage
@@ -57,12 +57,12 @@ def test_a_voice_response_is_counted_but_never_priced() -> None:
 
 
 async def test_an_agent_usage_event_is_stored_and_shown_on_its_thread() -> None:
-    runs, observer = runs_with_observer()
+    runs, watcher = a_run()
     payload = {"turn": 1, "prompt_tokens": 900, "completion_tokens": 100, "reasoning_tokens": 0, "total_tokens": 1000, "model_id": "grok:grok-4.7", "session_cost": 0.0024}
     await runs.on_event("r1", ControlPlaneEvent(event_type="usage", payload=payload, run_id="r1", session_id="s1", sequence=1))
     [stored] = runs.storage.usage_since(0)
-    assert (stored.threadId, stored.runId, stored.inputTokens, stored.costUsd) == ("t1", "r1", 900, 0.0024)
-    assert observer.shown == [UsageEvent(usage=stored)]
+    assert (stored.threadId, stored.runId, stored.inputTokens, stored.costUsd) == (runs.runs["r1"].threadId, "r1", 900, 0.0024)
+    assert watcher.shown == [UsageEvent(usage=stored)]
 
 
 def test_the_usage_endpoint_filters_by_range_and_thread(tmp_path: Path) -> None:

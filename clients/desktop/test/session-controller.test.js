@@ -186,8 +186,15 @@ test('interrupt and widget actions flush playback and reach Symphony', async () 
   controller.interrupt();
   controller.send({ type: 'widget.action', id: 'w', action: 'go' });
   controller.send({ type: 'browser.close', id: 'b' });
-  assert.deepEqual(sockets[0].sentJson().slice(1), [{ type: 'interrupt' }, { type: 'widget.action', id: 'w', action: 'go' }, { type: 'browser.close', id: 'b' }]);
+  assert.deepEqual(sockets[0].sentJson().slice(1), [{ type: 'interrupt', by: 'tap' }, { type: 'widget.action', id: 'w', action: 'go' }, { type: 'browser.close', id: 'b' }]);
   assert.deepEqual(log.audio, ['start', 'flush', 'flush']);
+});
+
+test('a barge-in the echo guard heard says it was the voice, and leaves playback to the audio renderer', async () => {
+  const { controller, sockets, log } = await connected();
+  controller.bargedIn();
+  assert.deepEqual(sockets[0].sentJson().at(-1), { type: 'interrupt', by: 'voice' });
+  assert.deepEqual(log.audio, ['start']);
 });
 
 test('end tells Symphony, stops audio, closes the socket and revokes computer support', async () => {

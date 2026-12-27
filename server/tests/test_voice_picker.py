@@ -14,7 +14,7 @@ from conftest import FakeGrok, xai_key_store
 from core_ai import ModelRegistry
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
-from test_session import heard, next_event, say, start
+from test_session import heard, next_event, say, start, wait_listening
 
 import osmo_server.voice.bridge as voice_bridge
 from osmo_server.providers.credentials import CredentialStore, ModelAccess
@@ -153,7 +153,7 @@ def test_picker_model_switch_waits_for_the_in_flight_response_then_listens(clien
         with pytest.raises(queue.Empty):
             grok.paths.get(timeout=0.4)
         grok.send({"type": "response.done", "response": {"id": "r1"}})
-        assert next_event(ws, "state")["state"] == "listening"
+        wait_listening(ws)
         assert grok.paths.get(timeout=5).endswith("model=grok-voice-3.0")
         assert next_event(ws, "voice.configured")["selection"]["model"] == "grok-voice-3.0"
 

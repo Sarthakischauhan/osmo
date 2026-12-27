@@ -540,11 +540,8 @@ button.osmo-list-row { cursor: pointer; }
 .agent-run-result[open] summary svg { transform: rotate(180deg); }
 .agent-run-result p { padding-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 20px; }
 .agent-workbench-actions { display: flex; gap: 16px; margin-top: 10px; }
-.agent-workbench-actions button, .agent-workbench-approval button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--fg-tertiary); font-size: 11px; cursor: pointer; }
-.agent-workbench-actions button:hover, .agent-workbench-approval button:hover { color: var(--foreground); }
-.agent-workbench-approval { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
-.agent-workbench-approval p { margin: 6px 0; }
-.agent-workbench-approval button { margin-right: 14px; }
+.agent-workbench-actions button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--fg-tertiary); font-size: 11px; cursor: pointer; }
+.agent-workbench-actions button:hover { color: var(--foreground); }
 .agent-workbench-error { margin-top: 12px; font-size: 12px; }
 @media (max-width: 600px) { .agent-workbench-inner { width: calc(100% - 32px); padding-top: 36px; } }
 
@@ -807,6 +804,33 @@ html.osmo-overlay-window, html.osmo-overlay-window body, html.osmo-overlay-windo
 .osmo-agent-send button { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--radius, 3px); background: var(--foreground); color: var(--background); cursor: pointer; }
 .osmo-agent-send button:disabled { opacity: .35; cursor: default; }
 .osmo-agent-send-error, .osmo-agent-send-sent { flex-basis: 100%; font-size: 12px; color: var(--fg-tertiary); }
+
+/* The box a secret is typed into (components/SecretPrompt.tsx). */
+.osmo-secret { display: grid; gap: 8px; }
+.osmo-secret .osmo-approval-title { margin: 0; }
+.osmo-secret-reason { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.osmo-secret-row { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius, 3px); background: var(--background); color: var(--muted-foreground); }
+.osmo-secret-row:focus-within { outline: 1px solid var(--foreground); outline-offset: -1px; }
+.osmo-secret-row input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--foreground); font: 13px var(--font-mono); }
+.osmo-secret-remember { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+.osmo-secret .osmo-approval-hint { margin: 0; line-height: 16px; }
+
+/* Steering: the line above the dock while a task works (components/SteerLine.tsx), and the notes it took in the chat. */
+.osmo-steer { position: relative; z-index: 3; display: grid; gap: 6px; width: min(560px, calc(100% - 32px)); margin: 0 auto 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius, 3px); background: var(--background); }
+.osmo-steer-now { display: flex; align-items: center; gap: 8px; margin: 0; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--muted-foreground); white-space: nowrap; text-overflow: ellipsis; }
+.osmo-steer-row { display: flex; align-items: center; gap: 6px; }
+.osmo-steer-row input { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; outline: none; background: none; color: var(--foreground); font-size: 13px; }
+.osmo-steer-after { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius, 3px); background: none; color: var(--muted-foreground); font-size: 11px; cursor: pointer; }
+.osmo-steer-after[aria-pressed="true"] { border-color: var(--foreground); color: var(--foreground); }
+.osmo-steer-send { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius, 3px); background: var(--foreground); color: var(--background); cursor: pointer; }
+.osmo-steer-send:disabled { opacity: .35; cursor: default; }
+.osmo-steer-turn { display: grid; justify-items: end; gap: 4px; }
+.osmo-steer-state, .osmo-steered { margin: 0; font-size: 11px; line-height: 16px; color: var(--fg-tertiary); }
+.osmo-cut-off { margin: 2px 0 0; font-size: 11px; line-height: 16px; color: var(--fg-tertiary); }
+.osmo-run-result { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--fg-tertiary); }
+.osmo-run-result summary { cursor: pointer; }
+.osmo-run-result p { margin: 4px 0 0; font-size: 13px; line-height: 20px; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble[data-tapped] { background: none; border: 1px solid var(--border); }
 
 /* The agent browser's tabs (once there are two) and a dialog that holds the page. */
 .osmo-browser-tabs { display: flex; gap: 2px; margin: 0; padding: 4px 8px 0; overflow-x: auto; list-style: none; scrollbar-width: none; border-bottom: 1px solid var(--border); }

@@ -13,10 +13,10 @@ from dotenv import load_dotenv
 os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 import httpx
-import uvicorn
 
 from osmo_server.app import create_app
 from osmo_server.local_access import read_app_token
+from osmo_server.serve import OsmoServer
 from osmo_server.settings import Settings
 
 
@@ -29,7 +29,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = replace(Settings.from_env(), app_token=read_app_token())
     app = create_app(settings, http_client=httpx.AsyncClient(timeout=10))
-    uvicorn.run(app, host=args.host, port=args.port)
+    OsmoServer(app, host=args.host, port=args.port).run()
 
 
 if __name__ == "__main__":

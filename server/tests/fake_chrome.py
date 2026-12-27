@@ -23,7 +23,7 @@ from websockets.exceptions import ConnectionClosed
 import osmo_server.browser.guard as browser_guard
 from osmo_server.browser.sessions import BrowserSessions
 from osmo_server.browser.tools import browser_tools
-from osmo_server.protocol import ServerEvent, WidgetUpdate
+from osmo_server.protocol import StreamEvent, WidgetUpdate
 from osmo_server.widgets import WidgetBoard
 
 FRAMES = ["/9j/AAAA", "/9j/BBBB", "/9j/CCCC"]
@@ -285,9 +285,9 @@ class FakeChrome:
 class Shown:
 
     def __init__(self) -> None:
-        self.events: list[tuple[str, ServerEvent]] = []
+        self.events: list[tuple[str, StreamEvent]] = []
 
-    async def show(self, thread_id: str, event: ServerEvent) -> None:
+    async def show(self, thread_id: str, event: StreamEvent) -> None:
         self.events.append((thread_id, event))
 
     def updates(self) -> list[dict[str, Any]]:

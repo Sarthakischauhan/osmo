@@ -249,12 +249,12 @@ def voice_write(client: TestClient, grok: FakeGrok, approve: bool) -> tuple[dict
         start(ws, grok)
         say(grok, "add milk to my groceries")
         call(grok, "vault_write", {"path": "groceries.md", "text": "Milk", "mode": "append"}, "c1")
-        request = next_event(ws, "approval.request")
+        request = next_event(ws, "input.requested")
         assert request["runId"] == "voice" and request["tool"] == "vault_write"
-        assert request["summary"] == "Adding to groceries.md"
-        assert client.post(f"/api/approvals/{request['approvalId']}", json={"approved": approve}).status_code == 204
-        resolved = next_event(ws, "approval.resolved")
-        assert resolved["approved"] is approve
+        assert request["prompt"] == "Adding to groceries.md"
+        assert client.post(f"/api/inputs/{request['requestId']}", json={"approved": approve}).status_code == 204
+        resolved = next_event(ws, "input.resolved")
+        assert resolved["outcome"] == ("approved" if approve else "denied")
         return tool_output(grok), request
 
 
@@ -280,8 +280,8 @@ def test_the_approval_card_shows_every_argument_and_their_digest(grok: FakeGrok,
             start(ws, grok)
             say(grok, "add milk to my groceries")
             call(grok, "vault_write", {"path": "groceries.md", "text": text, "mode": "append"}, "c1")
-            request = next_event(ws, "approval.request")
-            assert client.post(f"/api/approvals/{request['approvalId']}", json={"approved": False}).status_code == 204
+            request = next_event(ws, "input.requested")
+            assert client.post(f"/api/inputs/{request['requestId']}", json={"approved": False}).status_code == 204
     assert json.loads(request["arguments"]) == {"path": "groceries.md", "text": text, "mode": "append"}
     assert request["digest"] == hashlib.sha256(request["arguments"].encode()).hexdigest()
 

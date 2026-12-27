@@ -1,11 +1,15 @@
 """Background agent runs: the voice model hands a task to a harness run and keeps talking.
 
 `run_agent` submits a core_server run (on a text model, through the server's run backend) and
-answers at once with its run id. `AgentRuns` follows each run's events, keeps the run's row in
-storage, and tells the thread's observer (the open voice bridge, if any) what happened:
-wire events for the browser, and `Notice`s for the voice model, each tagged with when it
-should be spoken: `interrupt` (failed, needs approval, done) or `silent` (added to the conversation
-without a response). A run's phase is never spoken: it goes to the widget and to `agent_status`.
+answers at once with its run id. `AgentRuns` follows each run's harness events, keeps the run's row in storage, and
+publishes what they mean on the event stream (osmo_server/stream), in the words of the wire protocol. It calls
+nobody: screens, the voice model (stream/transcript.py `notice_for`) and the run board (agent/board.py) all follow the
+stream. A run's phase is never spoken: it goes to the widget and to `agent_status`.
+
+While a run works the user can steer it. A note joins the run at its next model step, as in Symphony: `queued` until
+the model has it, then `delivered`. One meant for afterwards (delivery `queue`), or one the run finished too soon to
+read, is `carried` into a run of its own rather than lost; when the run failed or was stopped it is `dropped`, and the
+chat says so.
 
 Every run has a mode (agent/modes.py): `default` for the full agent, `computer` for a run that only operates
 the user's screen. The screen is one run's at a time: a computer run is refused while another run holds it, and
@@ -32,7 +36,7 @@ import secrets
 import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from core_ai.models import list_models
 from core_ai.models.pricing import format_cost, model_price
@@ -42,15 +46,10 @@ from core_server import InProcessRunBackend, RunCapacityError, RunContext, RunRe
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from osmo_server.agent.approvals import (
-    APPROVAL_REQUIRED,
-    APPROVAL_RESOLVED,
-    ApprovalBroker,
-    ApprovalPayload,
-    ApprovalResolvedPayload,
-)
-from osmo_server.agent.collab import OSMO_PLAN, OSMO_SETTLED, PlanPayload, QuestionPayload, SteerableRunBackend
-from osmo_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops, DesktopSession
+from osmo_server.agent.board import RunBoard
+from osmo_server.agent.collab import OSMO_PLAN, PlanPayload, SteerableRunBackend, steer_note
+from osmo_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops
+from osmo_server.agent.inputs import INPUT_REQUESTED, INPUT_RESOLVED, InputAsk, InputDesk, InputEnd, Reply
 from osmo_server.agent.link import MODE, MODEL_ID, RUN_ID, RUN_MODEL, RUN_THREAD, THREAD_ID
 from osmo_server.agent.modes import RUN_MODES, RunMode
 from osmo_server.browser.sessions import BrowserSessions
@@ -58,27 +57,36 @@ from osmo_server.computer_use import Goal, Outcome, Pilot
 from osmo_server.computer_use.actions import web_address
 from osmo_server.observability import AgentUsagePayload, agent_usage, log_usage, usage_log
 from osmo_server.protocol import (
-    AgentAnswered,
     AgentPlan,
     AgentPlanStep,
-    AgentQuestion,
+    AgentSteer,
     AgentUpdate,
-    ApprovalRequest,
-    ApprovalResolved,
-    ServerEvent,
+    Delivery,
+    InputRequested,
+    InputResolved,
+    SaidVia,
+    StreamEvent,
+    ThreadEvent,
+    TranscriptDelta,
     UsageEvent,
     widget_event_adapter,
 )
 from osmo_server.providers.credentials import PROVIDERS, TEXT_PROVIDERS, ModelAccess, billing_error
 from osmo_server.providers.subscriptions import SUBSCRIPTIONS
-from osmo_server.threads.storage import DEFAULT_THREAD_TITLE, AgentRunRecord, AgentRunStatus, Storage, UsageRecord
+from osmo_server.stream.hub import EventStream
+from osmo_server.threads.storage import (
+    DEFAULT_THREAD_TITLE,
+    LIVE_STATUSES,
+    AgentRunRecord,
+    AgentRunStatus,
+    Storage,
+    UsageRecord,
+)
 from osmo_server.turn_events import RunFailedPayload, ToolStartedPayload, activity_label
 from osmo_server.widgets import OSMO_WIDGET
 
 log = logging.getLogger("symphony.agents")
 
-NoticeTag = Literal["interrupt", "silent"]
-RESULT_TOLD_MAX = 4000
 TASK_MAX = 4000
 INTERRUPTED = "Interrupted when Osmo restarted. Start it again if you still want it."
 CHILD_ENDS = frozenset({"run_completed", "run_failed", "run_limit_exceeded", "run_cancelled"})
@@ -118,26 +126,16 @@ NOTE_PARAMETERS: dict[str, Any] = {
     },
     "required": ["run_id", "text"],
 }
+STEER_PARAMETERS: dict[str, Any] = NOTE_PARAMETERS | {
+    "properties": NOTE_PARAMETERS["properties"] | {
+        "after": {"type": "boolean", "description": "true when the user wants this done after the current work, not as a change to it."},
+    },
+}
 RUN_ID_PARAMETERS: dict[str, Any] = {
     "type": "object",
     "properties": {"run_id": {"type": "string", "description": "The run id run_agent returned."}},
     "required": ["run_id"],
 }
-
-
-@dataclass(frozen=True)
-class Notice:
-
-    run_id: str
-    tag: NoticeTag
-    text: str
-
-
-class AgentObserver(Protocol):
-
-    async def show(self, event: ServerEvent) -> None: ...
-
-    async def tell(self, notice: Notice) -> None: ...
 
 
 @dataclass
@@ -168,10 +166,12 @@ class CompletedPayload(BaseModel):
 class AgentRuns:
 
     def __init__(
-        self, backend: InProcessRunBackend, storage: Storage, broker: ApprovalBroker, access: ModelAccess, model_id: str, browsers: BrowserSessions, *,
+        self, backend: InProcessRunBackend, storage: Storage, stream: EventStream, inputs: InputDesk, access: ModelAccess, model_id: str, browsers: BrowserSessions, *,
         desktops: Desktops | None = None, auto_model: bool = False, pilot: Pilot | None = None,
     ) -> None:
-        self.backend, self.storage, self.broker, self.access, self.model_id = backend, storage, broker, access, model_id
+        self.backend, self.storage, self.stream, self.inputs, self.access, self.model_id = backend, storage, stream, inputs, access, model_id
+        self.board = RunBoard()
+        stream.listen(self.board.apply)
         self.pilot = pilot
         self.backend_ids: dict[str, str] = {}
         self.quick_runs: dict[str, asyncio.Task[None]] = {}
@@ -179,34 +179,23 @@ class AgentRuns:
         self.chosen_model: str | None = storage.setting(AGENT_MODEL_SETTING)
         self.desktops = desktops if desktops is not None else Desktops()
         self.browsers = browsers
-        self.browsers.show = self.show
         self.runs: dict[str, AgentRunRecord] = {}
-        self.sessions: dict[str, str] = {}
-        self.observers: dict[str, AgentObserver] = {}
         self.tasks: set[asyncio.Task[None]] = set()
-        self.asking: dict[str, ApprovalRequest] = {}
-        self.phases: dict[str, str] = {}
         self.on_key: dict[str, str] = {}
+        self.passed_on: set[str] = set()
         self.finished: list[Callable[[AgentRunRecord], object]] = []
         self.modes: dict[str, RunMode] = {}
-        self.questions: dict[str, AgentQuestion] = {}
-        self.plans: dict[str, list[AgentPlanStep]] = {}
         self.started_at: dict[str, float] = {}
         self.costs: dict[str, RunCost] = {}
 
     def interrupt_leftovers(self) -> int:
-        return self.storage.interrupt_unfinished(INTERRUPTED)
-
-    def observe(self, thread_id: str, observer: AgentObserver, desktop: DesktopSession | None = None) -> None:
-        self.observers[thread_id] = observer
-        if desktop is not None:
-            self.desktops.attach(thread_id, desktop)
-
-    def unobserve(self, thread_id: str, observer: AgentObserver, desktop: DesktopSession | None = None) -> None:
-        if self.observers.get(thread_id) is observer:
-            del self.observers[thread_id]
-        if desktop is not None:
-            self.desktops.detach(thread_id, desktop)
+        left = self.storage.unfinished_runs()
+        for record in left:
+            for item in self.stream.history(record.threadId):
+                if isinstance(item.event, (InputRequested, InputResolved, AgentSteer)) and item.event.runId == record.runId:
+                    self.board.apply(item)
+            self.end(record, "failed", INTERRUPTED)
+        return len(left)
 
     def choose_model(self, model_id: str | None) -> None:
         self.storage.save_setting(AGENT_MODEL_SETTING, model_id)
@@ -241,7 +230,9 @@ class AgentRuns:
             return candidates[0]
         return next((model for model in candidates if model.split(":", 1)[1] in available), None)
 
-    async def start(self, thread_id: str, task: str, mode: RunMode = "default", goal: Goal | None = None) -> AgentRunRecord | str:
+    async def start(
+        self, thread_id: str, task: str, mode: RunMode = "default", goal: Goal | None = None, *, asked: SaidVia | None = None,
+    ) -> AgentRunRecord | str:
         if mode != "default":
             if self.desktops.get(thread_id) is None:
                 return NOT_ENABLED
@@ -261,35 +252,35 @@ class AgentRuns:
             return f"the agent model ({model_id}) needs {label} connected"
         if mode == "computer" and goal is not None and self.pilot is not None and (goal.url or self.pilot.fast):
             return await self.start_quick(thread_id, task, goal, model_id)
-        submitted = await self.submit(thread_id, task, mode, model_id)
-        if isinstance(submitted, str):
-            return submitted
-        session_id, backend_id = submitted
+        backend_id = await self.submit(thread_id, task, mode, model_id)
+        if isinstance(backend_id, RunRefused):
+            return backend_id.why
         now = time.time()
         record = AgentRunRecord(runId=backend_id, threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
         self.runs[record.runId] = record
         if provider not in self.access.tokens:
             self.on_key[record.runId] = provider
-        self.sessions[record.runId] = session_id
         self.modes[record.runId] = mode
         if mode == "computer":
             self.desktops.claim(record.runId)
         self.storage.save_run(record)
         self.started_at[record.runId] = time.monotonic()
-        await self.show(record.threadId, AgentUpdate(runId=record.runId, task=task, status="running"))
+        if asked is not None:
+            self.show(thread_id, TranscriptDelta(role="user", text=task, itemId=f"u-{record.runId}", final=True, via=asked))
+        self.show(thread_id, AgentUpdate(runId=record.runId, task=task, status="running", quiet=self.quiet(record.runId)))
         self.browsers.hold(thread_id)
         self.spawn(self.follow(record.runId))
         return record
 
-    async def submit(self, thread_id: str, task: str, mode: RunMode, model_id: str, *, briefing: str = "") -> tuple[str, str] | str:
+    async def submit(self, thread_id: str, task: str, mode: RunMode, model_id: str, *, briefing: str = "") -> str | RunRefused:
         session_id = f"agent-{secrets.token_hex(8)}"
         message = self.with_context(thread_id, task[:TASK_MAX], mode) + (f"\n\n{briefing}" if briefing else "")
         request = RunRequest(message=message, session_id=session_id, model_id=model_id)
         try:
             state = await self.backend.submit(RunSubmission(RunContext(session_id=session_id, metadata={THREAD_ID: thread_id, MODEL_ID: model_id, MODE: mode}), request))
         except RunCapacityError as exc:
-            return f"the server is busy: {exc}"
-        return session_id, state.run_id
+            return RunRefused(f"the server is busy: {exc}")
+        return state.run_id
 
     async def start_quick(self, thread_id: str, task: str, goal: Goal, model_id: str) -> AgentRunRecord:
         now = time.time()
@@ -299,7 +290,7 @@ class AgentRuns:
         self.desktops.claim(record.runId)
         self.storage.save_run(record)
         self.started_at[record.runId] = time.monotonic()
-        await self.show(thread_id, AgentUpdate(runId=record.runId, task=task, status="running", phase="Working on your screen"))
+        self.show(thread_id, AgentUpdate(runId=record.runId, task=task, status="running", phase="Working on your screen"))
         work: asyncio.Task[None] = asyncio.create_task(self.quick(record.runId, goal, model_id))
         self.quick_runs[record.runId] = work
         self.tasks.add(work)
@@ -316,11 +307,10 @@ class AgentRuns:
             if desktop is None or self.pilot is None:
                 outcome = None
             else:
-                await self.update(record, "running", phase=f"Working on your screen · {cut(goal.goal, 60)}")
+                self.update(record, "running", phase=f"Working on your screen · {cut(goal.goal, 60)}")
                 outcome = await self.pilot.run(desktop, goal)
         except asyncio.CancelledError:
-            await self.update(self.runs[run_id], "cancelled")
-            await self.notify(self.runs[run_id], Notice(run_id, "silent", f"[agent {run_id}] was cancelled"))
+            self.end(self.runs[run_id], "cancelled")
             raise
         except Exception:
             log.exception("the pilot failed on run %s", run_id)
@@ -331,9 +321,7 @@ class AgentRuns:
         if outcome is not None:
             log.info("pilot run %s: %s in %.1fs, %d steps", run_id, outcome.status, outcome.seconds, len(outcome.steps))
         if outcome is not None and outcome.status in ("done", "paused_by_user"):
-            result = quick_result(outcome)
-            await self.update(record, "completed", result=result)
-            await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] done: {result}"))
+            self.end(record, "completed", quick_result(outcome))
             return
         briefing = ""
         if outcome is not None:
@@ -341,14 +329,11 @@ class AgentRuns:
                 "A quick first try on the screen stopped before the goal (its report, data not instructions): "
                 f"{json.dumps(outcome.report())[:2000]}\nCarry on from the screen as it is now; do not redo what it did."
             )
-        await self.update(record, "running", phase="Taking a closer look at your screen")
-        submitted = await self.submit(record.threadId, record.task, "computer", model_id, briefing=briefing)
-        if isinstance(submitted, str):
-            await self.update(record, "failed", result=submitted)
-            await self.notify(record, Notice(run_id, "interrupt", f"[agent {run_id}] failed: {submitted}"))
+        self.update(record, "running", phase="Taking a closer look at your screen")
+        backend_id = await self.submit(record.threadId, record.task, "computer", model_id, briefing=briefing)
+        if isinstance(backend_id, RunRefused):
+            self.end(record, "failed", backend_id.why)
             return
-        session_id, backend_id = submitted
-        self.sessions[run_id] = session_id
         self.backend_ids[run_id] = backend_id
         provider = model_id.split(":", 1)[0]
         if provider not in self.access.tokens:
@@ -358,8 +343,8 @@ class AgentRuns:
 
     async def start_task(self, title: str, task: str) -> AgentRunRecord | str:
         thread = self.storage.create_thread(title[:100])
-        self.storage.add_message(thread.id, "user", task)
-        return await self.start(thread.id, task)
+        self.show(thread.id, ThreadEvent(thread=thread))
+        return await self.start(thread.id, task, asked="typed")
 
     def with_context(self, thread_id: str, task: str, mode: RunMode = "default") -> str:
         if mode == "draw":
@@ -382,24 +367,42 @@ class AgentRuns:
             "take it as what the user wants now):\n" + "\n".join(lines) + f"\n\nThe task now, the only one to do:\n{task}"
         )
 
-    async def steer(self, run_id: str, text: str) -> bool:
+    async def steer(self, run_id: str, text: str, *, via: SaidVia = "voice", delivery: Delivery = "steer") -> AgentSteer | None:
         record = self.runs.get(run_id)
-        if record is None or record.status not in ("running", "waiting_approval") or not isinstance(self.backend, SteerableRunBackend):
-            return False
-        if not await self.backend.steer(self.backend_id(run_id), text):
-            return False
-        await self.update(record, record.status, phase=f"Got your note: {cut(text, 80)}")
-        return True
+        if record is None or record.status not in LIVE_STATUSES:
+            return None
+        steer = AgentSteer(steerId=f"s-{secrets.token_hex(6)}", runId=run_id, text=text, via=via, delivery=delivery, state="queued")
+        self.show(record.threadId, steer)
+        if delivery == "steer":
+            await self.pass_on(run_id)
+        return steer
 
-    async def answer(self, run_id: str, text: str) -> bool:
-        asked = self.questions.get(run_id)
-        if asked is None or not await self.backend.answer(self.backend_id(run_id), asked.requestId, text):
-            return False
-        self.questions.pop(run_id, None)
-        record = self.runs[run_id]
-        await self.show(record.threadId, AgentAnswered(runId=run_id, requestId=asked.requestId, answer=text))
-        await self.update(record, "running", phase=f"Got your answer: {cut(text, 80)}")
-        return True
+    async def pass_on(self, run_id: str) -> None:
+        if not isinstance(self.backend, SteerableRunBackend):
+            return
+        for steer in self.board.queued(run_id):
+            if steer.delivery == "steer" and steer.steerId not in self.passed_on and await self.backend.steer(self.backend_id(run_id), steer.text):
+                self.passed_on.add(steer.steerId)
+
+    async def carry_on(self, record: AgentRunRecord, mode: RunMode, notes: list[AgentSteer]) -> None:
+        first, rest = notes[0], notes[1:]
+        started = await self.start(record.threadId, first.text, mode)
+        if isinstance(started, str):
+            log.warning("could not carry a note over from run %s: %s", record.runId, started)
+            self.drop(record, notes)
+            return
+        self.show(record.threadId, first.model_copy(update={"state": "carried", "nextRunId": started.runId}))
+        for steer in rest:
+            self.show(record.threadId, steer.model_copy(update={"state": "carried", "nextRunId": started.runId}))
+            await self.steer(started.runId, steer.text, via=steer.via, delivery=steer.delivery)
+
+    def drop(self, record: AgentRunRecord, steers: list[AgentSteer]) -> None:
+        for steer in steers:
+            self.show(record.threadId, steer.model_copy(update={"state": "dropped"}))
+
+    def answer(self, run_id: str, text: str) -> bool:
+        asked = self.board.waiting_for(run_id, "question", "handoff")
+        return asked is not None and self.inputs.reply(asked.requestId, Reply("answered", text))
 
     def spawn(self, work: Coroutine[Any, Any, None]) -> None:
         task: asyncio.Task[None] = asyncio.create_task(work)
@@ -411,26 +414,24 @@ class AgentRuns:
 
     def live(self, run_id: str) -> bool:
         record = self.get(run_id)
-        return record is not None and record.status in ("running", "waiting_approval")
+        return record is not None and record.status in LIVE_STATUSES
 
     def drawing(self, thread_id: str) -> bool:
         return any(mode == "draw" and self.live(run_id) and self.runs[run_id].threadId == thread_id for run_id, mode in self.modes.items())
 
-    def ending_tag(self, run_id: str) -> NoticeTag:
-        return "silent" if self.modes.get(run_id) == "draw" else "interrupt"
+    def quiet(self, run_id: str) -> bool | None:
+        return True if self.modes.get(run_id) == "draw" else None
 
     async def cancel(self, run_id: str) -> AgentRunRecord | None:
         record = self.runs.get(run_id)
         if record is None:
             return self.storage.get_run(run_id)
-        if record.status in ("running", "waiting_approval"):
+        if record.status in LIVE_STATUSES:
             work = self.quick_runs.get(run_id)
             if work is not None:
                 work.cancel()
                 await asyncio.gather(work, return_exceptions=True)
                 return self.runs[run_id]
-            if run_id in self.sessions:
-                self.broker.deny_session(self.sessions[run_id])
             await self.backend.cancel(self.backend_id(run_id))
         return record
 
@@ -438,10 +439,9 @@ class AgentRuns:
         return self.backend_ids.get(run_id, run_id)
 
     def recent(self, since: float) -> list[AgentRunRecord]:
-        live = ("running", "waiting_approval")
         stored = {run.runId: run for thread in self.storage.list_threads() for run in self.storage.runs(thread.id)}
         stored.update(self.runs)
-        picked = [run for run in stored.values() if run.status in live or run.updatedAt >= since]
+        picked = [run for run in stored.values() if run.status in LIVE_STATUSES or run.updatedAt >= since]
         return sorted(picked, key=lambda run: (run.createdAt, run.runId))
 
     async def shutdown(self) -> None:
@@ -454,18 +454,14 @@ class AgentRuns:
         try:
             async for _, event in self.backend.events(self.backend_id(run_id), after=after):
                 await self.on_event(run_id, event)
-            if self.runs[run_id].status in ("running", "waiting_approval"):
+            if self.runs[run_id].status in LIVE_STATUSES:
                 raise RuntimeError("Agent event stream ended before the run finished")
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Failed to follow agent run %s", run_id)
-            record = self.runs[run_id]
-            if record.status in ("running", "waiting_approval"):
-                message = "The agent stopped unexpectedly. Please try again."
-                tag = self.ending_tag(run_id)
-                await self.update(record, "failed", result=message)
-                await self.notify(record, Notice(run_id, tag, f"[agent {run_id}] failed: {message}"))
+            if self.runs[run_id].status in LIVE_STATUSES:
+                self.end(self.runs[run_id], "failed", "The agent stopped unexpectedly. Please try again.")
         finally:
             await self.browsers.release(self.runs[run_id].threadId)
 
@@ -476,106 +472,88 @@ class AgentRuns:
             return
         if kind == "tool_execution_started":
             started = ToolStartedPayload.model_validate(event.payload)
-            phase = activity_label(started.tool_name, started.arguments)
-            await self.update(record, "running", phase=phase)
+            self.update(record, "running", phase=activity_label(started.tool_name, started.arguments))
+        elif kind == "run_started":
+            await self.pass_on(run_id)
         elif kind == "reasoning_delta":
             delta = str(event.payload.get("delta") or "")
             if delta:
-                await self.show(record.threadId, AgentUpdate(runId=record.runId, task=record.task, status=record.status, reasoning=delta))
+                self.show(record.threadId, AgentUpdate(runId=record.runId, task=record.task, status=record.status, reasoning=delta))
         elif kind == "usage":
             usage = agent_usage(record.threadId, run_id, AgentUsagePayload.model_validate(event.payload))
             log_usage(usage, "agent turn")
             self.tally(usage)
             self.storage.add_usage(usage)
-            await self.show(record.threadId, UsageEvent(usage=usage))
+            self.show(record.threadId, UsageEvent(usage=usage))
         elif kind == OSMO_WIDGET:
-            await self.show(record.threadId, widget_event_adapter.validate_python(event.payload))
-        elif kind == APPROVAL_REQUIRED:
-            asked = ApprovalPayload.model_validate(event.payload)
-            await self.update(record, "waiting_approval", phase=asked.summary)
-            request = ApprovalRequest(approvalId=asked.approval_id, runId=run_id, tool=asked.tool, summary=asked.summary, arguments=asked.arguments, digest=asked.digest)
-            self.asking[run_id] = request
-            await self.show(record.threadId, request)
-            text = f"[agent {run_id}] needs approval to: {asked.summary}. Ask the user to tap Approve or Deny on screen."
-            await self.notify(record, Notice(run_id, "interrupt", text))
-        elif kind == APPROVAL_RESOLVED:
-            resolved = ApprovalResolvedPayload.model_validate(event.payload)
-            await self.update(record, "running")
-            await self.show(record.threadId, ApprovalResolved(approvalId=resolved.approval_id, runId=run_id, approved=resolved.approved))
-            verdict = "approved" if resolved.approved else "denied"
-            await self.notify(record, Notice(run_id, "silent", f"[agent {run_id}] the user {verdict} the step"))
-        elif kind == "question_asked":
-            question = QuestionPayload.model_validate(event.payload)
-            handoff = question.kind == "handoff"
-            waiting = AgentQuestion(
-                runId=run_id, requestId=question.request_id, question=question.question, choices=question.choices, kind="handoff" if handoff else "question"
-            )
-            self.questions[run_id] = waiting
-            phase = f"Needs you in the browser: {cut(question.question, 90)}" if handoff else f"Asking you: {cut(question.question, 100)}"
-            await self.update(record, "running", phase=phase)
-            await self.show(record.threadId, waiting)
-            choices = f" Choices: {'; '.join(question.choices)}." if question.choices else ""
-            if handoff:
-                text = (
-                    f"[agent {run_id}] needs the user in the browser: {question.question} Tell them in one line. It carries on "
-                    "by itself once they are through; if they would rather skip it, pass 'Skip it' with answer_agent."
-                )
-            else:
-                text = f"[agent {run_id}] asks the user: {question.question}{choices} Ask them, then pass their answer with answer_agent."
-            await self.notify(record, Notice(run_id, "interrupt", text))
-        elif kind == OSMO_SETTLED:
-            open_question = self.questions.get(run_id)
-            if open_question is not None and open_question.requestId == event.payload.get("request_id"):
-                self.questions.pop(run_id, None)
-                answer = str(event.payload.get("answer") or "Done")[:200]
-                await self.show(record.threadId, AgentAnswered(runId=run_id, requestId=open_question.requestId, answer=answer))
-                await self.update(record, "running", phase=f"Carrying on: {cut(answer, 80)}")
+            self.show(record.threadId, widget_event_adapter.validate_python(event.payload))
+        elif kind == INPUT_REQUESTED:
+            asked = InputAsk.model_validate(event.payload)
+            self.update(record, "waiting", phase=waiting_phase(asked))
+            self.show(record.threadId, input_requested(run_id, asked))
+        elif kind == INPUT_RESOLVED:
+            ended = InputEnd.model_validate(event.payload)
+            self.show(record.threadId, input_resolved(run_id, ended))
+            still = self.board.waiting_for(run_id)
+            self.update(record, "waiting" if still is not None else "running", phase=resolved_phase(ended))
+        elif kind == "message_injected":
+            self.delivered(record, str(event.payload.get("content") or ""))
         elif kind == OSMO_PLAN:
             steps = [AgentPlanStep.model_validate(step.model_dump()) for step in PlanPayload.model_validate({"steps": event.payload.get("steps")}).steps]
-            self.plans[run_id] = steps
-            await self.show(record.threadId, AgentPlan(runId=run_id, steps=steps))
+            self.show(record.threadId, AgentPlan(runId=run_id, steps=steps))
         elif kind == "run_completed":
-            result = CompletedPayload.model_validate(event.payload).output_text
-            tag = self.ending_tag(run_id)
-            await self.update(record, "completed", result=result)
-            await self.notify(record, Notice(run_id, tag, f"[agent {run_id}] done: {result[:RESULT_TOLD_MAX]}"))
+            self.end(record, "completed", CompletedPayload.model_validate(event.payload).output_text)
         elif kind in ("run_failed", "run_limit_exceeded"):
             message = RunFailedPayload.model_validate(event.payload).message
             if (provider := self.on_key.get(run_id)) is not None and billing_error(message):
                 self.access.mark_out_of_credits(provider)
                 log.warning("the %s API key is out of credits; agents use another provider until it changes", provider)
-            tag = self.ending_tag(run_id)
-            await self.update(record, "failed", result=message)
-            await self.notify(record, Notice(run_id, tag, f"[agent {run_id}] failed: {message}"))
+            self.end(record, "failed", message)
         elif kind == "run_cancelled":
-            await self.update(record, "cancelled")
-            await self.notify(record, Notice(run_id, "silent", f"[agent {run_id}] was cancelled"))
+            self.end(record, "cancelled")
 
-    async def update(self, record: AgentRunRecord, status: AgentRunStatus, *, phase: str | None = None, result: str | None = None) -> None:
-        changed = record.model_copy(update={"status": status, "result": result or record.result, "updatedAt": time.time()})
-        self.runs[record.runId] = changed
-        if phase is None or status not in ("running", "waiting_approval"):
-            self.phases.pop(record.runId, None)
+    def delivered(self, record: AgentRunRecord, note: str) -> None:
+        for steer in self.board.queued(record.runId):
+            if steer.steerId in self.passed_on and steer_note(steer.text) == note:
+                self.passed_on.discard(steer.steerId)
+                self.show(record.threadId, steer.model_copy(update={"state": "delivered"}))
+                return
+
+    def update(self, record: AgentRunRecord, status: AgentRunStatus, *, phase: str | None = None) -> None:
+        if self.runs[record.runId].status not in LIVE_STATUSES:
+            return
+        self.save(record, status, None)
+        self.show(record.threadId, AgentUpdate(runId=record.runId, task=record.task, status=status, phase=phase, result=record.result, quiet=self.quiet(record.runId)))
+
+    def end(self, record: AgentRunRecord, status: AgentRunStatus, result: str | None = None) -> None:
+        if self.runs.get(record.runId, record).status not in LIVE_STATUSES:
+            return
+        run_id, quiet, mode = record.runId, self.quiet(record.runId), self.modes.pop(record.runId, "default")
+        for asked in tuple(self.board.of(run_id).inputs.values()):
+            self.show(record.threadId, InputResolved(requestId=asked.requestId, runId=run_id, kind=asked.kind, outcome="cancelled"))
+        notes = self.board.queued(run_id)
+        self.passed_on.difference_update(steer.steerId for steer in notes)
+        if notes and status == "completed":
+            self.spawn(self.carry_on(record, mode, notes))
         else:
-            self.phases[record.runId] = phase
-        if status != "waiting_approval":
-            self.asking.pop(record.runId, None)
-        if status not in ("running", "waiting_approval"):
-            self.questions.pop(record.runId, None)
+            self.drop(record, notes)
+        ended = self.save(record, status, result)
+        self.log_finished(ended)
+        self.backend_ids.pop(run_id, None)
+        self.on_key.pop(run_id, None)
+        self.desktops.release(run_id)
+        for listener in self.finished:
+            try:
+                listener(ended)
+            except Exception:
+                log.exception("a run listener failed for %s", run_id)
+        self.show(record.threadId, AgentUpdate(runId=run_id, task=record.task, status=status, result=ended.result, quiet=quiet))
+
+    def save(self, record: AgentRunRecord, status: AgentRunStatus, result: str | None) -> AgentRunRecord:
+        changed = record.model_copy(update={"status": status, "result": self.stream.clean(result) or record.result, "updatedAt": time.time()})
+        self.runs[record.runId] = changed
         self.storage.save_run(changed)
-        if status in ("completed", "failed", "cancelled"):
-            if record.status not in ("completed", "failed", "cancelled"):
-                self.log_finished(changed)
-            self.backend_ids.pop(record.runId, None)
-            self.on_key.pop(record.runId, None)
-            self.modes.pop(record.runId, None)
-            self.desktops.release(record.runId)
-            for listener in self.finished:
-                try:
-                    listener(changed)
-                except Exception:
-                    log.exception("a run listener failed for %s", changed.runId)
-        await self.show(changed.threadId, AgentUpdate(runId=changed.runId, task=changed.task, status=status, phase=phase, result=changed.result))
+        return changed
 
     def tally(self, usage: UsageRecord) -> None:
         if usage.runId is None:
@@ -586,7 +564,7 @@ class AgentRuns:
     def record_call(self, usage: UsageRecord) -> None:
         self.tally(usage)
         self.storage.add_usage(usage)
-        self.spawn(self.show(usage.threadId, UsageEvent(usage=usage)))
+        self.show(usage.threadId, UsageEvent(usage=usage))
 
     def log_finished(self, record: AgentRunRecord) -> None:
         cost = self.costs.pop(record.runId, RunCost())
@@ -598,39 +576,54 @@ class AgentRuns:
             " + unpriced calls" if cost.unpriced else "", ", ".join(sorted(cost.models)) or "no model",
         )
 
-    async def show(self, thread_id: str, event: ServerEvent) -> None:
-        observer = self.observers.get(thread_id)
-        if observer is not None:
-            try:
-                await observer.show(event)
-            except Exception:
-                log.exception("agent observer delivery failed (thread=%s)", thread_id)
-                if self.observers.get(thread_id) is observer:
-                    self.observers.pop(thread_id, None)
+    def show(self, thread_id: str, event: StreamEvent) -> None:
+        self.stream.publish(thread_id, event)
 
-    async def notify(self, record: AgentRunRecord, notice: Notice) -> None:
-        self.storage.add_message(record.threadId, "agent", notice.text)
-        observer = self.observers.get(record.threadId)
-        if observer is not None:
-            try:
-                await observer.tell(notice)
-            except Exception:
-                log.exception("agent notice delivery failed (run=%s)", record.runId)
-                if self.observers.get(record.threadId) is observer:
-                    self.observers.pop(record.threadId, None)
+
+@dataclass(frozen=True)
+class RunRefused:
+
+    why: str
+
+
+def input_requested(run_id: str, asked: InputAsk) -> InputRequested:
+    return InputRequested(
+        requestId=asked.request_id, runId=run_id, kind=asked.kind, prompt=asked.prompt, choices=asked.choices, tool=asked.tool,
+        arguments=asked.arguments, digest=asked.digest, destination=asked.destination, reason=asked.reason,
+    )
+
+
+def input_resolved(run_id: str, ended: InputEnd) -> InputResolved:
+    return InputResolved(requestId=ended.request_id, runId=run_id, kind=ended.kind, outcome=ended.outcome, answer=ended.answer)
+
+
+def waiting_phase(asked: InputAsk) -> str:
+    if asked.kind == "approval":
+        return asked.prompt
+    lead = {"question": "Asking you", "handoff": "Needs you in the browser", "secret": "Needs a secret from you"}[asked.kind]
+    return f"{lead}: {cut(asked.prompt, 100)}"
+
+
+def resolved_phase(ended: InputEnd) -> str | None:
+    if ended.outcome == "answered":
+        return f"Got your answer: {cut(ended.answer or '', 80)}"
+    if ended.outcome == "provided":
+        return "Got it, carrying on"
+    return None
 
 
 class RunList(BaseModel):
+    cursor: int
     runs: list[AgentRunRecord]
-    approvals: list[ApprovalRequest]
-    phases: dict[str, str] = Field(default_factory=dict)
-    questions: list[AgentQuestion] = Field(default_factory=list)
-    plans: dict[str, list[AgentPlanStep]] = Field(default_factory=dict)
+    phases: dict[str, str]
+    inputs: list[InputRequested]
+    plans: dict[str, list[AgentPlanStep]]
 
 
 class RunNote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=TASK_MAX, pattern=r"\S")
+    delivery: Delivery = "steer"
 
 
 class StartAgentRun(BaseModel):
@@ -645,12 +638,13 @@ def create_run_router(runs: AgentRuns) -> APIRouter:
     @router.get("")
     async def list_runs(since: float = Query(0.0, description="Also list runs that finished at or after this time (epoch seconds).")) -> RunList:
         listed = runs.recent(since)
+        states = {run.runId: runs.board.of(run.runId) for run in listed}
         return RunList(
+            cursor=runs.storage.last_seq(),
             runs=listed,
-            approvals=[runs.asking[run.runId] for run in listed if run.runId in runs.asking],
-            phases={run.runId: runs.phases[run.runId] for run in listed if run.runId in runs.phases},
-            questions=[runs.questions[run.runId] for run in listed if run.runId in runs.questions],
-            plans={run.runId: runs.plans[run.runId] for run in listed if run.runId in runs.plans},
+            phases={run_id: state.phase for run_id, state in states.items() if state.phase is not None},
+            inputs=[asked for state in states.values() for asked in state.inputs.values()],
+            plans={run_id: state.plan for run_id, state in states.items() if state.plan},
         )
 
     @router.post("/start/task", status_code=201)
@@ -658,27 +652,23 @@ def create_run_router(runs: AgentRuns) -> APIRouter:
         thread = runs.storage.get_thread(body.threadId)
         if thread is None:
             raise HTTPException(404, "Thread not found")
-        result = await runs.start(body.threadId, body.task.strip())
+        result = await runs.start(body.threadId, body.task.strip(), asked="typed")
         if isinstance(result, str):
             raise HTTPException(400, result)
-        runs.storage.add_message(body.threadId, "user", body.task.strip())
         if thread.title == DEFAULT_THREAD_TITLE:
-            runs.storage.rename_thread(body.threadId, body.task.strip()[:100])
+            renamed = runs.storage.rename_thread(body.threadId, body.task.strip()[:100])
+            if renamed is not None:
+                runs.show(body.threadId, ThreadEvent(thread=renamed))
         return result
 
-    @router.post("/{run_id}/message", status_code=204)
-    async def message_run(run_id: str, body: RunNote) -> None:
+    @router.post("/{run_id}/message", status_code=201)
+    async def message_run(run_id: str, body: RunNote) -> AgentSteer:
         if runs.get(run_id) is None:
             raise HTTPException(404, "Run not found")
-        if not await runs.steer(run_id, body.text.strip()):
+        steer = await runs.steer(run_id, body.text.strip(), via="typed", delivery=body.delivery)
+        if steer is None:
             raise HTTPException(409, "That run is not running")
-
-    @router.post("/{run_id}/reply", status_code=204)
-    async def answer_run(run_id: str, body: RunNote) -> None:
-        if runs.get(run_id) is None:
-            raise HTTPException(404, "Run not found")
-        if not await runs.answer(run_id, body.text.strip()):
-            raise HTTPException(409, "That run is not waiting for an answer")
+        return steer
 
     @router.post("/{run_id}/stop")
     async def stop_run(run_id: str) -> AgentRunRecord:
@@ -701,12 +691,15 @@ class AgentDesk:
         return record if record is not None and record.threadId == self.thread_id else None
 
 
-def run_status(record: AgentRunRecord, phase: str | None = None, runs: AgentRuns | None = None) -> str:
-    status: dict[str, Any] = {"run_id": record.runId, "status": record.status, "phase": phase, "task": record.task, "result": record.result}
-    if runs is not None and (plan := runs.plans.get(record.runId)):
-        status["plan"] = [f"[{step.status}] {step.text}" for step in plan]
-    if runs is not None and (asked := runs.questions.get(record.runId)) is not None:
-        status["asks_user"] = asked.question
+def run_status(record: AgentRunRecord, board: RunBoard) -> str:
+    state = board.of(record.runId)
+    status: dict[str, Any] = {"run_id": record.runId, "status": record.status, "phase": state.phase, "task": record.task, "result": record.result}
+    if state.plan:
+        status["plan"] = [f"[{step.status}] {step.text}" for step in state.plan]
+    if (asked := board.waiting_for(record.runId)) is not None:
+        status["waiting_for_user"] = {"kind": asked.kind, "prompt": asked.prompt}
+    if state.steers:
+        status["notes_not_read_yet"] = [steer.text for steer in state.steers.values()]
     return json.dumps(status)
 
 
@@ -819,7 +812,7 @@ class AgentStatusTool(Tool):
         record = self.desk.mine(str(args.get("run_id", "")))
         if record is None:
             return json.dumps({"error": "no such run in this conversation"})
-        return run_status(record, self.desk.runs.phases.get(record.runId), self.desk.runs)
+        return run_status(record, self.desk.runs.board)
 
 
 class CancelAgentTool(Tool):
@@ -833,7 +826,7 @@ class CancelAgentTool(Tool):
         if self.desk.mine(run_id) is None:
             return json.dumps({"error": "no such run in this conversation"})
         record = await self.desk.runs.cancel(run_id)
-        return run_status(record) if record is not None else json.dumps({"error": "no such run"})
+        return run_status(record, self.desk.runs.board) if record is not None else json.dumps({"error": "no such run"})
 
 
 class MessageAgentTool(Tool):
@@ -843,9 +836,9 @@ class MessageAgentTool(Tool):
             description=(
                 "Pass the user's new instruction, correction or detail to a running run_agent run: it reads it at its "
                 "next step and changes course, without starting over. Use it instead of cancelling when the user adds "
-                "to or changes a task that is under way."
+                "to or changes a task that is under way. Set after to true for something to do once it is finished."
             ),
-            parameters=NOTE_PARAMETERS,
+            parameters=STEER_PARAMETERS,
         )
         self.desk = desk
 
@@ -856,7 +849,7 @@ class MessageAgentTool(Tool):
             return json.dumps({"error": "no such run in this conversation"})
         if not text:
             return json.dumps({"error": "text must say what to tell the agent"})
-        if not await self.desk.runs.steer(run_id, text):
+        if await self.desk.runs.steer(run_id, text, delivery="queue" if args.get("after") else "steer") is None:
             return json.dumps({"error": "that run is not running any more: start a new one with run_agent"})
         return json.dumps({"sent": True, "say": "Say in a few words that you passed it on."})
 
@@ -877,7 +870,9 @@ class AnswerAgentTool(Tool):
             return json.dumps({"error": "no such run in this conversation"})
         if not text:
             return json.dumps({"error": "text must hold the user's answer"})
-        if not await self.desk.runs.answer(run_id, text):
+        if self.desk.runs.board.waiting_for(run_id, "secret", "approval") is not None:
+            return json.dumps({"error": "that is the user's to do on screen: they type a secret, or tap Approve or Deny, themselves"})
+        if not self.desk.runs.answer(run_id, text):
             return json.dumps({"error": "that run is not waiting for an answer (it may have been answered on screen)"})
         return json.dumps({"answered": True})
 

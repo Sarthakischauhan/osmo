@@ -1,30 +1,23 @@
-import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
+import type { AgentRunStatus, StreamEvent } from "@osmo/composer";
 import { describe, expect, it } from "vitest";
 import { agentActivity } from "../src/feed/compact";
-import { type Feed, emptyFeed, reduceFeed } from "../src/feed/feed";
-import { COMPLETED_LINGER_MS, type Runs, reduceRuns } from "../src/lib/runs";
+import { COMPLETED_LINGER_MS } from "../src/lib/runs";
+import { ask, runsOf, turnsOf } from "./support/stream";
 
-const feedOf = (events: ServerEvent[]): Feed => events.reduce<Feed>((feed, event) => reduceFeed(feed, event, 0), emptyFeed);
-const runsOf = (events: ServerEvent[], ids: Record<string, string> = {}): Runs => {
-  const runs = events.reduce<Runs>((all, event, i) => reduceRuns(all, event, i * 1000), {});
-  return Object.fromEntries(Object.entries(runs).map(([id, run]) => [id, { ...run, threadId: ids[id] }]));
-};
-const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): ServerEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });
-const approval = (runId: string): ServerEvent => ({ type: "approval.request", approvalId: `p-${runId}`, runId, tool: "browser_click", summary: "Clicking Buy", arguments: "{}" });
+const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): StreamEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });
 
 describe("compact agent activity", () => {
-  it("puts a run waiting for approval first, then working runs, with the approval to answer", () => {
-    const events = [update("r1", "running", "Reading"), update("r2", "running", "Clicking"), update("r2", "waiting_approval", "Clicking"), approval("r2")];
-    const activity = agentActivity(runsOf(events), feedOf(events).turns, undefined, 5000);
-    expect(activity.cards.map((card) => [card.runId, card.status])).toEqual([["r2", "waiting_approval"], ["r1", "running"]]);
-    expect(activity.cards[0]?.approval?.approvalId).toBe("p-r2");
+  it("puts a run waiting for the user first, then working runs, with what to answer", () => {
+    const events = [update("r1", "running", "Reading"), update("r2", "running", "Clicking"), update("r2", "waiting", "Clicking"), ask("approval", { runId: "r2" })];
+    const activity = agentActivity(runsOf(events), turnsOf(events), "t1", 5000);
+    expect(activity.cards.map((card) => [card.runId, card.status])).toEqual([["r2", "waiting"], ["r1", "running"]]);
+    expect(activity.waiting?.requestId).toBe("in-1");
     expect(activity.cards[1]?.detail).toBe("Reading");
-    expect(activity).toMatchObject({ running: 2, needingApproval: 1, elsewhere: 0 });
+    expect(activity).toMatchObject({ running: 2, elsewhere: 0 });
   });
 
   it("shows results, errors and cancellations, and drops finished runs after the usual two minutes", () => {
-    const events = [update("r1", "completed", undefined, "Found 3 shoes"), update("r2", "failed", undefined, "Site unreachable"), update("r3", "cancelled")];
-    const runs = runsOf(events);
+    const runs = runsOf([update("r1", "completed", undefined, "Found 3 shoes"), update("r2", "failed", undefined, "Site unreachable"), update("r3", "cancelled")]);
     const soon = agentActivity(runs, [], undefined, 2500);
     expect(soon.cards.map((card) => [card.runId, card.detail])).toEqual([["r2", "Site unreachable"], ["r1", "Found 3 shoes"], ["r3", "Cancelled"]]);
     const later = agentActivity(runs, [], undefined, 3000 + COMPLETED_LINGER_MS);
@@ -38,14 +31,17 @@ describe("compact agent activity", () => {
   });
 
   it("with no thread open, shows every thread's runs as cards", () => {
-    const events = [update("r1", "running", "Reading"), update("r2", "waiting_approval", "Clicking")];
-    const runs = runsOf(events, { r1: "t1", r2: "t2" });
-    expect(agentActivity(runs, [], undefined, 5000)).toMatchObject({ cards: [{ runId: "r2" }, { runId: "r1" }], running: 2, needingApproval: 1, elsewhere: 0 });
+    const runs = runsOf([update("r1", "running", "Reading"), update("r2", "waiting", "Clicking")], { r1: "t1", r2: "t2" });
+    expect(agentActivity(runs, [], undefined, 5000)).toMatchObject({ cards: [{ runId: "r2" }, { runId: "r1" }], running: 2, elsewhere: 0 });
   });
 
-  it("offers Approve / Deny only for an approval not yet answered", () => {
-    const events: ServerEvent[] = [update("r1", "waiting_approval", "Clicking"), approval("r1"), { type: "approval.resolved", approvalId: "p-r1", runId: "r1", approved: true }];
-    const activity = agentActivity(runsOf(events), feedOf(events).turns, undefined, 5000);
-    expect(activity.cards[0]?.approval).toBeUndefined();
+  it("asks for what this conversation waits for first, Osmo's own questions included, then for another's", () => {
+    const own = ask("approval", { requestId: "own", runId: "voice", prompt: "Adding to groceries.md" });
+    const other = [update("r2", "waiting"), ask("question", { requestId: "other", runId: "r2" })];
+    const runs = runsOf(other, { r2: "t2" });
+    expect(agentActivity(runs, turnsOf([own]), "t1", 5000).waiting?.requestId).toBe("own");
+    const answered: StreamEvent = { type: "input.resolved", requestId: "own", runId: "voice", kind: "approval", outcome: "approved" };
+    expect(agentActivity(runs, turnsOf([own, answered]), "t1", 5000).waiting?.requestId).toBe("other");
+    expect(agentActivity({}, turnsOf([own, answered]), "t1", 5000).waiting).toBeUndefined();
   });
 });

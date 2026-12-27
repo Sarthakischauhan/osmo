@@ -67,7 +67,7 @@ from osmo_server.protocol import (
     BrowserKey,
     BrowserScroll,
     RenderedWidget,
-    ServerEvent,
+    StreamEvent,
     WidgetRender,
     WidgetUpdate,
 )
@@ -87,7 +87,7 @@ HISTORY_WAIT_SECONDS = 10.0
 WAIT_MAX_SECONDS = 10.0
 WAIT_POLL_SECONDS = 0.25
 INTERCEPT_ALL = {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]}
-Show = Callable[[str, ServerEvent], Awaitable[None]]
+Show = Callable[[str, StreamEvent], Awaitable[None]]
 AgentKind = Literal["click", "type", "scroll", "key", "open", "hover"]
 AGENT_LABEL_MAX = 120
 AGENT_TEXT_MAX = 200
@@ -135,7 +135,7 @@ class BrowserSession:
         cdp: CdpConnection,
         target: str,
         widget_id: str,
-        show: Callable[[ServerEvent], Awaitable[None]],
+        show: Callable[[StreamEvent], Awaitable[None]],
         keep_profile: bool = False,
         rules: DomainRules = DomainRules(),
         guard: NetworkGuard | None = None,
@@ -178,7 +178,7 @@ class BrowserSession:
         cls,
         executable: str,
         widget_id: str,
-        show: Callable[[ServerEvent], Awaitable[None]],
+        show: Callable[[StreamEvent], Awaitable[None]],
         profile: Path | None = None,
         visible: bool = False,
         rules: DomainRules = DomainRules(),
@@ -214,7 +214,7 @@ class BrowserSession:
         cls,
         endpoint: str,
         widget_id: str,
-        show: Callable[[ServerEvent], Awaitable[None]],
+        show: Callable[[StreamEvent], Awaitable[None]],
         rules: DomainRules = DomainRules(),
         guard: NetworkGuard | None = None,
     ) -> BrowserSession:
@@ -628,7 +628,7 @@ class BrowserSession:
         self.control.set()
         self.spawn(self.listen_for_sign_in())
 
-    async def wait_for_user(self, block: Block | None, answered: asyncio.Future[str]) -> str:
+    async def wait_for_user(self, block: Block | None, answered: asyncio.Future[Any]) -> str:
         if block is not None:
             await self.show_block(block, waiting=True)
         self.awaiting_user = True
@@ -640,7 +640,7 @@ class BrowserSession:
             if not self.closed:
                 await self.listen_for_sign_in()
 
-    async def wait_loop(self, block: Block | None, answered: asyncio.Future[str]) -> str:
+    async def wait_loop(self, block: Block | None, answered: asyncio.Future[Any]) -> str:
         deadline = time.monotonic() + HANDOFF_TIMEOUT_SECONDS
         took_over = self.taken_over
         while time.monotonic() < deadline:
@@ -664,11 +664,7 @@ class BrowserSession:
 
 
     async def fill_login(self, origin: str, username: str, password: SecretStr) -> list[str]:
-        tree = await self.page("Page.getFrameTree")
-        frame_id = tree.get("frameTree", {}).get("frame", {}).get("id")
-        if not isinstance(frame_id, str):
-            raise BrowserError("could not find the page's frame")
-        world = await self.page("Page.createIsolatedWorld", {"frameId": frame_id, "worldName": FILL_WORLD})
+        world = await self.page("Page.createIsolatedWorld", {"frameId": await self.main_frame(), "worldName": FILL_WORLD})
         called = await self.page(
             "Runtime.callFunctionOn",
             {
@@ -688,6 +684,37 @@ class BrowserSession:
             raise BrowserError("the page has no sign-in field to fill: open the site's sign-in page first")
         await self.show_agent("type", label="Your saved login")
         return filled
+
+    async def fill_secret(self, ref: int, origin: str, value: SecretStr, target: str) -> None:
+        if await self.sensitive(ref) == "card":
+            raise BrowserError("that is a card field: payment details are the user's to enter. Ask them to take over the browser")
+        await self.check_actionable(ref)
+        world = await self.page("Page.createIsolatedWorld", {"frameId": await self.main_frame(), "worldName": FILL_WORLD})
+        try:
+            resolved = await self.page("DOM.resolveNode", {"backendNodeId": ref, "executionContextId": world.get("executionContextId")})
+        except CdpError as exc:
+            raise BrowserError(element_problem(ref, str(exc))) from exc
+        called = await self.page(
+            "Runtime.callFunctionOn",
+            {
+                "functionDeclaration": SECRET_FUNCTION,
+                "objectId": resolved.get("object", {}).get("objectId"),
+                "arguments": [{"value": origin}, {"value": value.get_secret_value()}],
+                "returnByValue": True,
+            },
+        )
+        result = called.get("result", {}).get("value")
+        problem = result.get("problem") if isinstance(result, dict) else "unknown"
+        if problem is not None:
+            raise BrowserError(SECRET_PROBLEMS.get(str(problem), "could not fill that field"))
+        await self.show_agent("type", box=await self.box_of(ref), label=target)
+
+    async def main_frame(self) -> str:
+        tree = await self.page("Page.getFrameTree")
+        frame_id = tree.get("frameTree", {}).get("frame", {}).get("id")
+        if not isinstance(frame_id, str):
+            raise BrowserError("could not find the page's frame")
+        return frame_id
 
     async def watch_logins(self, session_id: str) -> None:
         if self.logins is None:
@@ -1238,6 +1265,24 @@ FILL_FUNCTION = r"""function (origin, username, password) {
   if (pass) { set(pass, password); filled.push('password'); }
   return { filled };
 }"""
+
+SECRET_FUNCTION = r"""function (origin, value) {
+  if (location.origin !== origin) return { problem: 'origin' };
+  if (!(this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement)) return { problem: 'field' };
+  if (this.disabled || this.readOnly) return { problem: 'locked' };
+  const kind = this instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  this.focus();
+  Object.getOwnPropertyDescriptor(kind, 'value').set.call(this, value);
+  this.dispatchEvent(new Event('input', { bubbles: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+  return {};
+}"""
+
+SECRET_PROBLEMS = {
+    "origin": "the page is not the site the secret was given for (it may have moved): read the page again",
+    "field": "that is not a text field: give the ref of the field to fill",
+    "locked": "that field is disabled or read-only",
+}
 
 SUBMIT_WATCH = r"""(() => {
   if (globalThis.__osmoLoginWatch) return;

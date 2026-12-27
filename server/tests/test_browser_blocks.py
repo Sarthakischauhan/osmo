@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
-from core_harness import EventSink, HumanInteraction
+from core_harness import EventSink
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from fake_chrome import PAGE, FakeChrome, Shown, sessions_for, settle, use
 
 import osmo_server.browser.session as browser_session
-from osmo_server.agent.collab import OSMO_SETTLED
+from osmo_server.agent.inputs import INPUT_REQUESTED, INPUT_RESOLVED, InputAsk, Reply
 from osmo_server.browser.blocks import Block, Probe, classify
 from osmo_server.browser.botauth import (
     BotAuth,
@@ -105,23 +105,17 @@ def challenge() -> Page:
     return Page("Just a moment...", "Verifying you are human.", 403, ["cf-challenge"])
 
 
-def human_sink() -> EventSink:
-    sink = EventSink()
-    sink.interaction = HumanInteraction(sink)
-    return sink
-
-
 async def handoff(sessions: BrowserSessions, sink: EventSink, **args: Any) -> dict[str, Any]:
     tool = next(tool for tool in browser_tools(sessions) if tool.name == "browser_handoff")
     result: dict[str, Any] = json.loads(await tool.execute(sink=sink, args=args))
     return result
 
 
-async def asked(sink: EventSink) -> dict[str, Any]:
+async def asked(sink: EventSink) -> InputAsk:
     for _ in range(500):
-        found = [event.payload for event in sink.events if event.event_type == "question_asked"]
+        found = [event.payload for event in sink.events if event.event_type == INPUT_REQUESTED]
         if found:
-            return found[-1]
+            return InputAsk.model_validate(found[-1])
         await asyncio.sleep(0.01)
     raise AssertionError("no question was asked")
 
@@ -155,13 +149,13 @@ async def test_handoff_waits_for_the_user_to_get_past_the_check_and_closes_its_q
     sessions, shown = sessions_for(chrome)
     RUN_BROWSER.set("thread-handoff")
     await use(sessions, "browser_open", url=SITE)
-    sink = human_sink()
+    sink = EventSink()
 
     waiting = asyncio.create_task(handoff(sessions, sink, reason="bot_check"))
     question = await asked(sink)
-    assert question["kind"] == "handoff" and question["choices"] == ["Done", "Skip it"]
-    assert question["question"].startswith("shop.example: Cloudflare wants to check that a person is using the browser")
-    assert "Take over" in question["question"]
+    assert question.kind == "handoff" and question.choices == ["Done", "Skip it"]
+    assert question.prompt.startswith("shop.example: Cloudflare wants to check that a person is using the browser")
+    assert "Take over" in question.prompt
     await settle(shown, "block", 2)
     assert [patch["block"] for patch in shown.updates() if "block" in patch][-1]["waiting"] is True
     assert not waiting.done()
@@ -169,8 +163,8 @@ async def test_handoff_waits_for_the_user_to_get_past_the_check_and_closes_its_q
     page.clear()
     result = await asyncio.wait_for(waiting, 5)
     assert result == {"done": True, "url": SITE, "title": "Cart", "next": "read the page and carry on"}
-    settled = [event.payload for event in sink.events if event.event_type == OSMO_SETTLED]
-    assert settled == [{"request_id": question["request_id"], "answer": "Done: you're through"}]
+    settled = [event.payload for event in sink.events if event.event_type == INPUT_RESOLVED]
+    assert settled == [{"request_id": question.request_id, "kind": "handoff", "outcome": "answered", "answer": "Done: you're through"}]
     assert [patch["block"] for patch in shown.updates() if "block" in patch][-1] is None
     await sessions.close_all()
 
@@ -182,10 +176,10 @@ async def test_handoff_ends_when_the_user_hands_the_browser_back_or_skips(chrome
     RUN_BROWSER.set("thread-sign-in")
     await use(sessions, "browser_open", url=SITE)
 
-    sink = human_sink()
+    sink = EventSink()
     waiting = asyncio.create_task(handoff(sessions, sink, reason="sign_in", note="sign in to your shop account"))
     question = await asked(sink)
-    assert question["question"] == (
+    assert question.prompt == (
         "On shop.example, I need you to sign in to your shop account. Could you do it in the browser (Take over, then hand it back)? "
         "I'll carry on once you're done."
     )
@@ -195,12 +189,12 @@ async def test_handoff_ends_when_the_user_hands_the_browser_back_or_skips(chrome
     await sessions.take_over("thread-sign-in", False)
     assert (await asyncio.wait_for(waiting, 5))["done"] is True
 
-    sink = human_sink()
+    sink = EventSink()
     waiting = asyncio.create_task(handoff(sessions, sink, reason="other", note="pick a seat"))
     question = await asked(sink)
-    assert sink.interaction.answer(question["request_id"], "Skip it")
+    assert sessions.inputs.reply(question.request_id, Reply("answered", "Skip it"))
     assert (await asyncio.wait_for(waiting, 5))["skipped"] is True
-    assert (await handoff(sessions, human_sink(), reason="bot_check"))["done"] is True
+    assert (await handoff(sessions, EventSink(), reason="bot_check"))["done"] is True
     await sessions.close_all()
 
 
