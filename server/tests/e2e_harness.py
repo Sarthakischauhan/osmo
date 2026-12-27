@@ -23,6 +23,7 @@ from core_ai.voice import VOICE_MODELS, VoiceInfo, VoiceModelSpec
 from core_ai.voice.grok import open_grok_realtime
 from core_ai.voice.models import REALTIME_CLIENTS
 from fastapi import Body
+from fastapi.staticfiles import StaticFiles
 from pydantic import SecretStr
 
 import osmo_server.voice.catalog
@@ -148,7 +149,6 @@ def main() -> None:
         subscription_loopback=False,
         keychain=False,
         exa_api_key="e2e-exa-key",
-        static_dir=Path(static) if (static := os.getenv("OSMO_STATIC_DIR")) else None,
     )
 
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(unreachable))
@@ -214,6 +214,9 @@ def main() -> None:
     @app.get("/__e2e/agent/seen")
     async def agent_seen() -> dict[str, list[str]]:
         return {"seen": agent.seen}
+
+    if (static := os.getenv("OSMO_STATIC_DIR")) is not None:
+        app.mount("/", StaticFiles(directory=static, html=True))
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

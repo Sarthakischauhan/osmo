@@ -1,5 +1,5 @@
 /**
- * The floating orb window (`/#orb`) in each mood, against a mocked desktop bridge and runs list (no server, no Electron).
+ * The floating orb window (`/#orb`) in each mood, against a mocked desktop bridge and event stream (no server, no Electron).
  *
  *   bun run --filter @osmo/web build
  *   CHROME_PATH=/path/to/chrome node --experimental-strip-types clients/web/e2e/orb-moods-shots.ts [outDir]
@@ -15,15 +15,8 @@ const OUT = process.argv[2] ?? "/tmp/osmo-orb-moods";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const PORT = 4176;
 
-type Status = "running" | "waiting_approval" | "completed" | "failed";
-interface Listed {
-  runs: { runId: string; threadId: string; task: string; status: Status; result: string | null; createdAt: number; updatedAt: number }[];
-  approvals: { type: "approval.request"; approvalId: string; runId: string; tool: string; summary: string; arguments: string }[];
-}
-const NONE: Listed = { runs: [], approvals: [] };
-let listed: Listed = NONE;
-const seconds = () => Date.now() / 1000;
-const listedRun = (status: Status, ended = seconds()) => ({ runId: "r1", threadId: "t1", task: "Find a dinner spot for Friday", status, result: status === "failed" ? "The site would not load" : null, createdAt: ended - 40, updatedAt: ended });
+const RUN = { type: "agent.update", runId: "r1", task: "Find a dinner spot for Friday" };
+const THREAD = { id: "t1", title: "Dinner", createdAt: 1, updatedAt: 1 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -55,10 +48,10 @@ async function main() {
   const errors: string[] = [];
   try {
     for (const theme of ["dark", "light"]) {
-      listed = NONE;
       const page = await browser.newPage({ viewport: { width: 380, height: 420 }, deviceScaleFactor: 2 });
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.route("**/api/runs?*", (route) => route.fulfill({ json: listed }));
+      await page.route("**/api/runs?*", (route) => route.fulfill({ json: { cursor: 0, runs: [], phases: {}, inputs: [], plans: {} } }));
+      await page.route("**/api/threads/t1", (route) => route.fulfill({ json: { thread: THREAD, cursor: 0, events: [], live: [], messages: [], runs: [] } }));
       await page.addInitScript((appearance) => {
         localStorage.setItem("osmo.appearance.v1", appearance);
         const realNow = Date.now.bind(Date);
@@ -67,6 +60,20 @@ async function main() {
         Date.now = () => realNow() + (w.__skew as number);
         const statusListeners = new Set<(snapshot: unknown) => void>();
         const eventListeners = new Set<(event: unknown) => void>();
+        const streams = new Set<{ onmessage: ((message: { data: string }) => void) | null }>();
+        w.EventSource = class {
+          readyState = 1;
+          onopen: (() => void) | null = null;
+          onmessage: ((message: { data: string }) => void) | null = null;
+          onerror: (() => void) | null = null;
+          constructor() {
+            streams.add(this);
+            setTimeout(() => this.onopen?.(), 0);
+          }
+          close() {
+            streams.delete(this);
+          }
+        };
         let snapshot: Record<string, unknown> = { connection: "disconnected", state: "idle", detail: undefined, error: undefined, startedAt: undefined, thread: undefined, selection: undefined, models: [] };
         const placement = { side: "below", orbLeft: 0 };
         w.__orb = {
@@ -76,6 +83,9 @@ async function main() {
           },
           event(event: unknown) {
             for (const listener of eventListeners) listener(event);
+          },
+          stream(event: unknown, at: number) {
+            for (const stream of streams) stream.onmessage?.({ data: JSON.stringify({ threadId: "t1", at, event }) });
           },
         };
         w.osmoDesktop = {
@@ -108,7 +118,9 @@ async function main() {
       });
       await page.locator(".osmo-floating-orb").waitFor();
       const status = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { status(v: unknown): void } }).__orb.status(value), next);
-      const event = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { event(v: unknown): void } }).__orb.event(value), next);
+      const session = (next: Record<string, unknown>) => page.evaluate((value) => (window as unknown as { __orb: { event(v: unknown): void } }).__orb.event(value), next);
+      const event = (next: Record<string, unknown>, ago = 0) =>
+        page.evaluate(([value, at]) => (window as unknown as { __orb: { stream(v: unknown, at: number): void } }).__orb.stream(value, at), [next, Date.now() / 1000 - ago] as const);
       const bar = (variant: string, shape: string) =>
         page.waitForFunction(([v, s]) => { const box = document.querySelector(".osmo-floating-box[data-placed]"); return box?.getAttribute("data-variant") === v && box.getAttribute("data-shape") === s; }, [variant, shape], { timeout: 8000 });
 
@@ -127,6 +139,7 @@ async function main() {
       await mood(page, "speaking");
       await scene(page, theme, "05-speaking", [400, 650, 900]);
 
+      await session({ type: "thread", thread: THREAD });
       await event({ type: "transcript.delta", role: "user", text: "Find me a dinner spot for Friday", itemId: "u1", final: true });
       await status({ state: "working" });
       await event({ type: "state", state: "working", detail: "Searching the web for dinner spots" });
@@ -144,27 +157,38 @@ async function main() {
       await status({ connection: "disconnected", state: "idle" });
       await page.locator(".osmo-floating-box").waitFor({ state: "detached", timeout: 12000 });
 
-      listed = { runs: [listedRun("running")], approvals: [] };
+      await event({ ...RUN, status: "running" }, 40);
       await mood(page, "working");
       await scene(page, theme, "06-working", [500, 1300]);
 
-      listed = { runs: [listedRun("waiting_approval")], approvals: [{ type: "approval.request", approvalId: "a1", runId: "r1", tool: "browser_click", summary: "Book the 7:30 table at Nona's", arguments: "{}" }] };
+      const ask = { type: "input.requested", requestId: "a1", runId: "r1", kind: "approval", prompt: "Book the 7:30 table at Nona's", choices: [], tool: "browser_click", arguments: "{}" };
+      await event({ ...RUN, status: "waiting" });
+      await event(ask);
       await mood(page, "attention");
       await bar("approval", "block");
       await scene(page, theme, "07-attention", [300, 900]);
 
-      listed = { runs: [listedRun("completed")], approvals: [] };
+      await event({ type: "input.resolved", requestId: "a1", runId: "r1", kind: "approval", outcome: "approved" });
+      const question = { ...ask, requestId: "q1", kind: "question", prompt: "Nona's or Harbor Room?", choices: ["Nona's", "Harbor Room"] };
+      await event(question);
+      await bar("approval", "block");
+      await scene(page, theme, "14-question", [400]);
+      await event({ type: "input.resolved", requestId: "q1", runId: "r1", kind: "question", outcome: "answered", answer: "Nona's" });
+      await event({ ...ask, requestId: "s1", kind: "secret", prompt: "the code Nona's texted you.", destination: "nonas.example" });
+      await bar("approval", "block");
+      await scene(page, theme, "15-secret", [400]);
+      await event({ type: "input.resolved", requestId: "s1", runId: "r1", kind: "secret", outcome: "provided" });
+
+      await event({ ...RUN, status: "completed" });
       await mood(page, "happy");
       await scene(page, theme, "08-happy", [60, 220, 420, 1400]);
 
-      listed = { runs: [listedRun("completed", seconds() - 600)], approvals: [] };
       await page.waitForFunction(() => document.querySelector(".osmo-floating-orb .orb-canvas")?.getAttribute("data-mood") !== "happy", undefined, { timeout: 8000 });
       await status({ error: "The connection to Osmo closed" });
       await mood(page, "error");
       await scene(page, theme, "09-error", [30, 120, 1200]);
       await status({ error: undefined });
 
-      listed = NONE;
       await page.evaluate(() => ((window as unknown as { __skew: number }).__skew = 11 * 60_000));
       await mood(page, "sleepy");
       await scene(page, theme, "10-sleepy", [1500]);
