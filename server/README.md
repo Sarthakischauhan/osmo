@@ -9,7 +9,7 @@ Domain-driven FastAPI backend (`osmo_server`) built on Symphony (`core_ai`, `cor
 | File | Responsibility |
 | --- | --- |
 | `app.py` | FastAPI composition root: wires dependencies, middleware, domain routers, and static web mount |
-| `__main__.py` | CLI entrypoint (`python -m osmo_server`) |
+| `__main__.py`, `serve.py` | CLI entrypoint (`python -m osmo_server`) and the server that closes event streams before it stops |
 | `settings.py` | Environment config, tool categories, and defaults |
 | `local_access.py` | Loopback host check, desktop token cookie/header/subprotocol auth |
 | `protocol.py` | Shared wire protocol event schemas (mirrors `packages/composer/src/protocol.ts`) |
@@ -21,7 +21,7 @@ Domain-driven FastAPI backend (`osmo_server`) built on Symphony (`core_ai`, `cor
 
 | Domain | Responsibility | Key entrypoints |
 | --- | --- | --- |
-| `agent/` | Background runs, execution modes, approval broker, collab tools, computer & SVG drawing tools | `runs.py`, `approvals.py`, `modes.py`, `drawing.py`, `svg_code.py` |
+| `agent/` | Background runs, execution modes, waits for the user, secrets, notes to a run, computer & SVG drawing tools | `runs.py`, `inputs.py`, `secrets.py`, `board.py`, `approvals.py`, `modes.py`, `drawing.py`, `svg_code.py` |
 | `browser/` | CDP Chrome automation, session pool, autopilot, network guard, botauth, snapshots | `sessions.py`, `tools.py`, `cdp.py`, `guard.py` |
 | `calendar/` | Local calendar, RRULE recurrence, `.ics` import/export, scheduled automations | `router.py`, `store.py`, `scheduler.py`, `models.py` |
 | `computer_use/` | Primary-display desktop pilot, drivers (`jev`, `model`), actions, screen stream | `pilot.py`, `actions.py`, `screen.py`, `stream.py` |
@@ -31,7 +31,8 @@ Domain-driven FastAPI backend (`osmo_server`) built on Symphony (`core_ai`, `cor
 | `music/` | Local audio library (Mutagen tags) and Spotify Connect playback | `tools.py`, `library.py`, `spotify.py` |
 | `notes/` | Markdown note vaults with SQLite FTS5 search and file watcher | `router.py`, `index.py` |
 | `providers/` | Model provider credentials, API-key/OAuth connect, and subscription sign-in | `credentials.py`, `subscriptions.py` |
-| `threads/` | SQLite persistence for threads, messages, runs, and usage | `storage.py` |
+| `stream/` | The one event stream: publish, save, follow, `GET /api/events`, transcript ([docs](../docs/event-stream.md)) | `hub.py`, `router.py`, `transcript.py` |
+| `threads/` | SQLite persistence for threads, events, runs, and usage; thread HTTP API | `storage.py`, `router.py` |
 | `voice/` | Duplex voice WebSocket proxy, model/voice catalog, preview cache, turn management | `router.py`, `bridge.py`, `catalog.py`, `turns.py` |
 
 ## Commands

@@ -9,13 +9,14 @@ description: Follow Osmo's folder layout, module boundaries, wire contracts and 
 
 - `server/` holds the FastAPI backend; `clients/` holds user-facing apps (`web`, `desktop`, `landing`); `packages/` holds libraries the apps share. A package directory is its name without the scope (`packages/widgets` is `@osmo/widgets`).
 - Packages never import apps; a workspace imports only what its `package.json` declares. `make architecture` enforces both.
-- `clients/web/src/` is grouped by feature (`app/`, `feed/`, `orb/`, `desktop/`, `providers/`, `components/`, `lib/`, `music/`). A new file goes in the folder of the feature it serves; `lib/` is for code with no feature of its own.
+- `clients/web/src/` is grouped by feature (`app/`, `feed/`, `orb/`, `desktop/`, `providers/`, `components/`, `lib/`, `music/`, `stream/`). A new file goes in the folder of the feature it serves; `lib/` is for code with no feature of its own.
 - `server/src/osmo_server/` keeps shared modules at the top and one package per integration or concern; the package owns its models, storage, tools and HTTP API, and `app.py` wires it.
 - Tests live in each workspace's `test/` (TypeScript) or `tests/` (Python), named after what they cover.
 
 ## Contracts
 
 - The browser and server speak `packages/composer/src/protocol.ts` and `server/src/osmo_server/protocol.py`; widget props are `packages/widgets/src/schema.ts` and `server/src/osmo_server/widgets.py`. Change both sides in one commit.
+- Anything that happens in a conversation is published on `EventStream` (`docs/event-stream.md`): a new event, not a new route to poll, and a screen is a pure function of a snapshot plus events. Anything that waits for the user is an `InputDesk` wait.
 - UIs render structured events; they never parse prose or scrape output.
 - Approvals, browser controls, computer support and credential storage are trust boundaries. Changes there are behavioural, not cosmetic: describe them in the pull request and update `docs/configuration.md` or `clients/desktop/README.md` when a guarantee changes.
 - Docs describe what is in the tree today, with paths that exist.
