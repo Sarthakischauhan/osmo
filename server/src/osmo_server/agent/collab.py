@@ -2,9 +2,13 @@
 
 `ask_user` asks the user one short question (with choices) when a choice is theirs to make, and `request_secret` asks
 for a token, a code or a password; both wait through the InputDesk (agent/inputs.py). `update_plan` shows the steps the
-agent means to take, checked off as it goes, on the run's card and in `agent_status`. Notes the user sends a run mid-way
-(`message_agent`, the chat, the Tasks screen) are injected through `SteerableRunBackend`; the harness says when the
-model has one with a `message_injected` event that carries the note's text (`steer_note`).
+agent means to take, checked off as it goes, on the run's card and in `agent_status`.
+
+Notes the user sends a run mid-way (`message_agent`, the chat) go through Symphony's session inbox. Each run is a session
+of its own, and `RunInboxes` keeps its inbox from before the run starts until it ends, so a note given before there is a
+harness to read it is waiting when there is one. The harness takes notes in between two steps, also when it was about to
+finish, and says so with a `message_injected` event that carries the note's id (`note_id`). Inboxes live in memory
+only: a note is never written to disk outside the event log, and none comes back after a restart.
 """
 
 from __future__ import annotations
@@ -12,8 +16,8 @@ from __future__ import annotations
 import json
 from typing import Any, Literal
 
-from core_harness import EventSink, Tool, UserInput
-from core_server import InProcessRunBackend
+from core_harness import EventSink, InboxAddon, InboxItem, MemoryInboxStore, Tool
+from core_server import InProcessRunBackend, RunContext, RunExecutor
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from osmo_server.agent.inputs import InputAsk, InputDesk, SecretFor
@@ -23,7 +27,7 @@ from osmo_server.browser.guard import site_of
 
 OSMO_PLAN = "osmo.plan"
 ASK_TIMEOUT_SECONDS = 600.0
-NOTE_MAX = 2000
+NOTE_ID = "osmo_note_id"
 
 
 class PlanStep(BaseModel):
@@ -154,13 +158,42 @@ COLLAB_TOOL_NAMES = frozenset({"ask_user", "request_secret", "update_plan"})
 
 def steer_note(text: str) -> str:
     return (
-        f"A note from the user while you work: {text[:NOTE_MAX]}\n"
+        f"A note from the user while you work: {text}\n"
         "It comes from the user: follow it from your next step (it may change the task), and keep going."
     )
 
 
+def note_id(injected: dict[str, Any]) -> str | None:
+    payload = injected.get("payload")
+    found = payload.get(NOTE_ID) if isinstance(payload, dict) else None
+    return found if isinstance(found, str) else None
+
+
+class RunInboxes:
+
+    def __init__(self) -> None:
+        self.stores: dict[str, MemoryInboxStore] = {}
+
+    def of(self, session_id: str) -> MemoryInboxStore:
+        return self.stores.setdefault(session_id, MemoryInboxStore())
+
+    def addon(self, context: RunContext) -> InboxAddon:
+        return InboxAddon(self.of(context.session_id))
+
+    def drop(self, session_id: str) -> None:
+        self.stores.pop(session_id, None)
+
+
 class SteerableRunBackend(InProcessRunBackend):
 
-    async def steer(self, run_id: str, text: str) -> bool:
-        harness = self._harnesses.get(run_id)
-        return harness is not None and harness.submit(UserInput(content=steer_note(text)))
+    def __init__(self, executor: RunExecutor, inboxes: RunInboxes) -> None:
+        super().__init__(executor)
+        self.inboxes = inboxes
+
+    async def steer(self, session_id: str, note: str, text: str) -> None:
+        content, payload = steer_note(text), {NOTE_ID: note}
+        harness = next((each for each in self._harnesses.values() if each.session_id == session_id), None)
+        if harness is not None:
+            await harness.send(content, payload=payload)
+            return
+        await self.inboxes.of(session_id).put(InboxItem(session_id=session_id, kind="user", origin="user", content=content, wake=True, payload=payload))

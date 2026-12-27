@@ -6,10 +6,12 @@ publishes what they mean on the event stream (osmo_server/stream), in the words 
 nobody: screens, the voice model (stream/transcript.py `notice_for`) and the run board (agent/board.py) all follow the
 stream. A run's phase is never spoken: it goes to the widget and to `agent_status`.
 
-While a run works the user can steer it. A note joins the run at its next model step, as in Symphony: `queued` until
-the model has it, then `delivered`. One meant for afterwards (delivery `queue`), or one the run finished too soon to
-read, is `carried` into a run of its own rather than lost; when the run failed or was stopped it is `dropped`, and the
-chat says so.
+While a run works the user can steer it. Symphony's inbox takes the note to the run (agent/collab.py): `queued` until
+the model has it, then `delivered`. What Osmo adds is what happens to a note its run never read, one meant for
+afterwards (delivery `queue`) or one that came too late: it is `carried` into a run of its own, and notes behind it wait
+for that run. Symphony would continue the same session; here every task is a fresh run with its own card, so that an old
+ask is not taken for what the user wants now. When the run failed or was stopped, its notes are `dropped`, and the chat
+says so.
 
 Every run has a mode (agent/modes.py): `default` for the full agent, `computer` for a run that only operates
 the user's screen. The screen is one run's at a time: a computer run is refused while another run holds it, and
@@ -40,14 +42,14 @@ from typing import Any, Literal
 
 from core_ai.models import list_models
 from core_ai.models.pricing import format_cost, model_price
-from core_ai.providers.defaults import DEFAULT_MODELS
+from core_ai.providers.model_ids import DEFAULT_MODELS
 from core_harness import ControlPlaneEvent, EventSink, Tool
-from core_server import InProcessRunBackend, RunCapacityError, RunContext, RunRequest, RunSubmission
+from core_server import RunCapacityError, RunContext, RunRequest, RunSubmission
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from osmo_server.agent.board import RunBoard
-from osmo_server.agent.collab import OSMO_PLAN, PlanPayload, SteerableRunBackend, steer_note
+from osmo_server.agent.collab import OSMO_PLAN, PlanPayload, SteerableRunBackend, note_id
 from osmo_server.agent.computer import NOT_ENABLED, SCREEN_BUSY, Desktops
 from osmo_server.agent.inputs import INPUT_REQUESTED, INPUT_RESOLVED, InputAsk, InputDesk, InputEnd, Reply
 from osmo_server.agent.link import MODE, MODEL_ID, RUN_ID, RUN_MODEL, RUN_THREAD, THREAD_ID
@@ -166,7 +168,7 @@ class CompletedPayload(BaseModel):
 class AgentRuns:
 
     def __init__(
-        self, backend: InProcessRunBackend, storage: Storage, stream: EventStream, inputs: InputDesk, access: ModelAccess, model_id: str, browsers: BrowserSessions, *,
+        self, backend: SteerableRunBackend, storage: Storage, stream: EventStream, inputs: InputDesk, access: ModelAccess, model_id: str, browsers: BrowserSessions, *,
         desktops: Desktops | None = None, auto_model: bool = False, pilot: Pilot | None = None,
     ) -> None:
         self.backend, self.storage, self.stream, self.inputs, self.access, self.model_id = backend, storage, stream, inputs, access, model_id
@@ -182,7 +184,7 @@ class AgentRuns:
         self.runs: dict[str, AgentRunRecord] = {}
         self.tasks: set[asyncio.Task[None]] = set()
         self.on_key: dict[str, str] = {}
-        self.passed_on: set[str] = set()
+        self.sessions: dict[str, str] = {}
         self.finished: list[Callable[[AgentRunRecord], object]] = []
         self.modes: dict[str, RunMode] = {}
         self.started_at: dict[str, float] = {}
@@ -252,12 +254,14 @@ class AgentRuns:
             return f"the agent model ({model_id}) needs {label} connected"
         if mode == "computer" and goal is not None and self.pilot is not None and (goal.url or self.pilot.fast):
             return await self.start_quick(thread_id, task, goal, model_id)
-        backend_id = await self.submit(thread_id, task, mode, model_id)
+        session_id = new_session()
+        backend_id = await self.submit(thread_id, session_id, task, mode, model_id)
         if isinstance(backend_id, RunRefused):
             return backend_id.why
         now = time.time()
         record = AgentRunRecord(runId=backend_id, threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
         self.runs[record.runId] = record
+        self.sessions[record.runId] = session_id
         if provider not in self.access.tokens:
             self.on_key[record.runId] = provider
         self.modes[record.runId] = mode
@@ -272,8 +276,7 @@ class AgentRuns:
         self.spawn(self.follow(record.runId))
         return record
 
-    async def submit(self, thread_id: str, task: str, mode: RunMode, model_id: str, *, briefing: str = "") -> str | RunRefused:
-        session_id = f"agent-{secrets.token_hex(8)}"
+    async def submit(self, thread_id: str, session_id: str, task: str, mode: RunMode, model_id: str, *, briefing: str = "") -> str | RunRefused:
         message = self.with_context(thread_id, task[:TASK_MAX], mode) + (f"\n\n{briefing}" if briefing else "")
         request = RunRequest(message=message, session_id=session_id, model_id=model_id)
         try:
@@ -286,6 +289,7 @@ class AgentRuns:
         now = time.time()
         record = AgentRunRecord(runId=f"pilot-{secrets.token_hex(8)}", threadId=thread_id, task=task, status="running", createdAt=now, updatedAt=now)
         self.runs[record.runId] = record
+        self.sessions[record.runId] = new_session()
         self.modes[record.runId] = "computer"
         self.desktops.claim(record.runId)
         self.storage.save_run(record)
@@ -330,7 +334,7 @@ class AgentRuns:
                 f"{json.dumps(outcome.report())[:2000]}\nCarry on from the screen as it is now; do not redo what it did."
             )
         self.update(record, "running", phase="Taking a closer look at your screen")
-        backend_id = await self.submit(record.threadId, record.task, "computer", model_id, briefing=briefing)
+        backend_id = await self.submit(record.threadId, self.sessions[run_id], record.task, "computer", model_id, briefing=briefing)
         if isinstance(backend_id, RunRefused):
             self.end(record, "failed", backend_id.why)
             return
@@ -371,30 +375,28 @@ class AgentRuns:
         record = self.runs.get(run_id)
         if record is None or record.status not in LIVE_STATUSES:
             return None
-        steer = AgentSteer(steerId=f"s-{secrets.token_hex(6)}", runId=run_id, text=text, via=via, delivery=delivery, state="queued")
-        self.show(record.threadId, steer)
-        if delivery == "steer":
-            await self.pass_on(run_id)
+        clean = self.stream.clean(text) or text
+        steer = AgentSteer(steerId=f"s-{secrets.token_hex(6)}", runId=run_id, text=clean, via=via, delivery=delivery, state="queued")
+        await self.give(record.threadId, [steer])
         return steer
 
-    async def pass_on(self, run_id: str) -> None:
-        if not isinstance(self.backend, SteerableRunBackend):
-            return
-        for steer in self.board.queued(run_id):
-            if steer.delivery == "steer" and steer.steerId not in self.passed_on and await self.backend.steer(self.backend_id(run_id), steer.text):
-                self.passed_on.add(steer.steerId)
+    async def give(self, thread_id: str, steers: list[AgentSteer]) -> None:
+        for steer in steers:
+            self.show(thread_id, steer)
+        for steer in steers:
+            session_id = self.sessions.get(steer.runId)
+            if steer.delivery == "steer" and session_id is not None:
+                await self.backend.steer(session_id, steer.steerId, steer.text)
 
     async def carry_on(self, record: AgentRunRecord, mode: RunMode, notes: list[AgentSteer]) -> None:
-        first, rest = notes[0], notes[1:]
+        first, *rest = sorted(notes, key=lambda steer: steer.delivery != "steer")
         started = await self.start(record.threadId, first.text, mode)
         if isinstance(started, str):
             log.warning("could not carry a note over from run %s: %s", record.runId, started)
             self.drop(record, notes)
             return
         self.show(record.threadId, first.model_copy(update={"state": "carried", "nextRunId": started.runId}))
-        for steer in rest:
-            self.show(record.threadId, steer.model_copy(update={"state": "carried", "nextRunId": started.runId}))
-            await self.steer(started.runId, steer.text, via=steer.via, delivery=steer.delivery)
+        await self.give(record.threadId, [steer.model_copy(update={"runId": started.runId}) for steer in rest])
 
     def drop(self, record: AgentRunRecord, steers: list[AgentSteer]) -> None:
         for steer in steers:
@@ -455,6 +457,9 @@ class AgentRuns:
             async for _, event in self.backend.events(self.backend_id(run_id), after=after):
                 await self.on_event(run_id, event)
             if self.runs[run_id].status in LIVE_STATUSES:
+                if (await self.backend.get(self.backend_id(run_id))).status == "cancelled":
+                    self.end(self.runs[run_id], "cancelled")
+                    return
                 raise RuntimeError("Agent event stream ended before the run finished")
         except asyncio.CancelledError:
             raise
@@ -473,8 +478,6 @@ class AgentRuns:
         if kind == "tool_execution_started":
             started = ToolStartedPayload.model_validate(event.payload)
             self.update(record, "running", phase=activity_label(started.tool_name, started.arguments))
-        elif kind == "run_started":
-            await self.pass_on(run_id)
         elif kind == "reasoning_delta":
             delta = str(event.payload.get("delta") or "")
             if delta:
@@ -497,7 +500,9 @@ class AgentRuns:
             still = self.board.waiting_for(run_id)
             self.update(record, "waiting" if still is not None else "running", phase=resolved_phase(ended))
         elif kind == "message_injected":
-            self.delivered(record, str(event.payload.get("content") or ""))
+            steer = self.board.of(run_id).steers.get(note_id(event.payload) or "")
+            if steer is not None:
+                self.show(record.threadId, steer.model_copy(update={"state": "delivered"}))
         elif kind == OSMO_PLAN:
             steps = [AgentPlanStep.model_validate(step.model_dump()) for step in PlanPayload.model_validate({"steps": event.payload.get("steps")}).steps]
             self.show(record.threadId, AgentPlan(runId=run_id, steps=steps))
@@ -512,13 +517,6 @@ class AgentRuns:
         elif kind == "run_cancelled":
             self.end(record, "cancelled")
 
-    def delivered(self, record: AgentRunRecord, note: str) -> None:
-        for steer in self.board.queued(record.runId):
-            if steer.steerId in self.passed_on and steer_note(steer.text) == note:
-                self.passed_on.discard(steer.steerId)
-                self.show(record.threadId, steer.model_copy(update={"state": "delivered"}))
-                return
-
     def update(self, record: AgentRunRecord, status: AgentRunStatus, *, phase: str | None = None) -> None:
         if self.runs[record.runId].status not in LIVE_STATUSES:
             return
@@ -532,7 +530,6 @@ class AgentRuns:
         for asked in tuple(self.board.of(run_id).inputs.values()):
             self.show(record.threadId, InputResolved(requestId=asked.requestId, runId=run_id, kind=asked.kind, outcome="cancelled"))
         notes = self.board.queued(run_id)
-        self.passed_on.difference_update(steer.steerId for steer in notes)
         if notes and status == "completed":
             self.spawn(self.carry_on(record, mode, notes))
         else:
@@ -540,6 +537,8 @@ class AgentRuns:
         ended = self.save(record, status, result)
         self.log_finished(ended)
         self.backend_ids.pop(run_id, None)
+        if (session_id := self.sessions.pop(run_id, None)) is not None:
+            self.backend.inboxes.drop(session_id)
         self.on_key.pop(run_id, None)
         self.desktops.release(run_id)
         for listener in self.finished:
@@ -584,6 +583,10 @@ class AgentRuns:
 class RunRefused:
 
     why: str
+
+
+def new_session() -> str:
+    return f"agent-{secrets.token_hex(8)}"
 
 
 def input_requested(run_id: str, asked: InputAsk) -> InputRequested:

@@ -40,14 +40,21 @@ flowchart LR
 
 `POST /api/runs/{id}/message` with `{"text": "...", "delivery": "steer" | "queue"}`. A spoken note goes the same way, through the voice model's `message_agent`.
 
-The note is on the stream as `agent.steer` from the moment it is given, and every note ends in one of three ways:
+The note is on the stream as `agent.steer` from the moment it is given. Symphony's session inbox (`harness.send`) takes it to the run, which reads it between two steps, also when it was just about to finish. Every note ends in one of three ways:
 
 | State | Meaning |
 | --- | --- |
 | `queued` | Given, not read yet |
-| `delivered` | The run has it, between two steps (`steer`) |
-| `carried` | The run ended first, or the note was meant for after it (`queue`). A new run starts with it, named in `nextRunId` |
+| `delivered` | The run has it (`steer`) |
+| `carried` | The run ended first, or the note was meant for after it (`queue`). A new run starts with it, named in `nextRunId`. Notes behind it wait for that run: they stay `queued`, with its `runId` |
 | `dropped` | The run was cancelled, failed, or Osmo restarted |
+
+Two things differ from Symphony's own queue, on purpose:
+
+- **A note for afterwards starts a fresh run.** Symphony would continue the same session. In Osmo each task has its own card, and gets earlier results as background only, so that an old ask is not taken for a new one.
+- **Inboxes are in memory only** (`RunInboxes` in `server/src/osmo_server/agent/collab.py`), one per run, from before it starts until it ends. The event log is the only record on disk, so nothing in an inbox can come back after a restart.
+
+A secret the user was asked for is blanked in a note before the note is saved or sent.
 
 ## Barge-in
 
@@ -91,7 +98,7 @@ The stream records that a secret was asked for, and whether it was given. The va
 - One numbered session stream, split into what is journalled and what only happens live.
 - A snapshot with a cursor, then events after it; `Last-Event-ID` to resume.
 - Approvals and questions as one kind of wait.
-- Steering now or queueing for after, with a note never lost when the run ends first.
+- Steering: its session inbox delivers notes (harness 0.0.19). Queueing for after follows its rules, a steering note first.
 - Streams closed first when the server stops, so a screen never holds up a shutdown.
 
 Runs live in the server's process, so they do not survive a restart. What was open then is closed on the next start: runs become `failed` with "Interrupted when Osmo restarted", waits `cancelled`, notes `dropped`.

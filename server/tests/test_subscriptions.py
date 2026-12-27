@@ -224,7 +224,7 @@ def test_text_prefers_the_subscription_and_voice_keeps_the_key() -> None:
 
 async def test_agent_automatically_selects_subscription_and_respects_override() -> None:
 
-    from core_ai.providers.defaults import DEFAULT_MODELS
+    from core_ai.providers.model_ids import DEFAULT_MODELS
 
 
     credentials = CredentialStore(FileSecretStore(None))
@@ -311,7 +311,7 @@ def test_claude_subscription_sends_a_bearer_with_the_oauth_beta() -> None:
 
 async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the_configured_model() -> None:
 
-    from core_ai.providers.defaults import DEFAULT_MODELS
+    from core_ai.providers.model_ids import DEFAULT_MODELS
 
 
     listed: list[dict[str, Any]] = []
@@ -341,7 +341,7 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
 
 async def test_a_key_out_of_credits_hands_agents_to_the_next_provider_until_it_changes() -> None:
 
-    from core_ai.providers.defaults import DEFAULT_MODELS
+    from core_ai.providers.model_ids import DEFAULT_MODELS
 
     from osmo_server.providers.credentials import billing_error
 

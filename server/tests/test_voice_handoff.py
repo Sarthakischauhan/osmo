@@ -23,6 +23,7 @@ from test_agent_phases import Watcher, watched_runs
 from test_computer_use import NOTES, Clock, FakeDesktop, Scripted, screen
 
 from osmo_server import observability
+from osmo_server.agent.collab import RunInboxes
 from osmo_server.agent.computer import Desktops
 from osmo_server.agent.link import RUN_ID, RUN_THREAD
 from osmo_server.agent.runs import SAY_STARTED, AgentDesk, AgentRuns, OpenOnScreenTool, RunAgentTool
@@ -166,6 +167,7 @@ class Backend:
 
     def __init__(self) -> None:
         self.submitted: list[Any] = []
+        self.inboxes = RunInboxes()
 
     async def submit(self, submission: Any) -> Any:
         self.submitted.append(submission)

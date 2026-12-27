@@ -35,7 +35,7 @@ from fastapi.staticfiles import StaticFiles
 import osmo_server.credentials.infisical as infisical_store
 from osmo_server import observability
 from osmo_server.agent.approvals import ApprovalAddon
-from osmo_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
+from osmo_server.agent.collab import COLLAB_TOOL_NAMES, RunInboxes, SteerableRunBackend, collab_tools
 from osmo_server.agent.computer import ComputerTool, Desktops, computer_pilot
 from osmo_server.agent.drawing import ScreenDrawTool
 from osmo_server.agent.inputs import InputDesk, create_input_router
@@ -143,7 +143,7 @@ async def keep_vaults(vaults: VaultIndex) -> None:
 
 def osmo_core_config(
     settings: Settings, access: ModelAccess, tools: list[Tool], inputs: InputDesk, secrets: SecretDesk, context_limits: Mapping[str, int],
-    browsers: BrowserSessions, *,
+    browsers: BrowserSessions, inboxes: RunInboxes, *,
     system_prompt: str | None = None, tool_names: frozenset[str] = AGENT_TOOLS, screen_subagent: bool = False,
 ) -> ServerConfig:
     risky = frozenset(settings.approval_tools)
@@ -170,7 +170,7 @@ def osmo_core_config(
         system_prompt=system_prompt or AGENT_INSTRUCTIONS,
         tools=[tool for tool in tools if tool.name in tool_names],
         context_limits=dict(context_limits),
-        addon_factories=[approvals, run_link, scrub],
+        addon_factories=[approvals, run_link, scrub, inboxes.addon],
         subagent_factory=subagents if screen_subagent and computer is not None else None,
         tool_result_max_chars=None,
     )
@@ -341,18 +341,19 @@ def create_app(
     music_now = MusicNow()
     music = music_tools(library, spotify, music_now)
     tools = osmo_tools(settings, http_client, access, board, browsers, vaults, calendar, scheduler, music, inputs, secrets, desktops)
-    core_config = osmo_core_config(settings, access, tools, inputs, secrets, context_limits or {}, browsers, screen_subagent=True)
+    inboxes = RunInboxes()
+    core_config = osmo_core_config(settings, access, tools, inputs, secrets, context_limits or {}, browsers, inboxes, screen_subagent=True)
     computer_config = osmo_core_config(
-        settings, access, tools, inputs, secrets, context_limits or {}, browsers,
+        settings, access, tools, inputs, secrets, context_limits or {}, browsers, inboxes,
         system_prompt=COMPUTER_INSTRUCTIONS, tool_names=COMPUTER_RUN_TOOLS,
     )
     draw_config = osmo_core_config(
-        settings, access, tools, inputs, secrets, context_limits or {}, browsers,
+        settings, access, tools, inputs, secrets, context_limits or {}, browsers, inboxes,
         system_prompt=DRAW_INSTRUCTIONS, tool_names=DRAW_RUN_TOOLS,
     )
     previews = PreviewCache(access, settings.preview_cache_dir)
     preview_limiter = KeyedRateLimiter(PREVIEW_RATE_LIMIT, PREVIEW_RATE_WINDOW_S, PREVIEW_CLIENTS_MAX)
-    backend = SteerableRunBackend(ModeExecutor({"default": core_config, "computer": computer_config, "draw": draw_config}))
+    backend = SteerableRunBackend(ModeExecutor({"default": core_config, "computer": computer_config, "draw": draw_config}), inboxes)
     computer_tool = next((tool for tool in tools if isinstance(tool, ComputerTool)), None)
     agents = AgentRuns(
         backend, storage, stream, inputs, access, settings.agent_model, browsers, desktops=desktops, auto_model=settings.agent_model_auto,

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
-from core_ai.providers.defaults import DEFAULT_MODELS
+from core_ai.providers.model_ids import DEFAULT_MODELS
 from pydantic import SecretStr
 
 from osmo_server.browser.chrome import find_chrome

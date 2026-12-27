@@ -7,6 +7,8 @@ from typing import Any, cast
 
 from conftest import FakeGrok
 from core_harness import ControlPlaneEvent
+from core_server import RunContext
+from core_server.runs.manager import RunRecord
 from test_agents import Step, agent_client, start_agent
 from test_browser import HoldingAgent
 from test_session import answer, call, next_event, say, tool_output
@@ -55,6 +57,9 @@ async def test_unexpected_agent_stream_end_marks_run_failed() -> None:
         async def events(self, run_id: str):  # type: ignore[no-untyped-def]
             if False:
                 yield run_id
+
+        async def get(self, run_id: str) -> RunRecord:
+            return RunRecord(run_id=run_id, context=RunContext(session_id="s"), status="completed")
 
     runs, watcher = a_run()
     runs.backend = cast(Any, EmptyBackend())
