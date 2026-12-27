@@ -2,13 +2,15 @@
 
 The bridge owns the voice turns. The voice model answers on its own (server VAD) and calls its
 quick tools (web search, notes, the calendar, music, set_voice), which the bridge runs directly and
-hands back. Longer work goes to a background agent (`run_agent`, see agent/runs.py): the bridge is
-the observer of its thread's agent runs, shows their events in the browser and tells the voice
-model about them, as `conversation.item.create` plus `response.create`, at the moment each
-notice's tag asks for. Barge-in stops the speech only; agent runs keep going.
+hands back. Longer work goes to a background agent (`run_agent`, see agent/runs.py).
 
-Every utterance, answer and agent notice is stored on the session's thread (storage.py); a new
-voice session (reconnect or model switch) is seeded from it.
+What is said and done goes on the thread's event stream (osmo_server/stream), which every screen follows; this socket
+carries only what belongs to the connection: audio, the session's state and voice, and requests to the device
+(`SessionEvent` in protocol.py). The bridge follows the stream too, on the voice model's behalf (`narrate`): what a
+run reports is told to the model as `conversation.item.create` plus `response.create`, at the moment the notice's
+tag asks for. Barge-in stops the speech only; agent runs keep going.
+
+A new voice session (reconnect or model switch) is seeded from the thread's recent transcript.
 
 Switching the voice: picker commits (`session.configure`) and the model's `set_voice`, validated against the
 available models and applied to the live session. A voice or effort change updates the session in place; a model
@@ -32,8 +34,8 @@ from pydantic import ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.exceptions import WebSocketException
 
-from osmo_server.agent.approvals import ApprovalBroker
 from osmo_server.agent.computer import DesktopSession
+from osmo_server.agent.inputs import InputDesk
 from osmo_server.agent.runs import (
     AgentDesk,
     AgentRuns,
@@ -41,7 +43,6 @@ from osmo_server.agent.runs import (
     AnswerAgentTool,
     CancelAgentTool,
     MessageAgentTool,
-    Notice,
     OpenOnScreenTool,
     RunAgentTool,
 )
@@ -61,11 +62,12 @@ from osmo_server.protocol import (
     ModelsEvent,
     MusicState,
     OsmoState,
-    ServerEvent,
     SessionConfigure,
     SessionEnd,
+    SessionEvent,
     SessionStart,
     StateEvent,
+    StreamEvent,
     ThreadEvent,
     UsageEvent,
     VoiceConfigured,
@@ -75,8 +77,10 @@ from osmo_server.protocol import (
     client_event_adapter,
 )
 from osmo_server.providers.credentials import PROVIDERS, ModelAccess
-from osmo_server.threads.storage import DEFAULT_THREAD_TITLE, MessageRecord, Storage, ThreadRecord
-from osmo_server.turn_events import action_text
+from osmo_server.stream.hub import EventStream, Follower
+from osmo_server.stream.transcript import Message, Notice, notice_for, transcript
+from osmo_server.threads.storage import DEFAULT_THREAD_TITLE, Storage, ThreadRecord
+from osmo_server.turn_events import action_text, picked_label
 from osmo_server.voice.catalog import (
     PREVIEW_RATE_LIMIT,
     PREVIEW_RATE_WINDOW_S,
@@ -114,35 +118,36 @@ class VoiceBridge:
         tools: Sequence[Tool],
         agents: AgentRuns,
         storage: Storage,
+        stream: EventStream,
         access: ModelAccess,
         board: WidgetBoard,
         previews: PreviewCache,
         default_voice: str,
-        broker: ApprovalBroker,
+        inputs: InputDesk,
         approval_tools: frozenset[str],
         music: MusicNow,
     ) -> None:
         self.browser, self.instructions = browser, instructions
         self.music = music
         self.desktop = DesktopSession(self.emit)
-        self.agents, self.storage, self.access, self.board = agents, storage, access, board
+        self.agents, self.storage, self.stream, self.access, self.board = agents, storage, stream, access, board
         self.previews = SessionPreviews(access, previews)
         self.desk = AgentDesk(agents)
-        self.transcript = Transcript(storage, instructions)
+        self.transcript = Transcript(stream, instructions)
         self.switch = VoiceSwitch(self)
         sink = VoiceToolSink(self.emit, self.transcript, self.switch.configure)
         voice_tools = [
             *tools, RunAgentTool(self.desk), OpenOnScreenTool(self.desk), AgentStatusTool(self.desk), CancelAgentTool(self.desk),
             MessageAgentTool(self.desk), AnswerAgentTool(self.desk),
         ]
-        self.broker = broker
+        self.inputs = inputs
         self.calls = VoiceToolCalls(
             voice_tools,
-            broker=broker,
+            inputs=inputs,
             approval_tools=approval_tools,
             session_id=f"voice-{secrets.token_hex(6)}",
             sink=sink,
-            emit=self.emit,
+            say=self.say,
             set_state=self.set_state,
         )
         self.thread: ThreadRecord | None = None
@@ -152,6 +157,7 @@ class VoiceBridge:
         self.state_detail: str | None = None
         self.turns = VoiceTurns(self, browser, self.transcript, self.calls)
         self.tasks: set[asyncio.Task[None]] = set()
+        self.narrator: asyncio.Task[None] | None = None
         self.pending_notices: list[Notice] = []
         self.notice_lock = asyncio.Lock()
         self.audio_frames = 0
@@ -176,15 +182,16 @@ class VoiceBridge:
             for task in tuple(self.tasks):
                 task.cancel()
             if self.thread is not None:
-                self.agents.unobserve(self.thread.id, self, self.desktop)
-            self.broker.deny_session(self.calls.approvals.session_id)
+                self.agents.desktops.detach(self.thread.id, self.desktop)
+            self.inputs.dismiss(self.calls.approvals.session_id)
             self.desktop.configure(False)
             await self.close_voice()
 
-    def spawn(self, work: Coroutine[Any, Any, None]) -> None:
+    def spawn(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task: asyncio.Task[None] = asyncio.create_task(work)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+        return task
 
     async def forward_audio(self, pcm: bytes) -> None:
         if self.voice is None or self.previews.mic_paused():
@@ -230,7 +237,7 @@ class VoiceBridge:
             if self.thread is not None and self.agents.browsers.widget_session(self.thread.id, event.id) is not None:
                 await self.agents.browsers.take_over(self.thread.id, event.user)
         elif isinstance(event, Interrupt):
-            await self.interrupt()
+            await self.interrupt(event.by)
         elif isinstance(event, WidgetAction):
             await self.widget_action(event)
         elif isinstance(event, SessionConfigure):
@@ -238,7 +245,10 @@ class VoiceBridge:
         elif isinstance(event, VoicePreviewRequest):
             self.spawn(self.preview(event))
 
-    async def emit(self, event: ServerEvent) -> None:
+    def say(self, event: StreamEvent) -> None:
+        self.transcript.say(event)
+
+    async def emit(self, event: SessionEvent) -> None:
         try:
             await self.browser.send_text(event.model_dump_json(exclude_none=True))
         except (WebSocketDisconnect, RuntimeError):
@@ -248,23 +258,36 @@ class VoiceBridge:
         if state == self.state and detail == self.state_detail:
             return
         self.state, self.state_detail = state, detail
-        await self.emit(StateEvent(state=state, detail=detail))
+        changed = StateEvent(state=state, detail=detail)
+        await self.emit(changed)
+        self.say(changed)
 
     async def open_thread(self, thread_id: str | None) -> None:
         thread = self.storage.get_thread(thread_id) if thread_id is not None else None
         if thread is None:
             thread = self.storage.create_thread()
         if self.thread is not None:
-            self.agents.unobserve(self.thread.id, self, self.desktop)
+            self.agents.desktops.detach(self.thread.id, self.desktop)
+        if self.narrator is not None:
+            self.narrator.cancel()
         self.thread = thread
         self.transcript.thread_id = thread.id
         self.desk.thread_id = thread.id
-        self.agents.observe(thread.id, self, self.desktop)
-        await self.emit(ThreadEvent(thread=thread))
-        session = self.agents.browsers.sessions.get(thread.id)
+        self.agents.desktops.attach(thread.id, self.desktop)
+        self.narrator = self.spawn(self.narrate(self.stream.follow(thread_id=thread.id)))
         self.agents.browsers.resume(thread.id)
-        if session is not None:
-            await self.emit(session.render())
+        await self.emit(ThreadEvent(thread=thread))
+        self.say(ThreadEvent(thread=thread))
+
+    async def narrate(self, follower: Follower) -> None:
+        try:
+            while not self.stream.closed:
+                item = await follower.next()
+                notice = notice_for(item.event) if item is not None else None
+                if notice is not None:
+                    await self.tell(notice)
+        finally:
+            follower.close()
 
     async def record_usage(self, done: ResponseDone) -> None:
         if self.thread is None:
@@ -274,7 +297,7 @@ class VoiceBridge:
         if usage is not None:
             log_usage(usage, "voice response")
             self.storage.add_usage(usage)
-            await self.emit(UsageEvent(usage=usage))
+            self.say(UsageEvent(usage=usage))
 
     async def title_from(self, text: str) -> None:
         if self.thread is None or self.thread.title != DEFAULT_THREAD_TITLE:
@@ -286,6 +309,7 @@ class VoiceBridge:
         if renamed is not None:
             self.thread = renamed
             await self.emit(ThreadEvent(thread=renamed))
+            self.say(ThreadEvent(thread=renamed))
 
     async def start(self, event: SessionStart) -> None:
         if self.voice is not None:
@@ -336,8 +360,8 @@ class VoiceBridge:
     async def replay(self, voice: VoiceSession) -> None:
         if self.thread is None:
             return
-        for message in recent_messages(self.storage.messages(self.thread.id), time.time()):
-            await voice.add_message("assistant" if message.role == "assistant" else "user", message.text)
+        for message in recent_messages(transcript(self.stream.history(self.thread.id)), time.time()):
+            await voice.add_message("assistant" if message.role == "assistant" else "user", f"{message.text} …" if message.interrupted else message.text)
 
     async def close_voice(self) -> None:
         voice, self.voice = self.voice, None
@@ -351,10 +375,10 @@ class VoiceBridge:
         await self.close_voice()
         await self.set_state("idle", "voice session ended")
 
-    async def interrupt(self) -> None:
+    async def interrupt(self, by: Literal["voice", "tap"]) -> None:
         if self.voice is None:
             return
-        await self.turns.cut_off(self.voice)
+        await self.turns.cut_off(self.voice, by)
         await self.set_state("listening", BARGE_IN)
 
     async def widget_action(self, action: WidgetAction) -> None:
@@ -364,14 +388,11 @@ class VoiceBridge:
         text = action_text(action, widget)
         if text is None or not self.board.answer(action.id):
             return
-        await self.turns.cut_off(self.voice)
-        self.transcript.record("user", text)
+        await self.turns.cut_off(self.voice, "tap")
+        self.transcript.asked(text, "tap", picked_label(action, widget))
         await self.set_state("thinking")
         await self.voice.add_message("user", text)
         await self.turns.ask(self.voice)
-
-    async def show(self, event: ServerEvent) -> None:
-        await self.emit(event)
 
     async def tell(self, notice: Notice) -> None:
         if self.voice is None:
@@ -407,7 +428,7 @@ REPLAY_WINDOW_S = 2 * 60 * 60
 REPLAY_MAX = 40
 
 
-def recent_messages(messages: Sequence[MessageRecord], now: float) -> list[MessageRecord]:
+def recent_messages(messages: Sequence[Message], now: float) -> list[Message]:
     since = now - REPLAY_WINDOW_S
     return [message for message in messages if message.createdAt >= since][-REPLAY_MAX:]
 
@@ -430,7 +451,7 @@ class SwitchHost(Protocol):
     access: ModelAccess
     turns: TurnState
 
-    async def emit(self, event: ServerEvent) -> None:
+    async def emit(self, event: SessionEvent) -> None:
         pass
 
     async def set_state(self, state: OsmoState, detail: str | None = None) -> None:

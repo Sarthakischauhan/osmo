@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import FakeGrok, make_client, xai_key_store
+from conftest import FakeGrok, make_client, stream_of, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.providers.base import BaseProvider
 from core_ai.types import Message, StreamEvent
@@ -343,22 +343,15 @@ def browser_client(
 
 def until_run(ws: WebSocketTestSession, status: str) -> list[dict[str, Any]]:
     seen: list[dict[str, Any]] = []
-    while True:
-        message = ws.receive()
-        if message.get("text") is None:
-            continue
-        event: dict[str, Any] = json.loads(message["text"])
-        seen.append(event)
-        if event["type"] == "agent.update" and event["status"] == status:
-            return seen
+    while not (seen and seen[-1]["type"] == "agent.update" and seen[-1]["status"] == status):
+        seen.append(stream_of(ws).get(timeout=10))
+    return seen
 
 
 def until_ended(ws: WebSocketTestSession, widget_id: str) -> list[dict[str, Any]]:
     seen: list[dict[str, Any]] = []
     while not (seen and seen[-1]["type"] == "widget.update" and seen[-1]["id"] == widget_id and seen[-1]["patch"] == {"status": "ended"}):
-        message = ws.receive()
-        if message.get("text") is not None:
-            seen.append(json.loads(message["text"]))
+        seen.append(stream_of(ws).get(timeout=10))
     return seen
 
 
@@ -499,8 +492,9 @@ def test_a_new_session_on_the_thread_before_the_run_is_over_keeps_its_browser(gr
         user_sends(ws, type="session.end")
         until(lambda: next_event(ws, "state")["state"] == "idle")
         user_sends(ws, type="session.start", voice="eve", threadId=thread_id)
-        restored = next_event(ws, "widget.render")
-        assert restored["widget"]["type"] == "browser"
+        assert next_event(ws, "thread")["thread"]["id"] == thread_id
+        [restored] = client.get(f"/api/threads/{thread_id}").json()["live"]
+        assert restored["type"] == "widget.render" and restored["widget"]["type"] == "browser"
 
         agent.release.set()
         until_run(ws, "completed")
@@ -533,7 +527,8 @@ def test_a_client_that_connects_again_gets_the_browser_widget_back_as_it_is(grok
 
         with client.websocket_connect("/ws") as second:
             user_sends(second, type="session.start", voice="eve", threadId=thread_id)
-            restored = next_event(second, "widget.render")
+            assert next_event(second, "thread")["thread"]["id"] == thread_id
+            [restored] = client.get(f"/api/threads/{thread_id}").json()["live"]
             assert restored["widget"]["id"] == widget["id"] and restored["widget"]["type"] == "browser"
             props = restored["widget"]["props"]
             assert props["status"] == "live" and props["url"] == PAGE
@@ -575,7 +570,7 @@ def test_the_user_clicks_scrolls_and_types_into_the_page_without_approval(grok: 
             ("keyUp", "Enter", None, 13),
         ]
         agent.release.set()
-        assert {event["type"] for event in until_run(ws, "completed")} & {"approval.request"} == set()
+        assert {event["type"] for event in until_run(ws, "completed")} & {"input.requested"} == set()
 
 
 def test_input_the_protocol_does_not_allow_never_reaches_the_page(grok: FakeGrok, chrome: FakeChrome) -> None:
@@ -617,16 +612,16 @@ def test_clicking_and_typing_wait_for_approval_but_reading_does_not(grok: FakeGr
     )
     with browser_client(grok, agent, chrome) as client, client.websocket_connect("/ws") as ws:
         start_agent(ws, grok, "buy boots")
-        asked = next_event(ws, "approval.request")
-        assert asked["tool"] == "browser_click" and asked["summary"] == "Clicking · the Buy now button"
+        asked = next_event(ws, "input.requested")
+        assert asked["tool"] == "browser_click" and asked["prompt"] == "Clicking · the Buy now button"
         assert json.loads(asked["arguments"]) == {"ref": 3, "target": "the Buy now button"}
         assert {"Page.navigate", "Accessibility.getFullAXTree"} <= set(chrome.methods())
         assert chrome.params("Input.dispatchMouseEvent") == []
 
-        assert client.post(f"/api/approvals/{asked['approvalId']}", json={"approved": False}).status_code == 204
-        second = next_event(ws, "approval.request")
+        assert client.post(f"/api/inputs/{asked['requestId']}", json={"approved": False}).status_code == 204
+        second = next_event(ws, "input.requested")
         assert chrome.params("Input.dispatchMouseEvent") == []
-        assert client.post(f"/api/approvals/{second['approvalId']}", json={"approved": True}).status_code == 204
+        assert client.post(f"/api/inputs/{second['requestId']}", json={"approved": True}).status_code == 204
         until_run(ws, "completed")
         assert [p["type"] for p in chrome.params("Input.dispatchMouseEvent")] == ["mousePressed", "mouseReleased"]
 

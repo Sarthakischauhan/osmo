@@ -43,4 +43,4 @@ Read `.agents/skills/repo-conventions/SKILL.md`.
 Read `.agents/skills/write-pull-requests/SKILL.md`.
 </important>
 
-Docs: `README.md`, `docs/configuration.md`, and `<directory>/README.md`.
+Docs: `README.md`, `docs/event-stream.md`, `docs/configuration.md`, and `<directory>/README.md`.

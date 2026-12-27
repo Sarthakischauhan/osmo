@@ -3,7 +3,7 @@ import { MicCapture, PcmPlayer } from "./audio";
 import { OsmoClient } from "./client";
 import { EchoGuard } from "./echoGuard";
 import { SileroVad } from "./sileroVad";
-import { AUDIO_SAMPLE_RATE, BARGE_IN, type BrowserInput, type Effort, type MusicState, type OsmoState, type ServerEvent, type VoiceModel, type VoiceSelection } from "./protocol";
+import { AUDIO_SAMPLE_RATE, BARGE_IN, type BrowserInput, type Effort, type MusicState, type OsmoState, type SessionEvent, type VoiceModel, type VoiceSelection } from "./protocol";
 
 export type OsmoConnection = "disconnected" | "connecting" | "connected";
 
@@ -13,7 +13,7 @@ export interface OsmoSessionOptions {
   model?: string;
   effort?: Effort;
   threadId?: string;
-  onEvent?: (event: ServerEvent) => void;
+  onEvent?: (event: SessionEvent) => void;
 }
 
 export interface OsmoSession {
@@ -146,7 +146,7 @@ export function useOsmoSession({ url, voice, model, effort, threadId, onEvent }:
         }
         if (step.bargeIn) {
           player.cut();
-          client.send({ type: "interrupt" });
+          client.send({ type: "interrupt", by: "voice" });
         }
         for (const held of step.send) client.sendAudio(held);
       });
@@ -173,7 +173,7 @@ export function useOsmoSession({ url, voice, model, effort, threadId, onEvent }:
     const current = runtime.current;
     if (!current) return;
     current.player.flush();
-    current.client.send({ type: "interrupt" });
+    current.client.send({ type: "interrupt", by: "tap" });
   }, []);
 
   const sendWidgetAction = useCallback((id: string, action: string, value?: string) => {

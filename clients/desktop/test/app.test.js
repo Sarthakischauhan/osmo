@@ -140,7 +140,7 @@ test('a call from the orb continues the workspace\'s open thread, with the mic a
   socket.message(JSON.stringify({ type: 'state', state: 'listening', detail: 'barge-in' }));
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, earlier.flushes + 1);
   await call(audioWindow(), CHANNELS.audioBargeIn);
-  assert.deepEqual(socket.json().at(-1), { type: 'interrupt' });
+  assert.deepEqual(socket.json().at(-1), { type: 'interrupt', by: 'voice' });
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, earlier.flushes + 1);
   socket.message(JSON.stringify({ type: 'state', state: 'listening', detail: 'barge-in' }));
   assert.equal(asked(audioWindow(), CHANNELS.audioFlush).length, earlier.flushes + 2);

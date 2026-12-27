@@ -25,7 +25,7 @@ Have a live voice conversation and interrupt when you want to change direction. 
 
 ### Delegate the work, not the conversation.
 
-Send research and browser tasks to a background agent while you keep talking. Follow progress in Tasks, review actions that need approval, or take over the browser yourself. A run cut off by a server restart is marked interrupted, never silently lost.
+Send research and browser tasks to a background agent while you keep talking. Follow progress in the chat or in Tasks, add a note while it works, and answer when it needs a decision, an approval or a token. Take over the browser yourself at any time. A run cut off by a server restart is marked interrupted, never silently lost.
 
 ### Bring your day into the same workspace.
 

@@ -1,29 +1,26 @@
 import { readFileSync } from "node:fs";
-import type { AgentRunStatus, ServerEvent } from "@osmo/composer";
+import type { AgentRunStatus, StreamEvent } from "@osmo/composer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalPrompt } from "../src/components/ApprovalPrompt";
 import { activeBar, activeMark, computeScrollMetrics, SCROLL_BARS } from "../src/components/ScrollDirectionBar";
 import { FloatingOrb } from "../src/orb/FloatingOrb";
 import { agentActivity } from "../src/feed/compact";
-import { emptyFeed, reduceFeed } from "../src/feed/feed";
-import { type Runs, reduceRuns } from "../src/lib/runs";
+import { ask, runsOf, turnsOf } from "./support/stream";
 
-const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): ServerEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });
-const events: ServerEvent[] = [
+const update = (runId: string, status: AgentRunStatus, phase?: string, result?: string): StreamEvent => ({ type: "agent.update", runId, task: `task ${runId}`, status, phase, result });
+const events: StreamEvent[] = [
   { type: "transcript.delta", role: "user", text: "Find trail shoes", itemId: "u1", final: true },
   { type: "transcript.delta", role: "assistant", text: "Looking at three shops now", itemId: "a1", final: true },
   { type: "state", state: "working", detail: "Searching the web" },
   { type: "widget.render", widget: { id: "w1", type: "browser", props: { url: "http://shop" } } },
   update("r1", "running", "Reading the shop"),
-  update("r2", "waiting_approval", "Clicking Buy"),
-  { type: "approval.request", approvalId: "p2", runId: "r2", tool: "browser_click", summary: "Clicking Buy", arguments: "{}" },
+  update("r2", "waiting", "Clicking Buy"),
+  ask("approval", { requestId: "p2", runId: "r2" }),
   update("r3", "failed", undefined, "The shop did not load"),
 ];
-const turns = events.reduce(reduceFeed, emptyFeed).turns;
-const runs = events.reduce<Runs>((all, event, i) => reduceRuns(all, event, i), {});
-const activity = agentActivity(runs, turns, undefined, 10);
-const decide = async () => undefined;
+const activity = agentActivity(runsOf(events), turnsOf(events), "t1", 10);
+const answer = async () => undefined;
 
 describe("scroll direction bar metrics", () => {
   it("lights the question being read: the last one above the reading line, or the last once at the bottom", () => {
@@ -51,8 +48,7 @@ describe("scroll direction bar metrics", () => {
 });
 
 describe("the approval prompt's title", () => {
-  const turn = turns.find((item) => item.role === "approval");
-  const title = (step: number | undefined) => (turn?.role === "approval" ? renderToStaticMarkup(<ApprovalPrompt turn={turn} step={step} onDecide={() => undefined} />) : "");
+  const title = (step: number | undefined) => renderToStaticMarkup(<ApprovalPrompt ask={ask("approval")} step={step} />);
 
   it("names the step when the run's steps are known", () => {
     expect(title(2)).toContain("Approve step 2?");
@@ -71,12 +67,12 @@ const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 describe("the floating orb", () => {
   const orb = (props: { answer?: string; status?: string; activity?: typeof activity; placement?: { side: "below" | "above"; orbLeft: number; placed: number } } = {}) =>
     renderToStaticMarkup(
-      <FloatingOrb mode="idle" outputLevel={() => 0} runs={runs} activity={props.activity ?? agentActivity({}, [], undefined, 0)} answer={props.answer} status={props.status} theme="dark" onDecide={decide} onTalk={() => undefined} onExpand={() => undefined} placement={props.placement ?? { side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
+      <FloatingOrb mode="idle" outputLevel={() => 0} activity={props.activity ?? agentActivity({}, [], undefined, 0)} answer={props.answer} status={props.status} theme="dark" onAnswer={answer} onTalk={() => undefined} onExpand={() => undefined} placement={props.placement ?? { side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
     );
 
   it("wears its mood and says it in the tooltip", () => {
     const html = renderToStaticMarkup(
-      <FloatingOrb mode="listening" mood="working" outputLevel={() => 0} runs={runs} activity={{ ...agentActivity({}, [], undefined, 0), running: 2 }} theme="dark" onDecide={decide} onTalk={() => undefined} onExpand={() => undefined} placement={{ side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
+      <FloatingOrb mode="listening" mood="working" outputLevel={() => 0} activity={{ ...agentActivity({}, [], undefined, 0), running: 2 }} theme="dark" onAnswer={answer} onTalk={() => undefined} onExpand={() => undefined} placement={{ side: "below", orbLeft: 0, placed: 0 }} onBoxHeight={() => undefined} />,
     );
     expect(html).toContain('data-mood="working"');
     expect(html).toContain('title="Working on 2 tasks in the background"');
@@ -106,6 +102,18 @@ describe("the floating orb", () => {
     for (const text of ["osmo-answer-bar", "Searching the web"]) expect(html).not.toContain(text);
     expect(html).toContain('data-shape="block"');
     expect(css).toMatch(/\.osmo-floating-box\[data-variant="approval"\] \{[^}]*--radius-button: var\(--radius, 3px\);[^}]*border-color: #f5a524;[^}]*background: var\(--background\);/);
+  });
+
+  it("answers a question or a hand-off with a tap, and opens Osmo for a secret or a typed answer", () => {
+    const asking = (waiting: ReturnType<typeof ask>) => orb({ activity: { ...activity, waiting } });
+    const question = asking(ask("question", { prompt: "Which night?", choices: ["Friday", "Saturday"] }));
+    expect(question).toContain("Needs your answer");
+    expect(question).toContain(">Friday</button>");
+    const secret = asking(ask("secret", { prompt: "A GitHub access token." }));
+    expect(secret).toContain("Needs a secret from you");
+    expect(secret).toContain(">Open Osmo</button>");
+    expect(secret).not.toContain("<input");
+    expect(asking(ask("question", { prompt: "What should it say?" }))).toContain(">Open Osmo</button>");
   });
 
   it("shows the tool being called in place of the answer while it runs", () => {

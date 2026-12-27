@@ -17,6 +17,9 @@ class Host:
     async def emit(self, event: object) -> None:
         self.events.append(event)
 
+    def say(self, event: object) -> None:
+        self.events.append(event)
+
     async def set_state(self, state: str, detail: str | None = None) -> None:
         self.states.append((state, detail))
 

@@ -119,10 +119,10 @@ def settle(client: TestClient, run_id: str, approve: Callable[[dict[str, Any]], 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         listed = client.get("/api/runs").json()
-        for approval in listed["approvals"]:
-            if approval["runId"] == run_id:
-                asked.append(approval["tool"])
-                ok = client.post(f"/api/approvals/{approval['approvalId']}", json={"approved": approve(approval)})
+        for waiting in listed["inputs"]:
+            if waiting["runId"] == run_id:
+                asked.append(waiting["tool"])
+                ok = client.post(f"/api/inputs/{waiting['requestId']}", json={"approved": approve(waiting)})
                 assert ok.status_code == 204
         run = next(r for r in listed["runs"] if r["runId"] == run_id)
         if run["status"] in {"completed", "failed", "cancelled"}:

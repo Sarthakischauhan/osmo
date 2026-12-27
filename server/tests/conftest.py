@@ -6,12 +6,14 @@ import asyncio
 import json
 import queue
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
 
+import anyio
 import httpx
 import pytest
 from core_ai import GrokProvider, ModelRegistry
@@ -30,6 +32,7 @@ from osmo_server.credentials.keychain import Keychain
 from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth, SecretStore
 from osmo_server.providers.credentials import TEXT_PROVIDERS
 from osmo_server.settings import Settings
+from osmo_server.stream.hub import EventStream
 
 XAI_TTS_VOICES = (VoiceInfo("eve", "Eve"), VoiceInfo("ara", "Ara"), VoiceInfo("sal", "Sal"), VoiceInfo("rex", "Rex"))
 
@@ -134,11 +137,55 @@ REQUEST_WAIT_S = 0.2
 LOCAL_BASE_URL = "http://127.0.0.1:8787"
 
 
+TAPS: dict[int, queue.Queue[dict[str, Any]]] = {}
+
+
 class LocalClient(TestClient):
+    """Every socket it opens also taps the app's event stream (`stream_of`), as the screen beside a voice session does."""
 
     def websocket_connect(self, url: str, subprotocols: Sequence[str] | None = None, **kwargs: Any) -> WebSocketTestSession:
         headers = {"host": "127.0.0.1:8787", **kwargs.pop("headers", {})}
-        return super().websocket_connect(url, subprotocols, headers=headers, **kwargs)
+        session = super().websocket_connect(url, subprotocols, headers=headers, **kwargs)
+        tap: queue.Queue[dict[str, Any]] = queue.Queue()
+        TAPS[id(session)] = tap
+        stream: EventStream = self.app.state.stream  # type: ignore[attr-defined]
+        stream.listen(lambda item: tap.put(item.event.model_dump(mode="json", exclude_none=True)))
+        return session
+
+
+def stream_of(ws: WebSocketTestSession) -> queue.Queue[dict[str, Any]]:
+    return TAPS[id(ws)]
+
+
+QUIET_S = 10
+
+
+def socket_event(ws: WebSocketTestSession) -> dict[str, Any] | None:
+    """The next event on the socket if one has arrived, audio skipped."""
+    while True:
+        try:
+            message = ws.portal.call(ws._send_rx.receive_nowait)
+        except anyio.WouldBlock:
+            return None
+        ws._raise_on_close(message)
+        if message.get("text") is not None:
+            event: dict[str, Any] = json.loads(message["text"])
+            return event
+
+
+def everything(ws: WebSocketTestSession) -> Iterator[dict[str, Any]]:
+    """What the socket sends and what the stream publishes, as they arrive: a desktop answers one and watches the other."""
+    quiet_until = time.monotonic() + QUIET_S
+    while time.monotonic() < quiet_until:
+        event = socket_event(ws)
+        if event is None:
+            try:
+                event = stream_of(ws).get(timeout=0.01)
+            except queue.Empty:
+                continue
+        yield event
+        quiet_until = time.monotonic() + QUIET_S
+    raise AssertionError("nothing more happened")
 
 
 def record_request(message: str | bytes, requests: asyncio.Queue[dict[str, Any]]) -> None:

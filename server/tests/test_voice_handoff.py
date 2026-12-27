@@ -19,24 +19,24 @@ from typing import Any, cast
 import pytest
 from core_ai.types import StreamEvent
 from core_ai.voice import ToolCall
-from test_agent_phases import Observer
+from test_agent_phases import Watcher, watched_runs
 from test_computer_use import NOTES, Clock, FakeDesktop, Scripted, screen
 
 from osmo_server import observability
+from osmo_server.agent.collab import RunInboxes
 from osmo_server.agent.computer import Desktops
 from osmo_server.agent.link import RUN_ID, RUN_THREAD
 from osmo_server.agent.runs import SAY_STARTED, AgentDesk, AgentRuns, OpenOnScreenTool, RunAgentTool
-from osmo_server.browser.sessions import BrowserSessions
 from osmo_server.computer_use import Decision, Goal, Limits, Pilot
 from osmo_server.computer_use.actions import requests_for, web_address
 from osmo_server.computer_use.screen import Observation
 from osmo_server.observability import CallUsage
 from osmo_server.settings import DEFAULT_INSTRUCTIONS
-from osmo_server.threads.storage import AgentRunRecord, MessageRecord, SQLiteStorage, UsageRecord
+from osmo_server.stream.transcript import Message
+from osmo_server.threads.storage import AgentRunRecord, SQLiteStorage, UsageRecord
 from osmo_server.turn_events import activity_label
 from osmo_server.voice.bridge import REPLAY_MAX, REPLAY_WINDOW_S, recent_messages
 from osmo_server.voice.turns import announced
-from osmo_server.widgets import WidgetBoard
 
 
 def test_the_voice_model_is_never_told_to_announce_an_agent() -> None:
@@ -80,7 +80,7 @@ def runs_on(desktop: Any | None, pilot: Pilot | None = None) -> AgentRuns:
     desktops = Desktops()
     if desktop is not None:
         desktops.attach("t1", desktop)
-    return AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), cast(Any, None), "grok:test", BrowserSessions(None, WidgetBoard()), desktops=desktops, pilot=pilot)
+    return watched_runs(desktops=desktops, pilot=pilot)[0]
 
 
 async def test_open_on_screen_opens_a_page_with_one_desktop_request() -> None:
@@ -167,6 +167,7 @@ class Backend:
 
     def __init__(self) -> None:
         self.submitted: list[Any] = []
+        self.inboxes = RunInboxes()
 
     async def submit(self, submission: Any) -> Any:
         self.submitted.append(submission)
@@ -186,19 +187,17 @@ class Access:
         return True
 
 
-def runs_with(pilot: Pilot, desktop: Any) -> tuple[AgentRuns, Observer, Backend]:
-    runs = runs_on(desktop, pilot)
+def runs_with(pilot: Pilot, desktop: Any) -> tuple[AgentRuns, Watcher, Backend]:
+    desktops = Desktops()
+    desktops.attach("t1", desktop)
     backend = Backend()
-    runs.backend = cast(Any, backend)
-    runs.access = cast(Any, Access())
-    observer = Observer()
-    runs.observe("t1", observer)
-    return runs, observer, backend
+    runs, watcher = watched_runs(backend, Access(), desktops=desktops, pilot=pilot)
+    return runs, watcher, backend
 
 
 async def settle(runs: AgentRuns, run_id: str) -> AgentRunRecord:
     for _ in range(200):
-        if runs.runs[run_id].status not in ("running", "waiting_approval"):
+        if runs.runs[run_id].status not in ("running", "waiting"):
             return runs.runs[run_id]
         await asyncio.sleep(0.01)
     raise AssertionError("the run did not end")
@@ -206,14 +205,14 @@ async def settle(runs: AgentRuns, run_id: str) -> AgentRunRecord:
 
 async def test_a_computer_run_on_the_pilot_needs_no_run_model() -> None:
     desktop = Desktop(NOTES)
-    runs, observer, backend = runs_with(fast_pilot([Decision(op="done", driver="jev", note="Notes is open")]), desktop)
+    runs, watcher, backend = runs_with(fast_pilot([Decision(op="done", driver="jev", note="Notes is open")]), desktop)
     started = await runs.start("t1", "open Notes", "computer", Goal(goal="open Notes", app="Notes"))
     assert isinstance(started, AgentRunRecord)
     done = await settle(runs, started.runId)
     assert done.status == "completed"
     assert backend.submitted == []
     assert "Notes is open" in (done.result or "")
-    assert observer.told[-1].tag == "interrupt" and observer.told[-1].text.startswith(f"[agent {started.runId}] done:")
+    assert watcher.told[-1].tag == "interrupt" and watcher.told[-1].text.startswith(f"[agent {started.runId}] done:")
     assert runs.desktops.holder is None
 
 
@@ -239,7 +238,7 @@ async def test_cancelling_a_run_on_the_pilot_stops_it() -> None:
             await gate.wait()
             return await super().request(action)
 
-    runs, observer, backend = runs_with(fast_pilot([Decision(op="done", driver="jev")]), Waiting(NOTES))
+    runs, watcher, backend = runs_with(fast_pilot([Decision(op="done", driver="jev")]), Waiting(NOTES))
     started = await runs.start("t1", "open Notes", "computer", Goal(goal="open Notes"))
     assert isinstance(started, AgentRunRecord)
     await asyncio.sleep(0.01)
@@ -249,8 +248,8 @@ async def test_cancelling_a_run_on_the_pilot_stops_it() -> None:
     assert runs.desktops.holder is None
 
 
-def message(id: int, at: float, text: str, role: str = "user") -> MessageRecord:
-    return MessageRecord(id=id, threadId="t1", role=cast(Any, role), text=text, createdAt=at)
+def message(id: int, at: float, text: str, role: str = "user") -> Message:
+    return Message(id=id, threadId="t1", role=cast(Any, role), text=text, createdAt=at)
 
 
 def test_a_new_voice_session_hears_only_the_recent_turns() -> None:
@@ -296,7 +295,7 @@ async def test_a_model_call_made_by_computer_use_is_priced_logged_and_tallied(ca
     assert usage is not None and usage.runId == "r1" and usage.costUsd is not None and usage.costUsd > 0
     assert [row.model for row in runs.storage.usage_since(0)] == ["openai:gpt-5.4-mini"]
     assert "screen look model=openai:gpt-5.4-mini in=1000 cached=200 out=100" in caplog.text
-    await runs.update(runs.runs["r1"], "completed", result="ok")
+    runs.end(runs.runs["r1"], "completed", "ok")
     assert "task r1 completed in" in caplog.text and "1 model calls" in caplog.text and "openai:gpt-5.4-mini" in caplog.text
 
 

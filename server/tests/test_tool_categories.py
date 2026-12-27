@@ -10,11 +10,14 @@ import pytest
 from core_ai import ModelRegistry
 from core_harness import EventSink
 
+from osmo_server.agent.inputs import InputDesk
+from osmo_server.agent.secrets import SecretDesk
 from osmo_server.app import osmo_tools
 from osmo_server.browser.sessions import BrowserSessions
 from osmo_server.browser.tools import BROWSER_TOOL_NAMES
 from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
+from osmo_server.credentials.keychain import MemoryKeychain
 from osmo_server.credentials.store import FileSecretStore
 from osmo_server.integrations.github import GITHUB_TOOL_NAMES
 from osmo_server.integrations.web_search import EXA_MCP_URL, WebSearchTool
@@ -34,12 +37,12 @@ def tool_names(categories: str | None) -> set[str]:
     calendar = CalendarStore(None)
     client = httpx.AsyncClient()
     music = music_tools(LocalLibrary(()), SpotifyAccount(None, access.credentials, client), MusicNow())
-    tools = osmo_tools(settings, client, access, board, BrowserSessions(None, board), VaultIndex(()), calendar, Scheduler(calendar, VaultIndex(()), "UTC"), music)
+    tools = osmo_tools(settings, client, access, board, BrowserSessions(None, board), VaultIndex(()), calendar, Scheduler(calendar, VaultIndex(()), "UTC"), music, InputDesk(), SecretDesk(MemoryKeychain()))
     return {tool.name for tool in tools}
 
 
 def test_osmo_tools_follows_the_enabled_categories() -> None:
-    osmo = {"render_widget", "update_widget", "set_voice", "ask_user", "update_plan"}
+    osmo = {"render_widget", "update_widget", "set_voice", "ask_user", "request_secret", "update_plan"}
     assert tool_names(None) == osmo | {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"} | MUSIC_TOOL_NAMES | GITHUB_TOOL_NAMES
     assert tool_names("github") == GITHUB_TOOL_NAMES == {"github_read", "github_write"}
     assert tool_names("music") == MUSIC_TOOL_NAMES == {"music_play", "music_control", "music_status"}
@@ -57,7 +60,7 @@ def test_the_voice_model_does_quick_things_and_the_agent_long_ones() -> None:
 
     shared = {"web_search", "vault_search", "vault_read", "vault_write", "calendar_events", "calendar_add_event", "automation_create"}
     assert VOICE_TOOLS & AGENT_TOOLS == shared
-    assert AGENT_TOOLS == {"render_widget", "update_widget", "screen_draw", "ask_user", "update_plan"} | BROWSER_TOOL_NAMES | GITHUB_TOOL_NAMES | shared
+    assert AGENT_TOOLS == {"render_widget", "update_widget", "screen_draw", "ask_user", "request_secret", "update_plan"} | BROWSER_TOOL_NAMES | GITHUB_TOOL_NAMES | shared
     assert {"set_voice"} | MUSIC_TOOL_NAMES | shared <= VOICE_TOOLS
     assert not ({"set_voice"} | MUSIC_TOOL_NAMES) & AGENT_TOOLS
 

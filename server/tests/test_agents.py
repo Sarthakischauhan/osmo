@@ -101,20 +101,20 @@ def test_an_agent_run_asks_for_approval_and_reports_back(grok: FakeGrok, denied_
     with agent_client(grok, denied_card, approval_tools=("render_widget",)) as client, client.websocket_connect("/ws") as ws:
         run_id = start_agent(ws, grok, "look up a cat")
 
-        assert next_event(ws, "agent.update")["status"] == "waiting_approval"
-        asked = next_event(ws, "approval.request")
+        assert next_event(ws, "agent.update")["status"] == "waiting"
+        asked = next_event(ws, "input.requested")
         assert asked["runId"] == run_id and asked["tool"] == "render_widget"
         answer(grok, "I'm working on it.", "r1-ack")
         assert "needs approval" in told(grok, f"[agent {run_id}]")
         grok.next_of("response.create")
         answer(grok, "Please review the approval.", "r2-ack")
         listed = client.get("/api/runs").json()
-        assert [(run["runId"], run["status"]) for run in listed["runs"]] == [(run_id, "waiting_approval")]
-        assert [approval["approvalId"] for approval in listed["approvals"]] == [asked["approvalId"]]
+        assert [(run["runId"], run["status"]) for run in listed["runs"]] == [(run_id, "waiting")]
+        assert [waiting["requestId"] for waiting in listed["inputs"]] == [asked["requestId"]]
 
-        assert client.post(f"/api/approvals/{asked['approvalId']}", json={"approved": False}).status_code == 204
-        assert next_event(ws, "approval.resolved") == {
-            "type": "approval.resolved", "approvalId": asked["approvalId"], "runId": run_id, "approved": False,
+        assert client.post(f"/api/inputs/{asked['requestId']}", json={"approved": False}).status_code == 204
+        assert next_event(ws, "input.resolved") == {
+            "type": "input.resolved", "requestId": asked["requestId"], "runId": run_id, "kind": "approval", "outcome": "denied",
         }
         assert told(grok, f"[agent {run_id}]") == f"[agent {run_id}] the user denied the step"
 
@@ -122,7 +122,7 @@ def test_an_agent_run_asks_for_approval_and_reports_back(grok: FakeGrok, denied_
         while done["status"] != "completed":
             done = next_event(ws, "agent.update")
         assert done["result"] == "Skipped the card."
-        assert client.get("/api/runs").json()["approvals"] == []
+        assert client.get("/api/runs").json()["inputs"] == []
         assert client.get("/api/runs", params={"since": done_after(client, thread_runs=1)}).json()["runs"] == []
         assert [run["status"] for run in client.get("/api/runs").json()["runs"]] == ["completed"]
         assert told(grok, f"[agent {run_id}]") == f"[agent {run_id}] done: Skipped the card."
@@ -133,7 +133,7 @@ def test_an_agent_run_asks_for_approval_and_reports_back(grok: FakeGrok, denied_
         assert [(run["runId"], run["status"]) for run in detail["runs"]] == [(run_id, "completed")]
         assert [m["role"] for m in detail["messages"]][:1] == ["user"]
         assert f"[agent {run_id}] done: Skipped the card." in [m["text"] for m in detail["messages"]]
-        assert client.post(f"/api/approvals/{asked['approvalId']}", json={"approved": True}).status_code == 404
+        assert client.post(f"/api/inputs/{asked['requestId']}", json={"approved": True}).status_code == 404
 
 
 def test_an_agent_shows_widgets_and_a_tap_on_one_reaches_the_voice_model_once(grok: FakeGrok) -> None:

@@ -8,6 +8,8 @@ and issues, and open a pull request, an issue or a comment.
   Approve on screen (it is in OSMO_APPROVAL_TOOLS by default), with the repository and what it would write.
 - Every call is `gh api` on a fixed REST path built here from checked parts (owner/repo, numbers, branch names): no
   shell, and no path or flag the model writes itself. The agent sees a trimmed JSON answer.
+- Where there is no sign-in, the user can give an access token for the task (`request_secret`, agent/secrets.py). It
+  goes to `gh` in the environment of that one command, never as an argument, and the agent does not see it.
 - It cannot change code: a pull request is opened from a branch that is already pushed.
 """
 
@@ -22,7 +24,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Literal
 
 from core_harness import EventSink, Tool
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 GH_PLACES = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh")
 TIMEOUT_S = 30.0
@@ -33,6 +35,7 @@ NOT_READY = (
     "GitHub is not set up on this computer: install the GitHub CLI (brew install gh) and sign in with gh auth login, "
     "then try again."
 )
+ASK_FOR_TOKEN = " Or ask the user for a GitHub access token with request_secret (use github), then try again."
 
 REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 BRANCH = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{1,200}(?<!\.lock)(?<!/)$")
@@ -51,13 +54,22 @@ def find_gh() -> str | None:
     return next((place for place in GH_PLACES if os.access(place, os.X_OK)), None)
 
 
-async def run_gh(args: Sequence[str]) -> tuple[int, str, str]:
+def gh_with(token: Callable[[], SecretStr | None]) -> Runner:
+
+    async def run(args: Sequence[str]) -> tuple[int, str, str]:
+        return await run_gh(args, token())
+
+    return run
+
+
+async def run_gh(args: Sequence[str], token: SecretStr | None = None) -> tuple[int, str, str]:
     gh = find_gh()
     if gh is None:
         return 127, "", NOT_READY
+    given = {"GH_TOKEN": token.get_secret_value()} if token is not None else {}
     process = await asyncio.create_subprocess_exec(
         gh, *args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"},
+        env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1", **given},
     )
     try:
         out, err = await asyncio.wait_for(process.communicate(), timeout=TIMEOUT_S)
@@ -139,7 +151,7 @@ def gh_error(code: int, out: str, err: str) -> str:
     if code == 127:
         return NOT_READY
     if "auth login" in err or "not logged" in err.lower() or "HTTP 401" in err:
-        return "GitHub sign-in on this computer has expired: the user can run gh auth login, then try again."
+        return "GitHub sign-in on this computer has expired: the user can run gh auth login, then try again." + ASK_FOR_TOKEN
     try:
         message = json.loads(out).get("message")
     except (ValueError, AttributeError):

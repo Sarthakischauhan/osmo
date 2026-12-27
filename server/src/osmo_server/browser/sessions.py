@@ -8,8 +8,7 @@ it and the widget keeps streaming between runs. It closes only on an explicit cl
 the widget's close button), when the thread's voice session ends, when it has sat idle for `IDLE_CLOSE_SECONDS`,
 or when the server shuts down; closing kills Chrome, removes the profile and leaves the widget frozen on its last
 frame. A thread's live agent runs hold its browser: the end of the voice session waits for them to finish, and
-an idle browser is not closed while one runs. A client that connects to the thread
-again gets the widget back (`BrowserSession.render`).
+an idle browser is not closed while one runs.
 
 The user can click, scroll and type into the page from the widget's fullscreen view (`BrowserSession.drive`); that
 is the user's own input and needs no approval, unlike the agent's `browser_click` and `browser_type`. The widget's
@@ -29,8 +28,9 @@ user's own Chrome, in a window of the agent's own (see `BrowserSession.connect`)
 Sites that challenge automated browsers (a "Just a moment..." page, a CAPTCHA) are not fooled or solved here: the
 tools report the check (`browser.blocks`), and browser_handoff asks the user to get past it and waits for them.
 
-Frames and the widget's render reach the browser straight through `show` (the thread's observer),
-not as run events: core_server keeps every run event in memory for replay.
+Frames and the widget's render go on the event stream through `show` as unsaved events, not as run events: they are
+only worth something while the browser is open, and core_server keeps every run event in memory for replay.
+A client that reads the thread gets the open browser's widget with it (`BrowserSessions.live`).
 """
 
 from __future__ import annotations
@@ -41,14 +41,16 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from osmo_server.agent.inputs import InputDesk
 from osmo_server.agent.link import RUN_THREAD
+from osmo_server.agent.secrets import SecretDesk
 from osmo_server.browser.botauth import BotAuth
 from osmo_server.browser.cdp import BrowserError
 from osmo_server.browser.chrome import BrowserUnavailable
 from osmo_server.browser.guard import DomainRules, NetworkGuard, site_of
 from osmo_server.browser.session import BrowserSession, Show
 from osmo_server.logins.store import LoginStore
-from osmo_server.protocol import BrowserClick, BrowserKey, BrowserScroll, ServerEvent, WidgetUpdate
+from osmo_server.protocol import BrowserClick, BrowserKey, BrowserScroll, StreamEvent, WidgetUpdate
 from osmo_server.widgets import BrowserProps, BrowserWidget, WidgetBoard, render_event
 
 log = logging.getLogger("symphony.browser")
@@ -72,9 +74,13 @@ class BrowserSessions:
         connect: str | None = None,
         signer: BotAuth | None = None,
         logins: LoginStore | None = None,
+        inputs: InputDesk | None = None,
+        secrets: SecretDesk | None = None,
     ) -> None:
         self.executable, self.board, self.clock, self.connect, self.signer = executable, board, clock, connect, signer
         self.logins = logins
+        self.inputs = inputs if inputs is not None else InputDesk()
+        self.secrets = secrets
         self.profile, self.visible, self.rules = profile, visible, rules
         self.guard = guard if guard is not None else NetworkGuard()
         self.sessions: dict[str, BrowserSession] = {}
@@ -100,7 +106,7 @@ class BrowserSessions:
     async def start(self, thread_id: str, executable: str | None) -> BrowserSession:
         render = render_event(self.board, BrowserWidget(type="browser", props=BrowserProps(status="live")))
 
-        async def show(event: ServerEvent) -> None:
+        async def show(event: StreamEvent) -> None:
             await self.show(thread_id, event)
 
         if self.connect is not None:
@@ -175,6 +181,10 @@ class BrowserSessions:
             session.last_used = self.clock()
             await session.patch({"control": "user" if user else "agent"})
 
+    def live(self, thread_id: str) -> list[StreamEvent]:
+        session = self.sessions.get(thread_id)
+        return [session.render()] if session is not None else []
+
     async def answer_offer(self, offer_id: str, save: bool) -> str:
         for session in tuple(self.sessions.values()):
             if session.offer is not None and session.offer.id == offer_id:
@@ -204,7 +214,7 @@ class BrowserSessions:
             await self.close(thread_id)
 
 
-async def discard(thread_id: str, event: ServerEvent) -> None:
+async def discard(thread_id: str, event: StreamEvent) -> None:
     del thread_id, event
 
 

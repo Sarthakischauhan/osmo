@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OsmoClient } from "../src/client";
-import type { ServerEvent } from "../src/protocol";
+import type { SessionEvent } from "../src/protocol";
 
 class FakeSocket {
   static OPEN = 1;
@@ -38,7 +38,7 @@ describe("OsmoClient", () => {
     } as unknown as typeof WebSocket;
 
     try {
-      const events: ServerEvent[] = [];
+      const events: SessionEvent[] = [];
       const audio: ArrayBuffer[] = [];
       const client = new OsmoClient("ws://127.0.0.1:9999/ws", {
         onEvent: (event) => events.push(event),

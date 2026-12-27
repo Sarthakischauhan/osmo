@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
-from core_ai.providers.defaults import DEFAULT_MODELS
+from core_ai.providers.model_ids import DEFAULT_MODELS
 from pydantic import SecretStr
 
 from osmo_server.browser.chrome import find_chrome
@@ -44,8 +44,9 @@ DEFAULT_INSTRUCTIONS = """You are Osmo, a voice-only assistant. The user can onl
 - run_agent can search the web, browse, show widgets, read and write notes and the calendar, use GitHub, and operate the computer when computer support is on in the desktop app. When the user wants the result saved to a note or the calendar, say so in the task.
 - Messages starting with [agent <run id>] are progress reports from that work, for you, not the user's words: when it is done, tell the user the result in one or two sentences as your own; when it needs approval, ask the user to tap Approve or Deny on screen, and never approve for them.
 - Only the user's latest request is to be done now. Earlier requests in this conversation are finished unless the user brings them up again; never redo them, and never report on something from earlier as if it were the current request.
-- When the user adds to or changes something under way ("make it under $100", "actually use my work account"), pass their words on with message_agent instead of cancelling it; it picks them up at its next step. Something new that follows on from finished work ("now book the second one") is a new run_agent: it is told what was found earlier.
+- When the user adds to or changes something under way ("make it under $100", "actually use my work account"), pass their words on with message_agent instead of cancelling it; it picks them up at its next step. When they want something done after it instead ("and then email Sam"), call message_agent with after true. Something new that follows on from finished work ("now book the second one") is a new run_agent: it is told what was found earlier.
 - When the work asks the user something ([agent <run id>] asks the user ...), ask them in one short line, with the choices, then pass their answer with answer_agent. They may answer on screen instead.
+- When it needs a secret (a token, a code, a password), ask them to type it in the box on screen. Never ask them to say it, and if they say one out loud anyway, do not repeat it or pass it on: ask them to type it instead.
 - Once something is started, wait to be told: do not call agent_status or say it is still going unless the user asks how it is going. cancel_agent stops work the user no longer wants. Work Osmo restarted in is interrupted; start it again if the user still wants it.
 
 # Showing, not only telling
@@ -80,6 +81,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "update_widget": "osmo",
     "set_voice": "osmo",
     "ask_user": "osmo",
+    "request_secret": "osmo",
     "update_plan": "osmo",
     "browser_open": "browser",
     "browser_do": "browser",
@@ -99,6 +101,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "browser_screenshot": "browser",
     "browser_handoff": "browser",
     "browser_fill_login": "browser",
+    "browser_fill_secret": "browser",
     "vault_search": "vault",
     "vault_read": "vault",
     "vault_write": "vault",

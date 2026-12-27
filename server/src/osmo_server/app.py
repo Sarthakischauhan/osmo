@@ -27,18 +27,22 @@ from core_server import (
     create_router,
     install_middlewares,
 )
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import osmo_server.credentials.infisical as infisical_store
 from osmo_server import observability
-from osmo_server.agent.approvals import ApprovalAddon, ApprovalBroker, create_approval_router
-from osmo_server.agent.collab import COLLAB_TOOL_NAMES, SteerableRunBackend, collab_tools
+from osmo_server.agent.approvals import ApprovalAddon
+from osmo_server.agent.collab import COLLAB_TOOL_NAMES, RunInboxes, SteerableRunBackend, collab_tools
 from osmo_server.agent.computer import ComputerTool, Desktops, computer_pilot
 from osmo_server.agent.drawing import ScreenDrawTool
-from osmo_server.agent.link import MODEL_ID, THREAD_ID, RunLink
+from osmo_server.agent.inputs import InputDesk, create_input_router
+from osmo_server.agent.link import MODEL_ID, RUN_THREAD, THREAD_ID, RunLink
 from osmo_server.agent.modes import ModeExecutor, computer_subagent
 from osmo_server.agent.runs import AgentRuns, create_agent_model_router, create_run_router
+from osmo_server.agent.secrets import ScrubAddon, SecretDesk
 from osmo_server.browser.botauth import load_bot_auth
 from osmo_server.browser.chrome import reap_stale
 from osmo_server.browser.sessions import BrowserSessions
@@ -48,7 +52,7 @@ from osmo_server.calendar.scheduler import Scheduler
 from osmo_server.calendar.store import CalendarStore
 from osmo_server.credentials.keychain import Keychain, MemoryKeychain, machine_keychain, os_keychain
 from osmo_server.credentials.store import FileSecretStore, SecretStore
-from osmo_server.integrations.github import GITHUB_TOOL_NAMES, github_tools
+from osmo_server.integrations.github import GITHUB_TOOL_NAMES, GitHub, gh_with, github_tools
 from osmo_server.integrations.web_search import WebSearchTool
 from osmo_server.local_access import LocalAccess
 from osmo_server.logins.router import logins_router
@@ -59,6 +63,7 @@ from osmo_server.music.tools import MUSIC_TOOL_NAMES, MusicNow, create_music_rou
 from osmo_server.notes.index import VaultIndex
 from osmo_server.notes.router import VAULT_TOOL_NAMES, create_vault_router, vault_tools
 from osmo_server.observability import create_usage_router
+from osmo_server.protocol import StreamEvent
 from osmo_server.providers.credentials import CredentialStore, ModelAccess, TokenRefresher, create_provider_router
 from osmo_server.providers.subscriptions import (
     SubscriptionLogins,
@@ -67,7 +72,10 @@ from osmo_server.providers.subscriptions import (
     create_subscription_router,
 )
 from osmo_server.settings import TOOL_CATEGORIES, Settings
-from osmo_server.threads.storage import SQLiteStorage, create_thread_router
+from osmo_server.stream.hub import EventStream
+from osmo_server.stream.router import create_event_router
+from osmo_server.threads.router import create_thread_router
+from osmo_server.threads.storage import AgentRunRecord, SQLiteStorage
 from osmo_server.voice.catalog import (
     PREVIEW_CLIENTS_MAX,
     PREVIEW_RATE_LIMIT,
@@ -91,7 +99,7 @@ DRAW_RUN_TOOLS = frozenset({"screen_draw"})
 
 def osmo_tools(
     settings: Settings, client: httpx.AsyncClient, access: ModelAccess, board: WidgetBoard, browsers: BrowserSessions, vaults: VaultIndex,
-    calendar: CalendarStore, scheduler: Scheduler, music: list[Tool], desktops: Desktops | None = None,
+    calendar: CalendarStore, scheduler: Scheduler, music: list[Tool], inputs: InputDesk, secrets: SecretDesk, desktops: Desktops | None = None,
 ) -> list[Tool]:
     screen = desktops or Desktops()
     pilot = computer_pilot(settings, client, access)
@@ -102,12 +110,12 @@ def osmo_tools(
         RenderWidgetTool(board),
         UpdateWidgetTool(board),
         SetVoiceTool(access),
-        *collab_tools(),
+        *collab_tools(inputs),
         *browser_tools(browsers, pilot),
         *vault_tools(vaults),
         *calendar_tools(calendar, scheduler, board, settings.timezone),
         *music,
-        *github_tools(),
+        *github_tools(GitHub(gh_with(lambda: secrets.github(RUN_THREAD.get())))),
     ]
     return [tool for tool in tools if TOOL_CATEGORIES[tool.name] in settings.tool_categories]
 
@@ -134,23 +142,27 @@ async def keep_vaults(vaults: VaultIndex) -> None:
 
 
 def osmo_core_config(
-    settings: Settings, access: ModelAccess, tools: list[Tool], broker: ApprovalBroker, context_limits: Mapping[str, int],
-    browsers: BrowserSessions, *,
+    settings: Settings, access: ModelAccess, tools: list[Tool], inputs: InputDesk, secrets: SecretDesk, context_limits: Mapping[str, int],
+    browsers: BrowserSessions, inboxes: RunInboxes, *,
     system_prompt: str | None = None, tool_names: frozenset[str] = AGENT_TOOLS, screen_subagent: bool = False,
 ) -> ServerConfig:
     risky = frozenset(settings.approval_tools)
 
     def approvals(context: RunContext) -> ApprovalAddon:
-        return ApprovalAddon(broker, context.session_id, risky, policy=BrowserApprovalPolicy(browsers, context.metadata.get(THREAD_ID)))
+        return ApprovalAddon(inputs, context.session_id, risky, policy=BrowserApprovalPolicy(browsers, context.metadata.get(THREAD_ID)))
 
     def run_link(context: RunContext) -> RunLink:
         return RunLink(context.metadata.get(THREAD_ID), context.metadata.get(MODEL_ID))
+
+    def scrub(context: RunContext) -> ScrubAddon:
+        del context
+        return ScrubAddon(secrets)
 
     computer = next((tool for tool in tools if tool.name == "computer"), None)
     screen = [tool for tool in tools if tool.name in COMPUTER_RUN_TOOLS]
 
     def subagents(context: RunContext) -> Addon:
-        return computer_subagent(screen, COMPUTER_INSTRUCTIONS, lambda: [approvals(context), run_link(context)])
+        return computer_subagent(screen, COMPUTER_INSTRUCTIONS, lambda: [approvals(context), run_link(context), scrub(context)])
 
     config = build_config(
         registry=access.registry,
@@ -158,7 +170,7 @@ def osmo_core_config(
         system_prompt=system_prompt or AGENT_INSTRUCTIONS,
         tools=[tool for tool in tools if tool.name in tool_names],
         context_limits=dict(context_limits),
-        addon_factories=[approvals, run_link],
+        addon_factories=[approvals, run_link, scrub, inboxes.addon],
         subagent_factory=subagents if screen_subagent and computer is not None else None,
         tool_result_max_chars=None,
     )
@@ -171,7 +183,7 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 # How to work
 - Start right away. For a task of several steps, call update_plan first with the steps (short, in the user's words), then again as each one is done; the user follows it on screen.
 - Make reasonable choices yourself and name them in your result. Use ask_user only when a choice is the user's and a wrong guess would waste the work (which account, a budget, a date, which of a few close options); ask once, with choices, and go on with what does not depend on the answer.
-- The user can send you a note while you work (it arrives as a new user message). Follow it from that step on: it may correct the task, add a detail or tell you to stop.
+- The user can send you a note while you work (it arrives as a new user message at your next step). Follow it from that step on: it may correct the task, add a detail or tell you to stop.
 - Use the quickest tool that does the job: web_search for facts, prices, places and news; the browser tools (when you have them) for pages you must read closely or act on; spawn_agent only for things on the user's own screen (their apps, windows and files). Read only what the task needs.
 - Show what you found when it has structure (several options, numbers, a comparison): put it on screen with render_widget, then keep the spoken result short.
 - If a step fails, try another way once. If it still fails, stop and say what did not work and what the user can do.
@@ -197,15 +209,16 @@ AGENT_INSTRUCTIONS = """You are Osmo's background agent. The voice assistant han
 - The browser tools drive Osmo's own browser, which the user sees live. For a page task with clear steps (search a site, fill a form with given text, open a section), call browser_do with the whole goal (and the exact text to type, and the url to start on): Osmo's fast pilot drives the page through its accessibility tree at a fraction of a second a step and reports what it did. Use the single-step tools for what it reports it could not finish, or when the page needs judgment at each step. browser_read gives a compact list of the page's controls with refs and states (disabled, checked...), marking what is new since your last read; browser_find looks for one control or text by words. Click and type only what the task needs.
 - Each action reports what changed (the address, a new tab, new elements, a dialog), so you rarely need to read the whole page again. If an action says an element is covered, hidden or disabled, deal with that first (close the popup, scroll, fill the earlier field).
 - Popups and links that open a new tab switch you to it; browser_tabs lists, opens, switches and closes tabs. A confirm or prompt dialog blocks the page until you answer it with browser_dialog. browser_screenshot shows you the page with its controls numbered when the text is not enough (charts, images, layout).
-- If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's.
+- If the same action keeps failing, stop repeating it and try another way. Fields marked sensitive (passwords, codes, cards) are the user's: browser_type refuses them; browser_fill_secret fills one with what the user gave through request_secret. Card fields are always theirs.
 - When a result says blocked (a CAPTCHA, a "verify you are human" page, a block page), never try to solve it or get round it: call browser_handoff with reason bot_check, which asks the user and waits until they are through.
+- When you need a secret to go on (a one-time code a site sent the user, a key, a password for one field; an access token when GitHub is not set up), call request_secret. The user types it in a private box; you never see it. browser_fill_secret then types it into the field you name. Never ask for one with ask_user, and never put one in a note, a widget or your result.
 - When a page needs the user to sign in, first try browser_fill_login with the page's host: it fills a login the user saved in Osmo after they approve (you never see the password), then you submit the form. If none is saved, call browser_handoff with reason sign_in. Never ask the user for a password. If they skip it or the site still refuses, say so plainly in your result (which site, and what it showed) and use another source if there is one.
 - Payments are the user's: stop before paying and say what is ready. If a tool says the user has taken over, stop browsing.
 
 # GitHub
 - github_read and github_write use the user's own GitHub sign-in on this computer: use them for anything on GitHub (their repositories, branches, pull requests, issues, comments) instead of the browser or the screen.
 - To open a pull request, find the repository and the pushed branch with github_read first (ask_user only when several fit), then github_write create_pull with a clear title and a short body. The user approves each write on screen. You cannot change code or push; if the branch is not pushed, say so.
-- If GitHub is not set up on this computer, say in your result that the user can install the GitHub CLI and run gh auth login.
+- If GitHub is not set up on this computer, the user can install the GitHub CLI and run gh auth login: say so in your result. If the CLI is there but not signed in, ask for an access token with request_secret (use github) and carry on.
 
 # Notes
 - vault_search finds the user's markdown notes and vault_read opens one; vault_write creates a note, appends to one or replaces its text, and the user approves every write. Keep the markdown form (headings, lists, `- [ ]` checklists, quotes, links). Read only the notes the task needs and name the ones you used.
@@ -267,6 +280,12 @@ DRAW_INSTRUCTIONS = """You are Osmo's illustrator. The voice assistant is answer
 - A few words naming what you drew, or that you drew nothing. Nobody reads it out."""
 
 
+async def invalid_request(request: Request, exc: Exception) -> JSONResponse:
+    del request
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    return JSONResponse({"detail": [{"type": error["type"], "loc": error["loc"], "msg": error["msg"]} for error in errors]}, status_code=422)
+
+
 def open_secret_store(settings: Settings, keychain: Keychain | None = None) -> SecretStore:
     if settings.secret_store == "file":
         return FileSecretStore(settings.credentials_file, settings.credentials_key, keychain)
@@ -299,14 +318,21 @@ def create_app(
     subscriptions = SubscriptionRefresher(subscription_store, oauth_client)
     access = ModelAccess(registry or ModelRegistry(), credentials, refresher, subscriptions, http_client)
     storage = SQLiteStorage(settings.database_file)
+    secrets = SecretDesk(secrets_keychain)
+    stream = EventStream(storage, secrets.scrub)
     board = WidgetBoard()
-    broker = ApprovalBroker()
+    inputs = InputDesk()
     desktops = Desktops()
     browsers = BrowserSessions(
         settings.browser_path, board, profile=settings.browser_profile, visible=settings.browser_visible, rules=settings.browser_rules,
         connect=settings.browser_connect, signer=load_bot_auth(settings.web_bot_auth_key, settings.web_bot_auth_agent, secrets_keychain),
-        logins=saved_logins,
+        logins=saved_logins, inputs=inputs, secrets=secrets,
     )
+
+    async def show_browser(thread_id: str, event: StreamEvent) -> None:
+        stream.live(thread_id, event)
+
+    browsers.show = show_browser
     vaults = VaultIndex(settings.vaults, settings.vault_index_file)
     calendar = CalendarStore(settings.database_file)
     scheduler = Scheduler(calendar, vaults, settings.timezone)
@@ -314,28 +340,35 @@ def create_app(
     spotify = SpotifyAccount(settings.spotify_client_id, credentials, http_client, storage=storage)
     music_now = MusicNow()
     music = music_tools(library, spotify, music_now)
-    tools = osmo_tools(settings, http_client, access, board, browsers, vaults, calendar, scheduler, music, desktops)
-    core_config = osmo_core_config(settings, access, tools, broker, context_limits or {}, browsers, screen_subagent=True)
+    tools = osmo_tools(settings, http_client, access, board, browsers, vaults, calendar, scheduler, music, inputs, secrets, desktops)
+    inboxes = RunInboxes()
+    core_config = osmo_core_config(settings, access, tools, inputs, secrets, context_limits or {}, browsers, inboxes, screen_subagent=True)
     computer_config = osmo_core_config(
-        settings, access, tools, broker, context_limits or {}, browsers,
+        settings, access, tools, inputs, secrets, context_limits or {}, browsers, inboxes,
         system_prompt=COMPUTER_INSTRUCTIONS, tool_names=COMPUTER_RUN_TOOLS,
     )
     draw_config = osmo_core_config(
-        settings, access, tools, broker, context_limits or {}, browsers,
+        settings, access, tools, inputs, secrets, context_limits or {}, browsers, inboxes,
         system_prompt=DRAW_INSTRUCTIONS, tool_names=DRAW_RUN_TOOLS,
     )
     previews = PreviewCache(access, settings.preview_cache_dir)
     preview_limiter = KeyedRateLimiter(PREVIEW_RATE_LIMIT, PREVIEW_RATE_WINDOW_S, PREVIEW_CLIENTS_MAX)
-    backend = SteerableRunBackend(ModeExecutor({"default": core_config, "computer": computer_config, "draw": draw_config}))
+    backend = SteerableRunBackend(ModeExecutor({"default": core_config, "computer": computer_config, "draw": draw_config}), inboxes)
     computer_tool = next((tool for tool in tools if isinstance(tool, ComputerTool)), None)
     agents = AgentRuns(
-        backend, storage, broker, access, settings.agent_model, browsers, desktops=desktops, auto_model=settings.agent_model_auto,
+        backend, storage, stream, inputs, access, settings.agent_model, browsers, desktops=desktops, auto_model=settings.agent_model_auto,
         pilot=computer_tool.pilot if computer_tool is not None else None,
     )
 
     scheduler.agent = agents
     observability.set_usage_hook(agents.record_call)
     agents.finished.append(scheduler.settle)
+
+    def drop_secrets(run: AgentRunRecord) -> None:
+        if not any(other.threadId == run.threadId and agents.live(other.runId) for other in agents.runs.values()):
+            secrets.release(run.threadId)
+
+    agents.finished.append(drop_secrets)
 
     logins = SubscriptionLogins(subscription_store, access.connect, client=oauth_client, bind_loopback=settings.subscription_loopback)
 
@@ -355,6 +388,7 @@ def create_app(
             if watch is not None:
                 watch.cancel()
                 await asyncio.gather(watch, return_exceptions=True)
+        stream.close()
         logins.close_all()
         await agents.shutdown()
         await backend.shutdown()
@@ -368,13 +402,16 @@ def create_app(
     app = FastAPI(title="osmo-server", lifespan=lifespan)
     install_middlewares(app, core_config, prefix="/api")
     app.add_middleware(LocalAccess, hosts=settings.allowed_hosts, token=settings.app_token)
+    app.add_exception_handler(RequestValidationError, invalid_request)
     app.state.app_token = settings.app_token
+    app.state.stream = stream
     app.include_router(create_router(core_config, run_backend=backend, prefix="/api"))
     app.include_router(create_provider_router(credentials, http_client, settings.oauth_clients, subscription_store.info, access.connect))
     app.include_router(create_subscription_router(subscription_store, logins, access.connect, subscriptions))
-    app.include_router(create_thread_router(storage))
+    app.include_router(create_thread_router(storage, stream, browsers.live))
+    app.include_router(create_event_router(stream))
     app.include_router(logins_router(saved_logins, browsers))
-    app.include_router(create_approval_router(broker))
+    app.include_router(create_input_router(inputs, secrets))
     app.include_router(create_run_router(agents))
     app.include_router(create_agent_model_router(agents))
     app.include_router(create_usage_router(storage))
@@ -392,7 +429,8 @@ def create_app(
             agents=agents,
             storage=storage,
             board=board,
-            broker=broker,
+            stream=stream,
+            inputs=inputs,
             music_now=music_now,
         )
     )

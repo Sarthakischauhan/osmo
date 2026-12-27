@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import FakeGrok, make_client, xai_key_store
+from conftest import FakeGrok, everything, make_client, xai_key_store
 from core_ai import ModelRegistry
 from core_ai.types import Message, StreamEvent
 from fastapi.testclient import TestClient
@@ -345,8 +345,7 @@ def test_the_screen_stays_with_the_run_when_the_voice_session_ends(grok: FakeGro
 
         phases: list[str | None] = []
         asked: list[str] = []
-        while True:
-            event = json.loads(ws.receive_text())
+        for event in everything(ws):
             if event["type"] == "desktop.request":
                 asked.append(event["action"]["action"])
                 (screenshot if event["action"]["action"] == "screenshot" else ok)(ws, event)
@@ -414,8 +413,7 @@ def test_the_demo_voice_hands_off_the_agent_searches_then_works_the_screen(grok:
 
         asked: list[Any] = []
         phases: list[str | None] = []
-        while True:
-            event = json.loads(ws.receive_text())
+        for event in everything(ws):
             if event["type"] == "desktop.request":
                 action = event["action"]
                 asked.append(action.get("keys") or action.get("text") or action["action"])

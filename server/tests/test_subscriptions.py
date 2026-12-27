@@ -17,6 +17,7 @@ from core_ai.oauth.store import load_token, save_token, token_path
 from core_ai.oauth.xai import CLI_CHAT_PROXY_BASE_URL, DEVICE_CODE_URL, TOKEN_URL
 from core_ai.types import Message
 from pydantic import SecretStr
+from test_agent_phases import watched_runs
 
 from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from osmo_server.providers.credentials import CredentialStore, Disconnected, ModelAccess, subscription_provider
@@ -222,20 +223,15 @@ def test_text_prefers_the_subscription_and_voice_keeps_the_key() -> None:
 
 
 async def test_agent_automatically_selects_subscription_and_respects_override() -> None:
-    from typing import Any, cast
 
-    from core_ai.providers.defaults import DEFAULT_MODELS
+    from core_ai.providers.model_ids import DEFAULT_MODELS
 
-    from osmo_server.agent.runs import AgentRuns
-    from osmo_server.browser.sessions import BrowserSessions
-    from osmo_server.threads.storage import SQLiteStorage
-    from osmo_server.widgets import WidgetBoard
 
     credentials = CredentialStore(FileSecretStore(None))
     subscriptions = SubscriptionRefresher(SubscriptionStore(credentials))
     access = ModelAccess(ModelRegistry(), credentials, subscriptions=subscriptions)
     subscriptions.store.save("openai", OAuthToken(access_token="token", account_id="account"))
-    runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), access, "grok:custom", BrowserSessions(None, WidgetBoard()), auto_model=True)
+    runs = watched_runs(access=access, model="grok:custom", auto_model=True)[0]
     assert await runs.select_model() == DEFAULT_MODELS["openai"]
     runs.auto_model = False
     assert await runs.select_model() == "grok:custom"
@@ -314,14 +310,9 @@ def test_claude_subscription_sends_a_bearer_with_the_oauth_beta() -> None:
 
 
 async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the_configured_model() -> None:
-    from typing import Any, cast
 
-    from core_ai.providers.defaults import DEFAULT_MODELS
+    from core_ai.providers.model_ids import DEFAULT_MODELS
 
-    from osmo_server.agent.runs import AgentRuns
-    from osmo_server.browser.sessions import BrowserSessions
-    from osmo_server.threads.storage import SQLiteStorage
-    from osmo_server.widgets import WidgetBoard
 
     listed: list[dict[str, Any]] = []
     calls: list[str] = []
@@ -339,7 +330,7 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
         subscriptions=SubscriptionRefresher(SubscriptionStore(credentials)),
         http=httpx.AsyncClient(transport=httpx.MockTransport(xai)),
     )
-    runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), access, "grok:grok-4.20-0309-reasoning", BrowserSessions(None, WidgetBoard()), auto_model=True)
+    runs = watched_runs(access=access, model="grok:grok-4.20-0309-reasoning", auto_model=True)[0]
     assert await runs.select_model() == DEFAULT_MODELS["gemini"]
     assert await runs.select_model() == DEFAULT_MODELS["gemini"] and len(calls) == 1
 
@@ -349,15 +340,10 @@ async def test_a_voice_only_xai_key_does_not_run_agents_and_a_text_key_keeps_the
 
 
 async def test_a_key_out_of_credits_hands_agents_to_the_next_provider_until_it_changes() -> None:
-    from typing import Any, cast
 
-    from core_ai.providers.defaults import DEFAULT_MODELS
+    from core_ai.providers.model_ids import DEFAULT_MODELS
 
-    from osmo_server.agent.runs import AgentRuns
-    from osmo_server.browser.sessions import BrowserSessions
     from osmo_server.providers.credentials import billing_error
-    from osmo_server.threads.storage import SQLiteStorage
-    from osmo_server.widgets import WidgetBoard
 
     assert billing_error("Your team abc has either used all available credits or reached its monthly spending limit.")
     assert billing_error("Error code: 429 - {'error': {'code': 'insufficient_quota'}}")
@@ -367,7 +353,7 @@ async def test_a_key_out_of_credits_hands_agents_to_the_next_provider_until_it_c
     access = ModelAccess(ModelRegistry(), credentials, subscriptions=SubscriptionRefresher(SubscriptionStore(credentials)))
     credentials.save(ProviderAuth(provider="grok", kind="api_key", secret=SecretStr("spent-key")))
     credentials.save(ProviderAuth(provider="gemini", kind="api_key", secret=SecretStr("gemini-key")))
-    runs = AgentRuns(cast(Any, None), SQLiteStorage(None), cast(Any, None), access, DEFAULT_MODELS["grok"], BrowserSessions(None, WidgetBoard()), auto_model=True)
+    runs = watched_runs(access=access, model=DEFAULT_MODELS["grok"], auto_model=True)[0]
     assert await runs.select_model() == DEFAULT_MODELS["grok"]
     access.mark_out_of_credits("grok")
     assert await runs.select_model() == DEFAULT_MODELS["gemini"]

@@ -143,12 +143,12 @@ export function createSessionController({ url, createSocket, audio, desktop, onE
     interrupt() {
       if (!socket) return;
       audio.flush();
-      sendJson(socket, { type: 'interrupt' });
+      sendJson(socket, { type: 'interrupt', by: 'tap' });
     },
 
     bargedIn() {
       if (!socket) return;
-      sendJson(socket, { type: 'interrupt' });
+      sendJson(socket, { type: 'interrupt', by: 'voice' });
     },
 
     send(event) {

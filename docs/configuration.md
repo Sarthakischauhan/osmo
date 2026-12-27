@@ -75,7 +75,7 @@ Osmo uses no stealth patches, fake fingerprints, or CAPTCHA solvers:
 
 ### Secrets and saved logins
 
-Secrets are stored in the OS keychain via `keyring` under service `Osmo` (credentials file key, saved login passwords, Web Bot Auth key). Without a keychain (or with `OSMO_KEYCHAIN=0`), they fall back to Fernet-encrypted `secrets.enc` beside the credentials file.
+Secrets are stored in the OS keychain via `keyring` under service `Osmo` (credentials file key, saved login passwords, Web Bot Auth key). A GitHub token the user gives a task with **Remember** ticked goes there too; any other secret given to a task stays in memory until the task or Osmo ends. Without a keychain (or with `OSMO_KEYCHAIN=0`), they fall back to Fernet-encrypted `secrets.enc` beside the credentials file.
 
 Saved logins never expose passwords to the model:
 
@@ -91,11 +91,13 @@ Site rules match subdomains (`*.site` matches subdomains only; longest pattern w
 
 ### Approvals and status
 
-`OSMO_APPROVAL_TOOLS` lists tools that pause for **Approve / Deny** (`POST /api/approvals/{id}`). Defaults: `browser_click`, `browser_type`, `browser_press`, `browser_dialog`, `browser_do`, `browser_fill_login`, `vault_write`, `automation_create`, `github_write`. Both voice and background-agent calls enforce this list.
+`OSMO_APPROVAL_TOOLS` lists tools that pause for **Approve / Deny** (`POST /api/inputs/{id}`; see [event-stream.md](event-stream.md#waiting-for-the-user)). Defaults: `browser_click`, `browser_type`, `browser_press`, `browser_dialog`, `browser_do`, `browser_fill_login`, `vault_write`, `automation_create`, `github_write`. Both voice and background-agent calls enforce this list.
 
 ## Persistence and recovery
 
-Threads, messages, runs, calendar events, and automations live in SQLite at `OSMO_DATABASE_FILE` (default `~/.config/osmo/osmo.db`). Runs execute in-process; if the server stops mid-run, the next startup marks them **Interrupted when Osmo restarted**.
+Threads, their events, runs, calendar events, and automations live in SQLite at `OSMO_DATABASE_FILE` (default `~/.config/osmo/osmo.db`). Runs execute in-process; if the server stops mid-run, the next startup marks them **Interrupted when Osmo restarted**, closes what they were waiting for, and drops notes they had not read.
+
+A conversation is its saved events ([event-stream.md](event-stream.md)); conversations from before the event log are copied into it on first start. The old `messages` table is left in place.
 
 Thread API: `GET/POST /api/threads`, `GET/PATCH/DELETE /api/threads/{id}`, `POST /api/threads/{id}/fork`.
 

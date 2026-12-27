@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Annotated, Any, get_args, get_origin
 
 import httpx
-import uvicorn
 from conftest import FakeGrok
 from core_ai import GrokProvider, ModelRegistry
 from core_ai.providers.base import BaseProvider
@@ -24,6 +23,7 @@ from core_ai.voice import VOICE_MODELS, VoiceInfo, VoiceModelSpec
 from core_ai.voice.grok import open_grok_realtime
 from core_ai.voice.models import REALTIME_CLIENTS
 from fastapi import Body
+from fastapi.staticfiles import StaticFiles
 from pydantic import SecretStr
 
 import osmo_server.voice.catalog
@@ -31,8 +31,10 @@ from osmo_server.app import create_app
 from osmo_server.credentials.keychain import MemoryKeychain
 from osmo_server.credentials.store import DEFAULT_OWNER, FileSecretStore, ProviderAuth
 from osmo_server.notes.index import Vault
-from osmo_server.protocol import ClientEvent, ServerEvent
+from osmo_server.protocol import ClientEvent, SessionEvent
+from osmo_server.protocol import StreamEvent as OsmoStreamEvent
 from osmo_server.providers.credentials import TEXT_PROVIDERS
+from osmo_server.serve import OsmoServer
 from osmo_server.settings import Settings
 from osmo_server.widgets import Widget
 
@@ -165,7 +167,8 @@ def main() -> None:
     async def protocol_contract() -> dict[str, Any]:
         return {
             "clientEvents": event_types(ClientEvent),
-            "serverEvents": event_types(ServerEvent),
+            "sessionEvents": event_types(SessionEvent),
+            "streamEvents": event_types(OsmoStreamEvent),
             "widgetTypes": widget_types(),
         }
 
@@ -208,14 +211,20 @@ def main() -> None:
         agent.push(items)
         return {"queued": len(agent.steps)}
 
+    @app.get("/__e2e/agent/seen")
+    async def agent_seen() -> dict[str, list[str]]:
+        return {"seen": agent.seen}
+
+    if (static := os.getenv("OSMO_STATIC_DIR")) is not None:
+        app.mount("/", StaticFiles(directory=static, html=True))
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
     port = int(sock.getsockname()[1])
     sock.listen(128)
 
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
+    server = OsmoServer(app, host="127.0.0.1", port=port, log_level="warning")
 
     async def serve_app() -> None:
         async def announce() -> None:

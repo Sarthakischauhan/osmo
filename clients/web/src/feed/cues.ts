@@ -1,5 +1,5 @@
 import { isActionableWidget } from "@osmo/widgets";
-import type { OsmoConnection, ServerEvent } from "@osmo/composer";
+import type { OsmoConnection, StreamEvent } from "@osmo/composer";
 import { type SoundName, play, unlock } from "cuelume";
 
 export const CUES = {
@@ -41,7 +41,7 @@ export class Cues {
     play(CUES[event], { volume: VOLUME[event] });
   }
 
-  onServerEvent(event: ServerEvent): void {
+  onStreamEvent(event: StreamEvent): void {
     if (event.type === "widget.render" && !isActionableWidget(event.widget.type, event.widget.props)) {
       this.fire("widgetAppear");
     }

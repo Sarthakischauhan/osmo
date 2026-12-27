@@ -4,7 +4,7 @@ import type { WidgetResponse } from "@sarchauhan/chat";
 import "@sarchauhan/chat/styles.css";
 import {
   OrbComposer,
-  type ServerEvent,
+  type SessionEvent,
   type Thread,
   type UsageRecord,
   type VoiceModel,
@@ -21,7 +21,8 @@ import { ThreadSidebar } from "@/components/ThreadSidebar";
 import { AgentWorkbench } from "@/components/AgentWorkbench";
 import { RunsList } from "@/components/home/RunsList";
 import { VoiceField } from "@/components/home/VoiceField";
-import { type ApprovalRequest, type RunView, type Runs, decideApproval, reduceRuns, visibleRuns } from "@/lib/runs";
+import { SteerLine } from "@/components/SteerLine";
+import { COMPLETED_LINGER_MS, type RunView, isLive, visibleRuns } from "@/lib/runs";
 import { threadApi } from "@/lib/threads";
 import { answerLoginOffer } from "@/lib/logins";
 import { toast } from "sonner";
@@ -30,7 +31,7 @@ import { useServerCatalog } from "./providers/serverCatalog";
 import { useAppView, type AppView } from "./app/views";
 import { useNow } from "./app/Clock";
 import { useThreadActions } from "./app/useThreadActions";
-import { useRunsPolling } from "./app/useRunsPolling";
+import { useRuns } from "./app/useRuns";
 import { useKeyboardShortcuts } from "./app/useKeyboardShortcuts";
 import { useTabStatus } from "./app/useTabStatus";
 import { Topbar } from "./app/Topbar";
@@ -38,7 +39,7 @@ import { ChatFeed } from "./app/ChatFeed";
 import { ProviderDialogs, useProviderDialogs } from "./app/ProviderDialogs";
 import { useMusicReporting } from "@/music/useMusicReporting";
 import { Cues } from "./feed/cues";
-import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "./session";
 import { UsageDialog } from "@/components/UsageDialog";
 import { NotesView } from "@/components/NotesView";
@@ -46,16 +47,13 @@ import type { SidebarPlace } from "@/components/ThreadSidebar";
 import { CalendarDays, ListTodo, NotebookPen } from "lucide-react";
 import { CalendarView } from "@/components/CalendarView";
 import { musicPlayer } from "@/music/player";
-import { type Feed, conversationTitle, emptyFeed, feedFromMessages, pendingChoice, reduceFeed } from "./feed/feed";
+import { conversationTitle, pendingChoice } from "./feed/feed";
+import { useThreadFeed } from "./feed/threadFeed";
+import { useStream } from "./stream/useFollow";
 
 const NO_PROVIDERS: ProviderInfo[] = [];
 
 const api = threadApi();
-
-type FeedAction = { kind: "event"; event: ServerEvent } | { kind: "load"; feed: Feed };
-function feedReducer(state: Feed, action: FeedAction): Feed {
-  return action.kind === "load" ? action.feed : reduceFeed(state, action.event);
-}
 
 export function App() {
   const [theme] = useAppearance();
@@ -70,12 +68,11 @@ export function App() {
 
 function Osmo({ theme }: { theme: Theme }) {
   const desktop = useDesktopSupport();
-  const [feed, dispatchFeed] = useReducer(feedReducer, emptyFeed);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadId, setThreadId] = useState<string>();
+  const feed = useThreadFeed(threadId, () => toast.error("Could not open that thread"));
+  const runs = useRuns(COMPLETED_LINGER_MS);
   const [calendarFocus, setCalendarFocus] = useState<string>();
-  const [runs, setRuns] = useState<Runs>({});
-  const approvals = useRef<ApprovalRequest[]>([]);
   const now = useNow();
   const speaking = useRef(false);
   const cues = useRef<Cues | null>(null);
@@ -84,19 +81,24 @@ function Osmo({ theme }: { theme: Theme }) {
   const [liveUsage, setLiveUsage] = useState<UsageRecord>();
   const [usageOpen, setUsageOpen] = useState(false);
   const [view, setView] = useAppView();
-  const onEvent = useCallback((event: ServerEvent) => {
-    dispatchFeed({ kind: "event", event });
-    setRuns((previous) => reduceRuns(previous, event, Date.now()));
-    if (event.type === "thread") {
-      setThreadId(event.thread.id);
-      setThreads((previous) => [event.thread, ...previous.filter((t) => t.id !== event.thread.id)]);
-    }
-    cues.current?.onServerEvent(event);
+  const keepThread = useCallback((thread: Thread) => setThreads((previous) => [thread, ...previous.filter((t) => t.id !== thread.id)]), []);
+  const onEvent = useCallback(
+    (event: SessionEvent) => {
+      if (event.type === "thread") {
+        setThreadId(event.thread.id);
+        keepThread(event.thread);
+      }
+      if (event.type === "voice.error") toast.error(event.message);
+      if (event.type === "music.command") void musicPlayer.command(event);
+      if (event.type === "voice.configured") savePick.current?.(event.selection);
+    },
+    [keepThread],
+  );
+  useStream(({ event, threadId: from }) => {
+    if (event.type === "thread") keepThread(event.thread);
     if (event.type === "usage") setLiveUsage(event.usage);
-    if (event.type === "voice.error") toast.error(event.message);
-    if (event.type === "music.command") void musicPlayer.command(event);
-    if (event.type === "voice.configured") savePick.current?.(event.selection);
-  }, []);
+    if (from === threadId) cues.current?.onStreamEvent(event);
+  });
   const [registry, setRegistry] = useState<VoiceModel[]>([]);
   const [pick, save, pickMemory] = usePersistedPick(registry);
   savePick.current = save;
@@ -122,31 +124,14 @@ function Osmo({ theme }: { theme: Theme }) {
       void window.osmoDesktop?.setEnabled(false);
       setThreadId(id);
       setView("chat");
-      if (id === undefined) {
-        dispatchFeed({ kind: "load", feed: emptyFeed });
-        return;
-      }
-      try {
-        const detail = await api.get(id);
-        const ownRuns = new Set(detail.runs.map((run) => run.runId));
-        const waiting = approvals.current.filter((approval) => ownRuns.has(approval.runId));
-        dispatchFeed({ kind: "load", feed: waiting.reduce((shown, approval) => reduceFeed(shown, approval), feedFromMessages(detail.messages, detail.runs)) });
-      } catch {
-        toast.error("Could not open that thread");
-      }
     },
-    [end],
+    [end, setView],
   );
   const { renameThread, forkThread, deleteThread, countMessages } = useThreadActions(threadId, setThreads, openThread);
-  const decide = useCallback(async (approvalId: string, runId: string, approved: boolean) => {
-    if (await decideApproval(approvalId, approved)) dispatchFeed({ kind: "event", event: { type: "approval.resolved", approvalId, runId, approved } });
-    else toast.error("That approval is no longer pending");
-  }, []);
-  useRunsPolling(setRuns, approvals);
   const review = useCallback(
     async (run: RunView) => {
       if (run.threadId !== undefined && run.threadId !== threadId) await openThread(run.threadId);
-      window.setTimeout(() => document.getElementById(`approval-${run.approvalId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+      window.setTimeout(() => document.getElementById(`input-${run.waits[0]?.requestId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     },
     [openThread, threadId],
   );
@@ -245,6 +230,7 @@ function Osmo({ theme }: { theme: Theme }) {
 
   const shownRuns = visibleRuns(runs, now).filter((run) => run.threadId !== undefined && run.threadId !== threadId);
   const runsList = <RunsList runs={shownRuns} now={now} onReview={(run) => void review(run)} />;
+  const working = Object.values(runs).find((run) => run.threadId === threadId && isLive(run));
   const workbenchOpen = view === "tasks";
   const home = view === "chat" && feed.turns.length === 0;
 
@@ -301,11 +287,11 @@ function Osmo({ theme }: { theme: Theme }) {
           connected={connected}
           browserControls={browserControls}
           respondToWidget={respondToWidget}
-          onDecide={decide}
           onChange={onFeedChange}
           scrollRef={feedScrollRef}
           bottomRef={bottom}
         />
+        {working !== undefined && <SteerLine key={working.runId} run={working} />}
         </>}
 
         <footer className="dock">

@@ -1,4 +1,8 @@
-"""Osmo's durable state: threads, their messages, agent runs, model usage and app settings.
+"""Osmo's durable state: threads, their event log, agent runs, model usage and app settings.
+
+`events` is the append-only log behind the event stream (osmo_server/stream): one row per saved event, numbered by one
+sequence across all threads. The transcript is read from it; `runs` is an index of the same history by run.
+Databases from before the log kept a `messages` table: it is copied into the log once and then left alone.
 
 Callers use the `Storage` protocol; `SQLiteStorage` is the one implementation today, so a
 Postgres store can replace it without touching them. Provider secrets never come here: they
@@ -11,13 +15,11 @@ file watcher's reindex, an .ics import) share under a lock. Closing it is the ri
 another thread is inside a statement on it crashes the process. So `close` signals background jobs to stop, waits
 for them to return, and then closes the connection while holding the same lock every transaction holds. After that
 `transaction` raises `DbClosed` instead of touching SQLite, and background writers end on it without writing.
-
-REST API over the stored threads, for the sidebar and home screen:
-list, create, read (with messages and agent runs), rename, fork and delete.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -25,13 +27,12 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
-MessageRole = Literal["user", "assistant", "agent"]
-AgentRunStatus = Literal["running", "waiting_approval", "completed", "failed", "cancelled"]
+AgentRunStatus = Literal["running", "waiting", "completed", "failed", "cancelled"]
+LIVE_STATUSES: frozenset[AgentRunStatus] = frozenset({"running", "waiting"})
 UsageSource = Literal["voice", "agent"]
 DEFAULT_THREAD_TITLE = "New conversation"
 
@@ -48,11 +49,11 @@ class ThreadRecord(_Row):
     forkedFrom: str | None = None
 
 
-class MessageRecord(_Row):
-    id: int
+class EventRecord(_Row):
+    seq: int
     threadId: str
-    role: MessageRole
-    text: str
+    type: str
+    payload: dict[str, Any]
     createdAt: float
 
 
@@ -91,13 +92,15 @@ class Storage(Protocol):
 
     def rename_thread(self, thread_id: str, title: str) -> ThreadRecord | None: ...
 
-    def fork_thread(self, thread_id: str, through_message: int | None = None) -> ThreadRecord | None: ...
+    def fork_thread(self, thread_id: str, through: int | None = None) -> ThreadRecord | None: ...
 
     def delete_thread(self, thread_id: str) -> bool: ...
 
-    def add_message(self, thread_id: str, role: MessageRole, text: str) -> MessageRecord | None: ...
+    def append_event(self, thread_id: str, event_type: str, payload: dict[str, Any], at: float) -> int | None: ...
 
-    def messages(self, thread_id: str) -> list[MessageRecord]: ...
+    def events(self, *, after: int = 0, thread_id: str | None = None, limit: int | None = None) -> list[EventRecord]: ...
+
+    def last_seq(self) -> int: ...
 
     def save_run(self, run: AgentRunRecord) -> None: ...
 
@@ -109,7 +112,7 @@ class Storage(Protocol):
 
     def usage_since(self, since: float, thread_id: str | None = None, limit: int = 5000) -> list[UsageRecord]: ...
 
-    def interrupt_unfinished(self, reason: str, keep: frozenset[str] = frozenset()) -> int: ...
+    def unfinished_runs(self) -> list[AgentRunRecord]: ...
 
     def setting(self, key: str) -> str | None: ...
 
@@ -124,14 +127,14 @@ CREATE TABLE IF NOT EXISTS threads (
     updated_at REAL NOT NULL,
     forked_from TEXT
 );
-CREATE TABLE IF NOT EXISTS messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-    role TEXT NOT NULL,
-    text TEXT NOT NULL,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL,
     created_at REAL NOT NULL
 );
-CREATE INDEX IF NOT EXISTS messages_by_thread ON messages(thread_id, id);
+CREATE INDEX IF NOT EXISTS events_by_thread ON events(thread_id, seq);
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
@@ -172,8 +175,8 @@ def thread_row(row: sqlite3.Row) -> ThreadRecord:
     )
 
 
-def message_row(row: sqlite3.Row) -> MessageRecord:
-    return MessageRecord(id=row["id"], threadId=row["thread_id"], role=row["role"], text=row["text"], createdAt=row["created_at"])
+def event_row(row: sqlite3.Row) -> EventRecord:
+    return EventRecord(seq=row["seq"], threadId=row["thread_id"], type=row["type"], payload=json.loads(row["payload"]), createdAt=row["created_at"])
 
 
 def run_row(row: sqlite3.Row) -> AgentRunRecord:
@@ -204,6 +207,32 @@ def usage_row(row: sqlite3.Row) -> UsageRecord:
     )
 
 
+def events_from_before_the_log(db: sqlite3.Connection) -> None:
+    tables = {row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "event_log_since" in {row["key"] for row in db.execute("SELECT key FROM settings")}:
+        return
+    rows: list[tuple[float, str, str, dict[str, Any]]] = []
+    if "messages" in tables:
+        for row in db.execute("SELECT * FROM messages WHERE role IN ('user', 'assistant') ORDER BY id"):
+            said: dict[str, Any] = {"role": row["role"], "text": row["text"], "itemId": f"m{row['id']}", "final": True}
+            if row["text"].startswith(TAPPED):
+                said |= {"via": "tap", "display": row["text"].rsplit(" -> ", 1)[-1].removeprefix(TAPPED).strip()}
+            rows.append((row["created_at"], row["thread_id"], "transcript.delta", said))
+        db.execute("UPDATE runs SET status = 'waiting' WHERE status = 'waiting_approval'")
+        for row in db.execute("SELECT * FROM runs ORDER BY created_at"):
+            about = {"runId": row["run_id"], "task": row["task"]}
+            rows.append((row["created_at"], row["thread_id"], "agent.update", about | {"status": "running"}))
+            if row["status"] not in LIVE_STATUSES:
+                rows.append((row["updated_at"], row["thread_id"], "agent.update", about | {"status": row["status"], "result": row["result"]}))
+    rows.sort(key=lambda row: row[0])
+    db.executemany(
+        "INSERT INTO events (thread_id, type, payload, created_at) VALUES (?, ?, ?, ?)",
+        [(thread_id, kind, json.dumps({"type": kind} | payload), at) for at, thread_id, kind, payload in rows],
+    )
+    db.execute("INSERT INTO settings (key, value) VALUES ('event_log_since', ?)", (str(time.time()),))
+
+
+TAPPED = "[Tapped on screen]"
 STOP_WAIT_S = 5.0
 
 
@@ -260,7 +289,8 @@ class SQLiteStorage(SharedDb):
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.executescript(SCHEMA)
-
+        with self.transaction() as db:
+            events_from_before_the_log(db)
 
     def create_thread(self, title: str = DEFAULT_THREAD_TITLE) -> ThreadRecord:
         with self.transaction() as db:
@@ -291,17 +321,17 @@ class SQLiteStorage(SharedDb):
             row = db.execute("SELECT * FROM threads WHERE id = ?", (thread_id,)).fetchone()
         return thread_row(row) if row is not None else None
 
-    def fork_thread(self, thread_id: str, through_message: int | None = None) -> ThreadRecord | None:
+    def fork_thread(self, thread_id: str, through: int | None = None) -> ThreadRecord | None:
         with self.transaction() as db:
             source = db.execute("SELECT * FROM threads WHERE id = ?", (thread_id,)).fetchone()
             if source is None:
                 return None
             fork = self._insert_thread(db, f"{source['title']} (fork)", thread_id)
-            limit = through_message if through_message is not None else -1
             db.execute(
-                "INSERT INTO messages (thread_id, role, text, created_at) "
-                "SELECT ?, role, text, created_at FROM messages WHERE thread_id = ? AND (? < 0 OR id <= ?) ORDER BY id",
-                (fork.id, thread_id, limit, limit),
+                "INSERT INTO events (thread_id, type, payload, created_at) SELECT ?, type, payload, created_at FROM events "
+                "WHERE thread_id = ? AND (? IS NULL OR seq <= ?) AND (type IN ('transcript.delta', 'barge_in', 'widget.render', 'widget.update') "
+                "OR (type = 'agent.update' AND json_extract(payload, '$.status') IN ('completed', 'failed', 'cancelled'))) ORDER BY seq",
+                (fork.id, thread_id, through, through),
             )
         return fork
 
@@ -310,23 +340,28 @@ class SQLiteStorage(SharedDb):
             return db.execute("DELETE FROM threads WHERE id = ?", (thread_id,)).rowcount > 0
 
 
-    def add_message(self, thread_id: str, role: MessageRole, text: str) -> MessageRecord | None:
-        now = time.time()
+    def append_event(self, thread_id: str, event_type: str, payload: dict[str, Any], at: float) -> int | None:
         with self.transaction() as db:
-            if db.execute("UPDATE threads SET updated_at = ? WHERE id = ?", (now, thread_id)).rowcount == 0:
+            if db.execute("UPDATE threads SET updated_at = ? WHERE id = ?", (at, thread_id)).rowcount == 0:
                 return None
             cursor = db.execute(
-                "INSERT INTO messages (thread_id, role, text, created_at) VALUES (?, ?, ?, ?)", (thread_id, role, text, now)
+                "INSERT INTO events (thread_id, type, payload, created_at) VALUES (?, ?, ?, ?)",
+                (thread_id, event_type, json.dumps(payload, ensure_ascii=False), at),
             )
-            message_id = cursor.lastrowid
-        assert message_id is not None
-        return MessageRecord(id=message_id, threadId=thread_id, role=role, text=text, createdAt=now)
+        return cursor.lastrowid
 
-    def messages(self, thread_id: str) -> list[MessageRecord]:
+    def events(self, *, after: int = 0, thread_id: str | None = None, limit: int | None = None) -> list[EventRecord]:
         with self.transaction() as db:
-            rows = db.execute("SELECT * FROM messages WHERE thread_id = ? ORDER BY id", (thread_id,)).fetchall()
-        return [message_row(row) for row in rows]
+            rows = db.execute(
+                "SELECT * FROM events WHERE seq > ? AND (? IS NULL OR thread_id = ?) ORDER BY seq LIMIT ?",
+                (after, thread_id, thread_id, -1 if limit is None else limit),
+            ).fetchall()
+        return [event_row(row) for row in rows]
 
+    def last_seq(self) -> int:
+        with self.transaction() as db:
+            row = db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'events'").fetchone()
+        return 0 if row is None else int(row["seq"])
 
     def save_run(self, run: AgentRunRecord) -> None:
         with self.transaction() as db:
@@ -348,17 +383,10 @@ class SQLiteStorage(SharedDb):
             rows = db.execute("SELECT * FROM runs WHERE thread_id = ? ORDER BY created_at, run_id", (thread_id,)).fetchall()
         return [run_row(row) for row in rows]
 
-    def interrupt_unfinished(self, reason: str, keep: frozenset[str] = frozenset()) -> int:
-        now = time.time()
-        held = tuple(keep)
-        excluded = f" AND run_id NOT IN ({', '.join('?' for _ in held)})" if held else ""
+    def unfinished_runs(self) -> list[AgentRunRecord]:
         with self.transaction() as db:
-            changed = db.execute(
-                "UPDATE runs SET status = 'failed', result = ?, updated_at = ? WHERE status IN ('running', 'waiting_approval')" + excluded,
-                (reason, now, *held),
-            )
-        return changed.rowcount
-
+            rows = db.execute("SELECT * FROM runs WHERE status IN ('running', 'waiting') ORDER BY created_at, run_id").fetchall()
+        return [run_row(row) for row in rows]
 
     def add_usage(self, usage: UsageRecord) -> None:
         with self.transaction() as db:
@@ -402,73 +430,3 @@ class SQLiteStorage(SharedDb):
                 db.execute(
                     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value)
                 )
-
-
-TITLE_MAX = 200
-NON_BLANK = r"\S"
-
-
-class ThreadCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str = Field(default=DEFAULT_THREAD_TITLE, min_length=1, max_length=TITLE_MAX, pattern=NON_BLANK)
-
-
-class ThreadRename(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str = Field(min_length=1, max_length=TITLE_MAX, pattern=NON_BLANK)
-
-
-class ThreadFork(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    throughMessageId: int | None = None
-
-
-class ThreadList(BaseModel):
-    threads: list[ThreadRecord]
-
-
-class ThreadDetail(BaseModel):
-    thread: ThreadRecord
-    messages: list[MessageRecord]
-    runs: list[AgentRunRecord]
-
-
-def found(thread: ThreadRecord | None, thread_id: str) -> ThreadRecord:
-    if thread is None:
-        raise HTTPException(404, f"no thread {thread_id!r}")
-    return thread
-
-
-def create_thread_router(storage: Storage) -> APIRouter:
-    router = APIRouter(prefix="/api/threads")
-
-    @router.get("")
-    async def list_threads() -> ThreadList:
-        return ThreadList(threads=storage.list_threads())
-
-    @router.post("", status_code=201)
-    async def create_thread(body: ThreadCreate) -> ThreadRecord:
-        return storage.create_thread(body.title.strip() or DEFAULT_THREAD_TITLE)
-
-    @router.get("/{thread_id}")
-    async def read_thread(thread_id: str) -> ThreadDetail:
-        thread = found(storage.get_thread(thread_id), thread_id)
-        return ThreadDetail(thread=thread, messages=storage.messages(thread_id), runs=storage.runs(thread_id))
-
-    @router.patch("/{thread_id}")
-    async def rename_thread(thread_id: str, body: ThreadRename) -> ThreadRecord:
-        return found(storage.rename_thread(thread_id, body.title.strip()), thread_id)
-
-    @router.post("/{thread_id}/fork", status_code=201)
-    async def fork_thread(thread_id: str, body: ThreadFork) -> ThreadRecord:
-        return found(storage.fork_thread(thread_id, body.throughMessageId), thread_id)
-
-    @router.delete("/{thread_id}", status_code=204)
-    async def delete_thread(thread_id: str) -> None:
-        if not storage.delete_thread(thread_id):
-            raise HTTPException(404, f"no thread {thread_id!r}")
-
-    return router

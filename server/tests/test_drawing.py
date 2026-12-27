@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 import pytest
-from conftest import FakeGrok
+from conftest import FakeGrok, everything
 from pydantic import ValidationError
 from test_agents import Step, told
 from test_desktop import SeeingAgent, desktop_client, finished, screenshot, spawn
@@ -281,8 +281,7 @@ def test_the_demo_voice_asks_where_wifi_is_and_the_agent_looks_then_points_and_e
 
         asked: list[dict[str, Any]] = []
         phases: list[str | None] = []
-        while True:
-            event = json.loads(ws.receive_text())
+        for event in everything(ws):
             if event["type"] == "desktop.request":
                 asked.append(event["action"])
                 if event["action"]["action"] == "screenshot":
@@ -322,8 +321,7 @@ def test_a_default_run_draws_a_chart_itself_and_points_through_its_computer_suba
         call(grok, "run_agent", {"task": "Show what used the battery and point at the battery icon."}, "delegate")
         assert tool_output(grok)["status"] == "running"
         asked: list[dict[str, Any]] = []
-        while True:
-            event = json.loads(ws.receive_text())
+        for event in everything(ws):
             if event["type"] == "desktop.request":
                 asked.append(event["action"])
                 if event["action"]["action"] == "screenshot":

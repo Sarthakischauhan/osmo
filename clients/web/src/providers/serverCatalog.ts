@@ -1,4 +1,4 @@
-import { type VoiceModel, serverEventSchema } from "@osmo/composer";
+import { type VoiceModel, sessionEventSchema } from "@osmo/composer";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type ProviderInfo, providersResponseSchema } from "./ConnectProvider";
 
@@ -24,7 +24,7 @@ async function json(fetcher: Fetcher, url: string, signal?: AbortSignal): Promis
 
 async function fetchCatalog(fetcher: Fetcher, signal?: AbortSignal): Promise<ServerCatalog> {
   const [modelsBody, providersBody] = await Promise.all([json(fetcher, "/voice-models", signal), json(fetcher, "/providers", signal)]);
-  const models = serverEventSchema.parse(modelsBody);
+  const models = sessionEventSchema.parse(modelsBody);
   if (models.type !== "models") throw new Error(`/voice-models answered a ${models.type} event`);
   return { models: models.models, providers: providersResponseSchema.parse(providersBody).providers };
 }

@@ -1,81 +1,23 @@
 """Approval for risky agent steps: the run waits on the user, who answers in the web app.
 
-`ApprovalAddon` (one per agent run, from core_server's addon_factories) holds a configured risky
-tool in `before_tool`: it emits `approval_required` on the run, waits on the shared
-`ApprovalBroker` (core_harness's `InteractionPort`, so one question per approval id),
-emits `approval_resolved`, and denies the tool unless the user approved.
-`POST /api/approvals/{id}` resolves it; the voice bridge shows the request from the run's events.
+`ApprovalAddon` (one per agent run, from core_server's addon_factories) holds a configured risky tool in `before_tool`:
+it asks through the shared `InputDesk` (agent/inputs.py) and denies the tool unless the user approved.
 An `ApprovalPolicy` (the agent browser's per-domain rules) can let a step through without asking, or make one ask.
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
-import secrets
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import Any, Literal, Protocol
 
-from core_harness import Addon, InteractionPort
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
+from core_harness import Addon
 
+from osmo_server.agent.inputs import Emit, InputAsk, InputDesk
 from osmo_server.turn_events import activity_label
 
 APPROVAL_TIMEOUT_S = 600.0
-APPROVAL_REQUIRED = "approval_required"
-APPROVAL_RESOLVED = "approval_resolved"
-
-Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
-
-
-class ApprovalPayload(BaseModel):
-
-    approval_id: str
-    tool: str
-    summary: str
-    arguments: str
-    digest: str
-
-
-class ApprovalResolvedPayload(BaseModel):
-    approval_id: str
-    approved: bool
-
-
-APPROVED, DENIED = "approved", "denied"
-
-
-class ApprovalBroker(InteractionPort):
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.sessions: dict[str, str] = {}
-
-    def open(self, session_id: str) -> str:
-        approval_id = f"ap-{secrets.token_hex(8)}"
-        self.expect(approval_id)
-        self.sessions[approval_id] = session_id
-        return approval_id
-
-    async def wait(self, approval_id: str, timeout_s: float) -> bool:
-        try:
-            async with asyncio.timeout(timeout_s):
-                return await self.expect(approval_id) == APPROVED
-        except TimeoutError:
-            return False
-        finally:
-            self.pending.pop(approval_id, None)
-            self.sessions.pop(approval_id, None)
-
-    def resolve(self, approval_id: str, approved: bool) -> bool:
-        return self.answer(approval_id, APPROVED if approved else DENIED)
-
-    def deny_session(self, session_id: str) -> None:
-        for approval_id, owner in list(self.sessions.items()):
-            if owner == session_id:
-                self.answer(approval_id, DENIED)
 
 
 def shown_arguments(arguments: Mapping[str, Any]) -> str:
@@ -97,13 +39,13 @@ class ApprovalAddon(Addon):
 
     def __init__(
         self,
-        broker: ApprovalBroker,
+        desk: InputDesk,
         session_id: str,
         risky: frozenset[str],
         timeout_s: float = APPROVAL_TIMEOUT_S,
         policy: ApprovalPolicy | None = None,
     ) -> None:
-        self.broker, self.session_id, self.risky, self.timeout_s, self.policy = broker, session_id, risky, timeout_s, policy
+        self.desk, self.session_id, self.risky, self.timeout_s, self.policy = desk, session_id, risky, timeout_s, policy
 
     async def before_tool(self, **payload: Any) -> str | None:
         tool_name = str(payload["tool_name"])
@@ -112,33 +54,7 @@ class ApprovalAddon(Addon):
         if decision == "allow" or (decision is None and tool_name not in self.risky):
             return None
         emit: Emit = payload["emit"]
-        approval_id = self.broker.open(self.session_id)
         shown = shown_arguments(arguments)
-        request = ApprovalPayload(
-            approval_id=approval_id,
-            tool=tool_name,
-            summary=activity_label(tool_name, arguments),
-            arguments=shown,
-            digest=arguments_digest(shown),
-        )
-        await emit(APPROVAL_REQUIRED, request.model_dump())
-        approved = await self.broker.wait(approval_id, self.timeout_s)
-        await emit(APPROVAL_RESOLVED, ApprovalResolvedPayload(approval_id=approval_id, approved=approved).model_dump())
-        return None if approved else f"the user did not approve {tool_name}; do not retry it, report that it was skipped"
-
-
-class ApprovalDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    approved: bool
-
-
-def create_approval_router(broker: ApprovalBroker) -> APIRouter:
-    router = APIRouter(prefix="/api/approvals")
-
-    @router.post("/{approval_id}", status_code=204)
-    async def decide(approval_id: str, body: ApprovalDecision) -> None:
-        if not broker.resolve(approval_id, body.approved):
-            raise HTTPException(404, f"no pending approval {approval_id!r}")
-
-    return router
+        ask = InputAsk(kind="approval", prompt=activity_label(tool_name, arguments), tool=tool_name, arguments=shown, digest=arguments_digest(shown))
+        reply = await self.desk.ask(emit, self.session_id, ask, self.timeout_s)
+        return None if reply.outcome == "approved" else f"the user did not approve {tool_name}; do not retry it, report that it was skipped"

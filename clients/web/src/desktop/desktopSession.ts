@@ -1,4 +1,4 @@
-import { type OsmoSession, type OsmoSessionOptions, serverEventSchema, type ServerEvent } from "@osmo/composer";
+import { type OsmoSession, type OsmoSessionOptions, sessionEventSchema, type SessionEvent } from "@osmo/composer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionBridge, SessionSnapshot } from "./desktopBridge";
 
@@ -13,8 +13,8 @@ export const NO_SESSION: SessionSnapshot = {
   models: [],
 };
 
-export function parseServerEvent(raw: unknown): ServerEvent | undefined {
-  const parsed = serverEventSchema.safeParse(raw);
+export function parseSessionEvent(raw: unknown): SessionEvent | undefined {
+  const parsed = sessionEventSchema.safeParse(raw);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -33,7 +33,7 @@ export function createDesktopSession(bridge: SessionBridge): (options: OsmoSessi
         setSnapshot(next);
       });
       const dropEvent = bridge.onEvent((raw) => {
-        const event = parseServerEvent(raw);
+        const event = parseSessionEvent(raw);
         if (event) sink.current?.(event);
       });
       void bridge.snapshot().then(

@@ -1,12 +1,12 @@
 import { type AgentRunStatus, type CaptionStep, type CaptionStepStatus, CAPTION_STEPS, type LiveCaption, type OsmoState, answerTail } from "@osmo/composer";
-import type { CanvasWidget, Turn, UserTurn } from "../feed/feed";
+import type { CanvasWidget, InputTurn, Turn, UserTurn } from "../feed/feed";
 import type { Scheduler } from "../lib/scheduler";
 
 export const CAPTION_LINGER_MS = 6000;
 
 const RUN_STATUS: Record<AgentRunStatus, CaptionStepStatus> = {
   running: "active",
-  waiting_approval: "waiting",
+  waiting: "waiting",
   completed: "done",
   failed: "failed",
   cancelled: "failed",
@@ -26,6 +26,13 @@ function widgetStep(widget: CanvasWidget): string {
   return WIDGET_STEP[widget.type] ?? (title !== "" ? `Showed ${title}` : "Showed a card");
 }
 
+function inputStep({ key, ask, resolved }: InputTurn): CaptionStep {
+  const kind = ask.kind === "approval" ? { kind: "approval" as const } : {};
+  if (resolved === undefined) return { key, label: ask.kind === "question" ? `Asks: ${ask.prompt}` : ask.prompt, status: "waiting", ...kind };
+  if (resolved.outcome === "answered") return { key, label: `You said: ${resolved.answer ?? "yes"}`, status: "done" };
+  return { key, label: ask.prompt, status: resolved.outcome === "approved" || resolved.outcome === "provided" ? "done" : "failed", ...kind };
+}
+
 export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
   let at = -1;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -40,13 +47,12 @@ export function captionFor(turns: readonly Turn[]): LiveCaption | undefined {
   let answer = "";
   for (const turn of turns.slice(at + 1)) {
     if (turn.role === "user") continue;
-    if (turn.role === "approval") {
-      const status: CaptionStepStatus = turn.resolved === undefined ? "waiting" : turn.resolved.approved ? "done" : "failed";
-      steps.push({ key: turn.key, label: turn.summary, status, kind: "approval" });
+    if (turn.role === "input") {
+      steps.push(inputStep(turn));
       continue;
     }
-    if (turn.role === "question") {
-      steps.push({ key: turn.key, label: turn.answer === undefined ? `Asks: ${turn.question}` : `You said: ${turn.answer}`, status: turn.answer === undefined ? "waiting" : "done" });
+    if (turn.role === "steer") {
+      steps.push({ key: turn.key, label: `Passed on: ${turn.steer.text}`, status: turn.steer.state === "queued" ? "waiting" : turn.steer.state === "dropped" ? "failed" : "done" });
       continue;
     }
     if (turn.role === "plan") continue;

@@ -14,12 +14,18 @@ from core_ai.content import image_part
 from core_harness import EventSink, Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from osmo_server.agent.collab import OSMO_SETTLED
+from osmo_server.agent.inputs import InputAsk, Reply
 from osmo_server.browser.autopilot import PageDesktop
 from osmo_server.browser.blocks import Block
 from osmo_server.browser.cdp import BrowserError
 from osmo_server.browser.guard import site_of
-from osmo_server.browser.session import LOOP_REPEATS, PRESSABLE_KEYS, WAIT_MAX_SECONDS, BrowserSession
+from osmo_server.browser.session import (
+    HANDOFF_TIMEOUT_SECONDS,
+    LOOP_REPEATS,
+    PRESSABLE_KEYS,
+    WAIT_MAX_SECONDS,
+    BrowserSession,
+)
 from osmo_server.browser.sessions import RUN_BROWSER, BrowserSessions
 from osmo_server.computer_use import Goal, Pilot
 from osmo_server.logins.store import LoginError, origin_of
@@ -73,6 +79,13 @@ class DoArgs(BaseModel):
     text: str = Field(default="", max_length=20000, description="The exact text to type, if the goal needs typing (Jev types only this text).")
     url: str = Field(default="", max_length=2048, description="The http or https page to start on, when the goal is on another page than the one open.")
     confirmed: bool = Field(default=False, description="The user already confirmed a step that sends, posts, buys or deletes.")
+
+
+class FillSecretArgs(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+    ref: int = Field(description="The ref of the field from browser_read.")
+    target: str = Field(min_length=1, max_length=80, description="What the field is, in a few words, e.g. 'the code field'.")
 
 
 class HandoffArgs(BaseModel):
@@ -498,6 +511,29 @@ class FillLoginTool(BrowserTool[FillLoginArgs]):
         return {"filled": filled, "account": login.username, "next": then}
 
 
+class FillSecretTool(BrowserTool[FillSecretArgs]):
+
+    def __init__(self, sessions: BrowserSessions) -> None:
+        description = (
+            "Type the secret the user gave with request_secret (use website) into its field on the page: a one-time code, a "
+            "password, a key. It fills that one field, on that site only, once; you never see the value. Read the page for "
+            "the field's ref first, then submit the form yourself."
+        )
+        super().__init__(sessions, "browser_fill_secret", description, FillSecretArgs)
+
+    async def act(self, session: BrowserSession, command: FillSecretArgs, live: str) -> dict[str, Any]:
+        host, origin, thread_id = site_of(live), origin_of(live), RUN_BROWSER.get()
+        secrets = self.sessions.secrets
+        value = secrets.website(host, thread_id) if secrets is not None and host is not None and thread_id is not None else None
+        if secrets is None or value is None or host is None or thread_id is None:
+            raise BrowserError(f"the user has given no secret for {host or live}: ask with request_secret (use website, site {host or 'the host'})")
+        if origin is None or (FILL_HTTPS_ONLY and not origin.startswith("https://")):
+            raise BrowserError("Osmo fills secrets on https pages only")
+        await session.fill_secret(command.ref, origin, value, command.target)
+        secrets.used(host, thread_id)
+        return {"filled": command.target, "next": "submit the form (browser_click on its button)"}
+
+
 class HandoffTool(BrowserTool[HandoffArgs]):
 
     def __init__(self, sessions: BrowserSessions) -> None:
@@ -523,29 +559,23 @@ class HandoffTool(BrowserTool[HandoffArgs]):
         else:
             what = command.note.strip() or ("sign in" if command.reason == "sign_in" else "do a step only you can do")
             question = f"On {host}, I need you to {what.rstrip('.')}. Could you do it in {where}? I'll carry on once you're done."
-        asked: dict[str, Any] = {}
-
-        async def emit(name: str, payload: dict[str, Any]) -> None:
-            asked.update(payload)
-            await sink.emit(name, payload)
-
-        answer = asyncio.ensure_future(
-            sink.interaction.request_user_input(question=question, choices=list(HANDOFF_CHOICES), kind="handoff", metadata={"site": host}, emit=emit)
-        )
+        ask = InputAsk(kind="handoff", prompt=question, choices=list(HANDOFF_CHOICES), destination=host)
+        inputs = self.sessions.inputs
+        answer = asyncio.ensure_future(inputs.ask(sink.emit, f"run:{RUN_BROWSER.get()}", ask, HANDOFF_TIMEOUT_SECONDS + 5))
         try:
             ended = await session.wait_for_user(block if command.reason == "bot_check" else None, answer)
+            if ended in ("handed_back", "cleared"):
+                inputs.reply(ask.request_id, Reply("answered", "Done: you're through"))
+                await answer
         finally:
-            if not answer.done() and isinstance(asked.get("request_id"), str):
-                if sink.interaction.answer(asked["request_id"], "Done"):
-                    await sink.emit(OSMO_SETTLED, {"request_id": asked["request_id"], "answer": "Done: you're through"})
+            if not answer.done():
+                answer.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                if not answer.done():
-                    answer.cancel()
                 await answer
         if ended == "timeout":
             await session.show_block(session.block)
             return {"error": "the user did not get to it in time: stop here and say in your result what is left for them"}
-        said = answer.result() if not answer.cancelled() else ""
+        said = answer.result().text if not answer.cancelled() else ""
         if said.strip().lower().startswith("skip"):
             await session.show_block(session.block)
             return {"skipped": True, "next": "the user skipped this step: use another source or say what is left in your result"}
@@ -597,6 +627,7 @@ def browser_tools(sessions: BrowserSessions, pilot: Pilot | None = None) -> list
         TabsTool(sessions),
         DialogTool(sessions),
         ScreenshotTool(sessions),
+        FillSecretTool(sessions),
         HandoffTool(sessions),
         FillLoginTool(sessions),
     ]
@@ -621,6 +652,7 @@ BROWSER_TOOL_NAMES = frozenset(
         "browser_dialog",
         "browser_screenshot",
         "browser_handoff",
+        "browser_fill_secret",
         "browser_fill_login",
     }
 )

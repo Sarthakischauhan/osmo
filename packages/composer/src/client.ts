@@ -1,7 +1,7 @@
-import { type ClientEvent, type ServerEvent, serverEventSchema } from "./protocol";
+import { type ClientEvent, type SessionEvent, sessionEventSchema } from "./protocol";
 
 export interface OsmoClientHandlers {
-  onEvent: (event: ServerEvent) => void;
+  onEvent: (event: SessionEvent) => void;
   onAudio: (frame: ArrayBuffer) => void;
   onClose: () => void;
 }
@@ -35,7 +35,7 @@ export class OsmoClient {
         } catch {
           return;
         }
-        const parsed = serverEventSchema.safeParse(raw);
+        const parsed = sessionEventSchema.safeParse(raw);
         if (parsed.success) this.handlers.onEvent(parsed.data);
       };
       this.socket = socket;
